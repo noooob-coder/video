@@ -21,9 +21,9 @@ class ScriptReviewer(IReviewer):
         初始化审核器
 
         Args:
-            llm_provider: LLM提供者（可选）
+            llm_provider: LLM提供者（可选，默认使用script_reviewer配置）
         """
-        self._llm_provider = llm_provider or LangChainLLMProvider(is_reviewer=True)
+        self._llm_provider = llm_provider or LangChainLLMProvider("script_reviewer")
         self._prompt_manager = PromptManager()
 
     def review(self, script: Script) -> Tuple[ReviewStatus, str]:

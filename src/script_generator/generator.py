@@ -26,10 +26,10 @@ class ScriptGenerator(IGenerator):
         初始化剧本生成器
 
         Args:
-            llm_provider: LLM提供者（可选）
+            llm_provider: LLM提供者（可选，默认使用script_generator配置）
             script_parser: 剧本解析器（可选）
         """
-        self._llm_provider = llm_provider or LangChainLLMProvider(is_reviewer=False)
+        self._llm_provider = llm_provider or LangChainLLMProvider("script_generator")
         self._script_parser = script_parser or ChineseScriptParser()
         self._prompt_manager = PromptManager()
 
@@ -55,17 +55,30 @@ class ScriptGenerator(IGenerator):
         )
 
     def regenerate_with_feedback(self, script: Script, feedback: str) -> Script:
-        """根据反馈重新生成剧本"""
+        """根据反馈重新生成剧本（使用多轮对话）"""
         system_prompt = self._prompt_manager.get("script_generator")
 
-        messages = [
-            SystemMessage(content=system_prompt),
-            HumanMessage(content=f"请基于以下主题创作一个短视频剧本：{script.theme}"),
-            SystemMessage(content=f"之前的剧本：\n{script.content}"),
-            HumanMessage(content=f"审核反馈：{feedback}\n\n请根据反馈改进剧本。")
-        ]
+        # 使用多轮对话API
+        self._llm_provider.set_system_message(SystemMessage(content=system_prompt))
 
-        script_content = self._llm_provider.invoke(messages)
+        # 第一轮：原始请求
+        self._llm_provider.chat(
+            HumanMessage(content=f"请基于以下主题创作一个短视频剧本：{script.theme}")
+        )
+
+        # 第二轮：提供之前的剧本
+        self._llm_provider.chat(
+            HumanMessage(content=f"之前生成的剧本：\n{script.content}")
+        )
+
+        # 第三轮：根据反馈改进
+        script_content = self._llm_provider.chat(
+            HumanMessage(content=f"审核反馈：{feedback}\n\n请根据反馈改进剧本。")
+        )
+
+        # 清空历史，为下次调用准备
+        self._llm_provider.clear_history()
+
         scenes = self._script_parser.parse(script_content)
 
         return Script(

@@ -2,7 +2,7 @@
 配置管理器
 
 单例模式，统一管理项目配置
-遵循DRY原则
+支持多API源和模块级配置
 """
 import os
 from typing import Dict, Any, Optional
@@ -15,7 +15,10 @@ class ConfigManager:
     """
     配置管理器（单例模式）
 
-    统一管理项目配置，提供配置访问接口
+    支持:
+    - 多API源定义 (api_sources)
+    - 模块级LLM配置 (modules)
+    - 环境变量读取
     """
 
     _instance: Optional['ConfigManager'] = None
@@ -75,34 +78,58 @@ class ConfigManager:
 
         return value
 
-    def get_llm_config(self, is_reviewer: bool = False) -> Dict[str, Any]:
+    def get_api_source(self, source_name: str) -> Dict[str, Any]:
         """
-        获取LLM配置
+        获取指定API源的配置
 
         Args:
-            is_reviewer: 是否为审核器（使用较低temperature）
+            source_name: API源名称，如 'openai', 'deepseek'
 
         Returns:
-            LLM配置字典
+            包含 base_url 和 api_key 的字典
         """
-        base_config = self.get('llm', {})
-        result = {
-            'model': base_config.get('model', 'gpt-4-turbo-preview'),
-            'temperature': base_config.get('temperature', 0.7),
-            'max_tokens': base_config.get('max_tokens', 2000),
-            'base_url': self.get_env('OPENAI_API_BASE'),
-            'api_key': self.get_env('OPENAI_API_KEY')
+        api_sources = self.get('api_sources', {})
+        source_config = api_sources.get(source_name, {})
+
+        if not source_config:
+            raise ValueError(f"未找到API源配置: {source_name}")
+
+        # 从环境变量获取API密钥
+        api_key_env = source_config.get('api_key_env', '')
+        api_key = self.get_env(api_key_env) if api_key_env else None
+
+        return {
+            'base_url': source_config.get('base_url'),
+            'api_key': api_key
         }
 
-        # 审核器覆盖配置
-        if is_reviewer:
-            reviewer_config = self.get('reviewer', {})
-            if 'temperature' in reviewer_config:
-                result['temperature'] = reviewer_config['temperature']
-            if 'max_tokens' in reviewer_config:
-                result['max_tokens'] = reviewer_config['max_tokens']
+    def get_module_config(self, module_name: str) -> Dict[str, Any]:
+        """
+        获取模块的完整LLM配置
 
-        return result
+        Args:
+            module_name: 模块名称，如 'script_generator', 'script_reviewer'
+
+        Returns:
+            完整的LLM配置字典，包含 model, temperature, max_tokens, base_url, api_key
+        """
+        modules = self.get('modules', {})
+        module_config = modules.get(module_name, {})
+
+        if not module_config:
+            raise ValueError(f"未找到模块配置: {module_name}")
+
+        # 获取API源配置
+        source_name = module_config.get('source', 'openai')
+        source_config = self.get_api_source(source_name)
+
+        return {
+            'model': module_config.get('model', 'gpt-4-turbo-preview'),
+            'temperature': module_config.get('temperature', 0.7),
+            'max_tokens': module_config.get('max_tokens', 2000),
+            'base_url': source_config.get('base_url'),
+            'api_key': source_config.get('api_key')
+        }
 
     def get_env(self, key: str, default: str = None) -> Optional[str]:
         """获取环境变量"""
