@@ -1,0 +1,30 @@
+# Core Framework
+langchain==0.1.0
+langchain-openai==0.0.2
+langchain-community==0.0.10
+
+# AI/ML Libraries
+openai==1.6.1
+anthropic==0.8.1
+torch==2.1.2
+transformers==4.36.2
+diffusers==0.25.0
+pillow==10.2.0
+
+# Video Processing
+opencv-python==4.9.0.80
+moviepy==1.0.3
+imageio==2.33.1
+imageio-ffmpeg==0.4.9
+
+# Utilities
+python-dotenv==1.0.0
+pydantic==2.5.3
+pyyaml==6.0.1
+requests==2.31.0
+tqdm==4.66.1
+
+# Development
+pytest==7.4.3
+black==23.12.1
+flake8==7.0.0

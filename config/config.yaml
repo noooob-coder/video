@@ -1,0 +1,38 @@
+# AI视频生成系统配置文件
+
+# LLM配置
+llm:
+  provider: "openai"  # openai, anthropic
+  model: "gpt-4-turbo-preview"
+  temperature: 0.7
+  max_tokens: 2000
+
+# 图像生成配置
+image_generation:
+  provider: "stable-diffusion"  # stable-diffusion, dall-e
+  model: "stabilityai/stable-diffusion-xl-base-1.0"
+  image_size: [1024, 1024]
+  num_inference_steps: 50
+
+# 视频生成配置
+video_generation:
+  provider: "custom"
+  fps: 24
+  duration_between_keyframes: 3  # 秒
+  output_format: "mp4"
+
+# 运镜方式库路径
+camera_movements:
+  library_path: "docs/camera_movements.md"
+
+# 输出路径
+output:
+  base_dir: "outputs"
+  scripts_dir: "outputs/scripts"
+  keyframes_dir: "outputs/keyframes"
+  videos_dir: "outputs/videos"
+
+# 审核配置
+review:
+  auto_approve: false  # 是否自动通过审核
+  max_retry: 3  # 最大重试次数

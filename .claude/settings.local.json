@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git commit -m \"$\\(cat <<''EOF''\n初始化项目文档结构\n\n- 添加 README.md 项目概述\n- 添加 docs/workflow.md 工作流程详解\n- 添加 docs/camera_movements.md 运镜方式提示词库\n\n🤖 Generated with [Claude Code]\\(https://claude.com/claude-code\\)\n\nCo-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>\nEOF\n\\)\")",
+      "Bash(git push:*)",
+      "Bash(git pull:*)",
+      "Bash(git add:*)",
+      "Bash(git commit -m \"$\\(cat <<''EOF''\n添加项目基础结构和配置文件\n\n- 创建Python包结构 \\(src/\\)\n- 添加requirements.txt包含LangChain依赖\n- 添加config.yaml配置文件\n- 添加.gitignore和.env.example\n- 创建data/和outputs/目录\n\n🤖 Generated with [Claude Code]\\(https://claude.com/claude-code\\)\n\nCo-Authored-By: Claude Sonnet 4.5 <noreply@anthropic.com>\nEOF\n\\)\")"
+    ]
+  }
+}
