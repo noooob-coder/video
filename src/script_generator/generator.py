@@ -31,11 +31,23 @@ class ScriptGenerator:
 
         # 初始化LLM
         llm_config = self.config['llm']
-        self.llm = ChatOpenAI(
-            model=llm_config['model'],
-            temperature=llm_config['temperature'],
-            max_tokens=llm_config['max_tokens']
-        )
+
+        # 构建LLM参数
+        llm_kwargs = {
+            "model": llm_config['model'],
+            "temperature": llm_config['temperature'],
+            "max_tokens": llm_config['max_tokens']
+        }
+
+        # 如果配置了自定义base_url
+        if llm_config.get('base_url'):
+            llm_kwargs["base_url"] = llm_config['base_url']
+
+        # 也可以从环境变量读取
+        if os.getenv('OPENAI_API_BASE'):
+            llm_kwargs["base_url"] = os.getenv('OPENAI_API_BASE')
+
+        self.llm = ChatOpenAI(**llm_kwargs)
 
         # 剧本生成提示模板
         self.system_prompt = """你是一位专业的编剧，擅长创作视觉化的短视频剧本。
