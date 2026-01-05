@@ -10,5 +10,10 @@
 8. 所有的相关文档以markdown的形式保存
 9. 每次一修改代码之前都应仔细阅读readme以及相关文档
 10. 每次一代码修改完成后都应该修改readme以及相关中与真实代码不符合的地方
+11. C:\Users\shcem\project\video_generate\.env不要上传到git
+12. C:\Users\shcem\project\video_generate\.claude不要上传到git
+
+涉及到代码开发时应遵循以下原则：
+1. 
 
 目前处于剧本生成开发阶段，主要关注剧本生成agent的构建
