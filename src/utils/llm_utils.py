@@ -1,61 +1,148 @@
 """
 LLM工具函数
-统一处理LLM初始化，支持自定义API配置
+统一处理LLM初始化，支持多API源配置
 """
 import os
 from typing import Optional, Dict, Any
 from langchain_openai import ChatOpenAI
 
 
+class LLMFactory:
+    """LLM工厂类 - 根据配置创建LLM实例"""
+
+    def __init__(self, config: Dict[str, Any]):
+        """
+        初始化LLM工厂
+
+        Args:
+            config: 完整的配置字典（包含api_sources和llm）
+        """
+        self.api_sources = config.get('api_sources', {})
+        self.llm_config = config.get('llm', {})
+        self.default_config = self.llm_config.get('default', {})
+
+    def create(
+        self,
+        module_name: str,
+        temperature: Optional[float] = None,
+        max_tokens: Optional[int] = None
+    ) -> ChatOpenAI:
+        """
+        为指定模块创建LLM实例
+
+        Args:
+            module_name: 模块名称（如 script_generator, script_reviewer等）
+            temperature: 覆盖配置中的temperature（可选）
+            max_tokens: 覆盖配置中的max_tokens（可选）
+
+        Returns:
+            ChatOpenAI实例
+
+        示例:
+            factory = LLMFactory(config)
+            llm = factory.create("script_generator")
+        """
+        # 获取模块配置，如果不存在则使用默认配置
+        module_config = self.llm_config.get(module_name, self.default_config)
+
+        # 获取API源配置
+        source_name = module_config.get('source', self.default_config.get('source', 'openai'))
+        source_config = self.api_sources.get(source_name, {})
+
+        # 构建LLM参数
+        llm_kwargs = {
+            "model": module_config.get('model', self.default_config.get('model', 'gpt-4-turbo-preview')),
+            "temperature": temperature if temperature is not None else module_config.get('temperature', 0.7),
+            "max_tokens": max_tokens if max_tokens is not None else module_config.get('max_tokens', 2000)
+        }
+
+        # 设置base_url
+        base_url = source_config.get('base_url')
+        if base_url:
+            llm_kwargs["base_url"] = base_url
+
+        # 从环境变量获取API密钥
+        api_key_env = source_config.get('api_key_env', 'OPENAI_API_KEY')
+        api_key = os.getenv(api_key_env)
+        if api_key:
+            llm_kwargs["api_key"] = api_key
+
+        return ChatOpenAI(**llm_kwargs)
+
+    def get_config_info(self, module_name: str) -> str:
+        """
+        获取模块的LLM配置信息（用于调试/日志）
+
+        Args:
+            module_name: 模块名称
+
+        Returns:
+            配置信息字符串
+        """
+        module_config = self.llm_config.get(module_name, self.default_config)
+        source_name = module_config.get('source', 'openai')
+        source_config = self.api_sources.get(source_name, {})
+
+        model = module_config.get('model', 'unknown')
+        base_url = source_config.get('base_url', 'default')
+
+        return f"[{module_name}] Model: {model}, Source: {source_name}, API: {base_url}"
+
+
+def create_llm_for_module(
+    config: Dict[str, Any],
+    module_name: str,
+    temperature: Optional[float] = None,
+    max_tokens: Optional[int] = None
+) -> ChatOpenAI:
+    """
+    便捷函数：为指定模块创建LLM实例
+
+    Args:
+        config: 完整的配置字典
+        module_name: 模块名称
+        temperature: 覆盖temperature（可选）
+        max_tokens: 覆盖max_tokens（可选）
+
+    Returns:
+        ChatOpenAI实例
+
+    示例:
+        with open('config/config.yaml') as f:
+            config = yaml.safe_load(f)
+        llm = create_llm_for_module(config, "script_generator")
+    """
+    factory = LLMFactory(config)
+    return factory.create(module_name, temperature, max_tokens)
+
+
+# 保持向后兼容的旧函数
 def create_chat_llm(
     config: Dict[str, Any],
     temperature: Optional[float] = None,
     max_tokens: Optional[int] = None
 ) -> ChatOpenAI:
     """
-    创建ChatOpenAI实例，支持自定义API配置
+    创建ChatOpenAI实例（向后兼容）
 
     Args:
-        config: LLM配置字典，包含model, base_url, temperature, max_tokens等
-        temperature: 覆盖配置中的temperature（可选）
-        max_tokens: 覆盖配置中的max_tokens（可选）
+        config: LLM配置字典
+        temperature: 覆盖temperature
+        max_tokens: 覆盖max_tokens
 
     Returns:
         ChatOpenAI实例
-
-    配置方式（优先级从高到低）：
-    1. 环境变量 OPENAI_API_BASE
-    2. config.yaml 中的 base_url
-    3. 默认OpenAI API地址
-
-    示例配置（.env文件）：
-    ```
-    OPENAI_API_KEY=sk-xxxx
-    OPENAI_API_BASE=https://your-api-proxy.com/v1
-    ```
-
-    示例配置（config.yaml）：
-    ```yaml
-    llm:
-      model: "gpt-4-turbo-preview"
-      base_url: "https://your-api-proxy.com/v1"
-      temperature: 0.7
-      max_tokens: 2000
-    ```
     """
-    # 构建LLM参数
     llm_kwargs = {
         "model": config.get('model', 'gpt-4-turbo-preview'),
         "temperature": temperature if temperature is not None else config.get('temperature', 0.7),
         "max_tokens": max_tokens if max_tokens is not None else config.get('max_tokens', 2000)
     }
 
-    # 设置base_url（优先级：环境变量 > 配置文件）
     base_url = os.getenv('OPENAI_API_BASE') or config.get('base_url')
     if base_url:
         llm_kwargs["base_url"] = base_url
 
-    # 设置API密钥（如果环境变量中没有，可以从配置中读取）
     api_key = os.getenv('OPENAI_API_KEY') or config.get('api_key')
     if api_key:
         llm_kwargs["api_key"] = api_key
@@ -64,16 +151,7 @@ def create_chat_llm(
 
 
 def get_llm_config_info(config: Dict[str, Any]) -> str:
-    """
-    获取LLM配置信息（用于调试/日志）
-
-    Args:
-        config: LLM配置字典
-
-    Returns:
-        配置信息字符串
-    """
+    """获取LLM配置信息（向后兼容）"""
     base_url = os.getenv('OPENAI_API_BASE') or config.get('base_url') or "https://api.openai.com/v1"
     model = config.get('model', 'gpt-4-turbo-preview')
-
     return f"Model: {model}, API: {base_url}"

@@ -4,17 +4,19 @@
 """
 from langchain.prompts import ChatPromptTemplate
 from langchain.schema import SystemMessage, HumanMessage
-from langchain_openai import ChatOpenAI
 from typing import Optional
 import yaml
 import os
 from pathlib import Path
 
 from ..models import Script, ReviewStatus
+from ..utils import LLMFactory
 
 
 class ScriptGenerator:
     """剧本生成器"""
+
+    MODULE_NAME = "script_generator"
 
     def __init__(self, config_path: Optional[str] = None):
         """
@@ -29,25 +31,12 @@ class ScriptGenerator:
         with open(config_path, 'r', encoding='utf-8') as f:
             self.config = yaml.safe_load(f)
 
-        # 初始化LLM
-        llm_config = self.config['llm']
+        # 使用LLMFactory创建LLM
+        self.llm_factory = LLMFactory(self.config)
+        self.llm = self.llm_factory.create(self.MODULE_NAME)
 
-        # 构建LLM参数
-        llm_kwargs = {
-            "model": llm_config['model'],
-            "temperature": llm_config['temperature'],
-            "max_tokens": llm_config['max_tokens']
-        }
-
-        # 如果配置了自定义base_url
-        if llm_config.get('base_url'):
-            llm_kwargs["base_url"] = llm_config['base_url']
-
-        # 也可以从环境变量读取
-        if os.getenv('OPENAI_API_BASE'):
-            llm_kwargs["base_url"] = os.getenv('OPENAI_API_BASE')
-
-        self.llm = ChatOpenAI(**llm_kwargs)
+        # 打印配置信息（调试用）
+        print(f"  {self.llm_factory.get_config_info(self.MODULE_NAME)}")
 
         # 剧本生成提示模板
         self.system_prompt = """你是一位专业的编剧，擅长创作视觉化的短视频剧本。

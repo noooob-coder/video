@@ -3,7 +3,6 @@
 基于剧本和关键帧选择合适的运镜方式
 """
 from langchain.schema import SystemMessage, HumanMessage
-from langchain_openai import ChatOpenAI
 from typing import List, Optional
 import yaml
 import re
@@ -16,10 +15,13 @@ from ..models import (
     CameraTransition,
     ReviewStatus
 )
+from ..utils import LLMFactory
 
 
 class CameraSelector:
     """运镜方式选择器"""
+
+    MODULE_NAME = "camera_selector"
 
     def __init__(self, config_path: Optional[str] = None):
         """
@@ -34,13 +36,9 @@ class CameraSelector:
         with open(config_path, 'r', encoding='utf-8') as f:
             self.config = yaml.safe_load(f)
 
-        # 初始化LLM
-        llm_config = self.config['llm']
-        self.llm = ChatOpenAI(
-            model=llm_config['model'],
-            temperature=0.5,
-            max_tokens=1000
-        )
+        # 使用LLMFactory创建LLM
+        self.llm_factory = LLMFactory(self.config)
+        self.llm = self.llm_factory.create(self.MODULE_NAME)
 
         # 加载运镜方式库
         self.camera_library = self._load_camera_library()

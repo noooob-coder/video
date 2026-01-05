@@ -2,19 +2,18 @@
 关键帧一致性审核器
 """
 from langchain.schema import SystemMessage, HumanMessage
-from langchain_openai import ChatOpenAI
-from typing import Tuple, List
+from typing import Tuple, List, Optional
 import yaml
 from pathlib import Path
-import base64
-from io import BytesIO
-from PIL import Image
 
 from ..models import KeyframeSequence, ReviewStatus
+from ..utils import LLMFactory
 
 
 class KeyframeReviewer:
     """关键帧一致性审核器"""
+
+    MODULE_NAME = "keyframe_reviewer"
 
     def __init__(self, config_path: str = None):
         """
@@ -29,13 +28,9 @@ class KeyframeReviewer:
         with open(config_path, 'r', encoding='utf-8') as f:
             self.config = yaml.safe_load(f)
 
-        # 初始化LLM（使用视觉模型）
-        llm_config = self.config['llm']
-        self.llm = ChatOpenAI(
-            model="gpt-4-vision-preview",  # 使用视觉模型
-            temperature=0.3,
-            max_tokens=500
-        )
+        # 使用LLMFactory创建LLM
+        self.llm_factory = LLMFactory(self.config)
+        self.llm = self.llm_factory.create(self.MODULE_NAME)
 
         self.system_prompt = """你是一位专业的视觉一致性审核员，负责审核关键帧序列。
 
@@ -70,8 +65,6 @@ class KeyframeReviewer:
 
         review_content += "\n请审核关键帧的一致性和质量。"
 
-        # 注意：实际使用时需要将图像编码后发送给视觉模型
-        # 这里简化处理，只发送文本描述
         messages = [
             SystemMessage(content=self.system_prompt),
             HumanMessage(content=review_content)

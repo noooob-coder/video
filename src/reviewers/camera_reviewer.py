@@ -2,16 +2,18 @@
 运镜方式合理性审核器
 """
 from langchain.schema import SystemMessage, HumanMessage
-from langchain_openai import ChatOpenAI
-from typing import Tuple, List
+from typing import Tuple, List, Optional
 import yaml
 from pathlib import Path
 
 from ..models import CameraTransition, ReviewStatus, KeyframeSequence, Script
+from ..utils import LLMFactory
 
 
 class CameraReviewer:
     """运镜方式合理性审核器"""
+
+    MODULE_NAME = "camera_reviewer"
 
     def __init__(self, config_path: str = None):
         """
@@ -26,13 +28,9 @@ class CameraReviewer:
         with open(config_path, 'r', encoding='utf-8') as f:
             self.config = yaml.safe_load(f)
 
-        # 初始化LLM
-        llm_config = self.config['llm']
-        self.llm = ChatOpenAI(
-            model=llm_config['model'],
-            temperature=0.3,
-            max_tokens=500
-        )
+        # 使用LLMFactory创建LLM
+        self.llm_factory = LLMFactory(self.config)
+        self.llm = self.llm_factory.create(self.MODULE_NAME)
 
         self.system_prompt = """你是一位专业的影视运镜审核员，负责审核运镜方式的合理性。
 
@@ -44,7 +42,7 @@ class CameraReviewer:
 
 请给出审核结果：
 - 如果通过，只回复"APPROVED"
-- 如果不通过，回复"REJECTED: [具体问题��过渡索引和改进建议]"
+- 如果不通过，回复"REJECTED: [具体问题的过渡索引和改进建议]"
 """
 
     def review_transitions(

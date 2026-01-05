@@ -2,16 +2,18 @@
 视频审核器
 """
 from langchain.schema import SystemMessage, HumanMessage
-from langchain_openai import ChatOpenAI
-from typing import Tuple
+from typing import Tuple, Optional
 import yaml
 from pathlib import Path
 
 from ..models import VideoSegment, ReviewStatus
+from ..utils import LLMFactory
 
 
 class VideoReviewer:
     """视频审核器"""
+
+    MODULE_NAME = "video_reviewer"
 
     def __init__(self, config_path: str = None):
         """
@@ -26,13 +28,9 @@ class VideoReviewer:
         with open(config_path, 'r', encoding='utf-8') as f:
             self.config = yaml.safe_load(f)
 
-        # 初始化LLM
-        llm_config = self.config['llm']
-        self.llm = ChatOpenAI(
-            model=llm_config['model'],
-            temperature=0.3,
-            max_tokens=500
-        )
+        # 使用LLMFactory创建LLM
+        self.llm_factory = LLMFactory(self.config)
+        self.llm = self.llm_factory.create(self.MODULE_NAME)
 
         self.system_prompt = """你是一位专业的视频质量审核员，负责审核生成的视频片段。
 
@@ -100,8 +98,6 @@ class VideoReviewer:
             (审核状态, 反馈信息)
         """
         # 简单检查：视频文件是否存在
-        from pathlib import Path
-
         if not Path(segment.video_path).exists():
             return ReviewStatus.REJECTED, "视频文件不存在"
 

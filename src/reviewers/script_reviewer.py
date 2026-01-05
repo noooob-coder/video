@@ -2,16 +2,18 @@
 剧本审核器
 """
 from langchain.schema import SystemMessage, HumanMessage
-from langchain_openai import ChatOpenAI
-from typing import Tuple
+from typing import Tuple, Optional
 import yaml
 from pathlib import Path
 
 from ..models import Script, ReviewStatus
+from ..utils import LLMFactory
 
 
 class ScriptReviewer:
     """剧本审核器"""
+
+    MODULE_NAME = "script_reviewer"
 
     def __init__(self, config_path: str = None):
         """
@@ -26,13 +28,9 @@ class ScriptReviewer:
         with open(config_path, 'r', encoding='utf-8') as f:
             self.config = yaml.safe_load(f)
 
-        # 初始化LLM
-        llm_config = self.config['llm']
-        self.llm = ChatOpenAI(
-            model=llm_config['model'],
-            temperature=0.3,  # 审核时使用较低的温度
-            max_tokens=500
-        )
+        # 使用LLMFactory创建LLM
+        self.llm_factory = LLMFactory(self.config)
+        self.llm = self.llm_factory.create(self.MODULE_NAME)
 
         self.system_prompt = """你是一位专业的剧本审核员，负责审核短视频剧本。
 

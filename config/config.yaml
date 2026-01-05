@@ -1,40 +1,118 @@
 # AI视频生成系统配置文件
 
-# LLM配置
-llm:
-  provider: "openai"  # openai, anthropic
-  model: "gpt-4-turbo-preview"
-  # 自定义API地址（可选，留空使用默认OpenAI地址）
-  base_url: ""  # 例如: "https://your-api-proxy.com/v1"
-  temperature: 0.7
-  max_tokens: 2000
+# ===========================================
+# API源配置 - 定义所有可用的API端点
+# ===========================================
+api_sources:
+  # OpenAI官方API
+  openai:
+    base_url: "https://api.openai.com/v1"
+    api_key_env: "OPENAI_API_KEY"  # 从环境变量读取API密钥
 
+  # 示例：本地部署的模型 (Ollama等)
+  local:
+    base_url: "http://localhost:11434/v1"
+    api_key_env: "LOCAL_API_KEY"
+
+  # 示例：第三方代理API
+  proxy:
+    base_url: "https://your-proxy.com/v1"
+    api_key_env: "PROXY_API_KEY"
+
+  # 示例：Azure OpenAI
+  azure:
+    base_url: "https://your-resource.openai.azure.com"
+    api_key_env: "AZURE_API_KEY"
+
+# ===========================================
+# LLM配置 - 为不同模块指定使用的API和模型
+# ===========================================
+llm:
+  # 默认配置（当模块未指定时使用）
+  default:
+    source: "openai"
+    model: "gpt-4-turbo-preview"
+    temperature: 0.7
+    max_tokens: 2000
+
+  # 剧本生成模块
+  script_generator:
+    source: "openai"
+    model: "gpt-4-turbo-preview"
+    temperature: 0.7
+    max_tokens: 2000
+
+  # 剧本审核模块
+  script_reviewer:
+    source: "openai"
+    model: "gpt-4-turbo-preview"
+    temperature: 0.3
+    max_tokens: 500
+
+  # 关键帧审核模块
+  keyframe_reviewer:
+    source: "openai"
+    model: "gpt-4-vision-preview"
+    temperature: 0.3
+    max_tokens: 500
+
+  # 运镜选择模块
+  camera_selector:
+    source: "openai"
+    model: "gpt-4-turbo-preview"
+    temperature: 0.5
+    max_tokens: 1000
+
+  # 运镜审核模块
+  camera_reviewer:
+    source: "openai"
+    model: "gpt-4-turbo-preview"
+    temperature: 0.3
+    max_tokens: 500
+
+  # 视频审核模块
+  video_reviewer:
+    source: "openai"
+    model: "gpt-4-turbo-preview"
+    temperature: 0.3
+    max_tokens: 500
+
+# ===========================================
 # 图像生成配置
+# ===========================================
 image_generation:
   provider: "stable-diffusion"  # stable-diffusion, dall-e
   model: "stabilityai/stable-diffusion-xl-base-1.0"
   image_size: [1024, 1024]
   num_inference_steps: 50
 
+# ===========================================
 # 视频生成配置
+# ===========================================
 video_generation:
   provider: "custom"
   fps: 24
   duration_between_keyframes: 3  # 秒
   output_format: "mp4"
 
+# ===========================================
 # 运镜方式库路径
+# ===========================================
 camera_movements:
   library_path: "docs/camera_movements.md"
 
-# 输出路径
+# ===========================================
+# 输出路径配置
+# ===========================================
 output:
   base_dir: "outputs"
   scripts_dir: "outputs/scripts"
   keyframes_dir: "outputs/keyframes"
   videos_dir: "outputs/videos"
 
+# ===========================================
 # 审核配置
+# ===========================================
 review:
   auto_approve: false  # 是否自动通过审核
   max_retry: 3  # 最大重试次数
