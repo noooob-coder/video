@@ -1,7 +1,7 @@
 """
 视频审核器
 """
-from langchain.schema import SystemMessage, HumanMessage
+from langchain_core.messages import SystemMessage, HumanMessage
 from typing import Tuple, Optional
 import yaml
 from pathlib import Path

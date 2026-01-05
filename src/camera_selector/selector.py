@@ -2,7 +2,7 @@
 运镜方式选择器 (Step 3)
 基于剧本和关键帧选择合适的运镜方式
 """
-from langchain.schema import SystemMessage, HumanMessage
+from langchain_core.messages import SystemMessage, HumanMessage
 from typing import List, Optional
 import yaml
 import re

@@ -1,7 +1,7 @@
 """
 关键帧一致性审核器
 """
-from langchain.schema import SystemMessage, HumanMessage
+from langchain_core.messages import SystemMessage, HumanMessage
 from typing import Tuple, List, Optional
 import yaml
 from pathlib import Path

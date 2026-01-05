@@ -7,7 +7,7 @@ LLM提供者实现
 - 多轮对话
 """
 from typing import List, Optional
-from langchain.schema import BaseMessage
+from langchain_core.messages import BaseMessage, AIMessage
 from langchain_openai import ChatOpenAI
 
 from ..interfaces import ILLMProvider
@@ -82,7 +82,6 @@ class LangChainLLMProvider(ILLMProvider):
         response = self._llm.invoke(self._message_history)
 
         # 将助手响应添加到历史
-        from langchain.schema import AIMessage
         self._message_history.append(AIMessage(content=response.content))
 
         return response.content

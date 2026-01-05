@@ -6,7 +6,7 @@
 # ===========================================
 api_sources:
   openai:
-    base_url: "https://api.openai.com/v1"
+    base_url: "https://www.right.codes/codex/v1"
     api_key_env: "OPENAI_API_KEY"
 
   deepseek:
@@ -25,52 +25,52 @@ modules:
   # 剧本生成
   script_generator:
     source: "openai"
-    model: "gpt-4-turbo-preview"
+    model: "gpt-5.2"
     temperature: 0.7
     max_tokens: 2000
 
   script_reviewer:
     source: "openai"
-    model: "gpt-4-turbo-preview"
+    model: "gpt-5.2"
     temperature: 0.3
     max_tokens: 500
 
   # 关键帧生成
   keyframe_generator:
     source: "openai"
-    model: "gpt-4-turbo-preview"
+    model: "gpt-5.2"
     temperature: 0.7
     max_tokens: 1500
 
   keyframe_reviewer:
     source: "openai"
-    model: "gpt-4-turbo-preview"
+    model: "gpt-5.2"
     temperature: 0.3
     max_tokens: 500
 
   # 运镜选择
   camera_selector:
     source: "openai"
-    model: "gpt-4-turbo-preview"
+    model: "gpt-5.2"
     temperature: 0.5
     max_tokens: 1000
 
   camera_reviewer:
     source: "openai"
-    model: "gpt-4-turbo-preview"
+    model: "gpt-5.2"
     temperature: 0.3
     max_tokens: 500
 
   # 视频生成
   video_generator:
     source: "openai"
-    model: "gpt-4-turbo-preview"
+    model: "gpt-5.2"
     temperature: 0.5
     max_tokens: 1000
 
   video_reviewer:
     source: "openai"
-    model: "gpt-4-turbo-preview"
+    model: "gpt-5.2"
     temperature: 0.3
     max_tokens: 500
 

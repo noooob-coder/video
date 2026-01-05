@@ -6,7 +6,7 @@
 - 依赖反转：依赖接口而非具体实现
 """
 from typing import Tuple, Optional
-from langchain.schema import SystemMessage, HumanMessage
+from langchain_core.messages import SystemMessage, HumanMessage
 
 from ..interfaces import IReviewer, ILLMProvider
 from ..models import Script, ReviewStatus
