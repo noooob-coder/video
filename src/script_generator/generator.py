@@ -1,59 +1,48 @@
 """
-剧本生成器 (Step 1)
-使用LangChain生成剧本
+剧本生成器
+
+遵循SOLID原则重构：
+- 单一职责：只负责剧本生成
+- 依赖反转：依赖接口而非具体实现
+- 开闭原则：通过组合扩展功能
 """
-from langchain.prompts import ChatPromptTemplate
-from langchain.schema import SystemMessage, HumanMessage
 from typing import Optional
-import yaml
-import os
-from pathlib import Path
+from langchain.schema import SystemMessage, HumanMessage
 
+from ..interfaces import IGenerator, ILLMProvider, IScriptParser
 from ..models import Script, ReviewStatus
-from ..utils import LLMFactory
+from ..core import ConfigManager, PromptManager, LangChainLLMProvider
+from .script_parser import ChineseScriptParser
 
 
-class ScriptGenerator:
-    """剧本生成器"""
+class ScriptGenerator(IGenerator):
+    """
+    剧本生成器
+
+    负责根据主题生成剧本内容
+    """
 
     MODULE_NAME = "script_generator"
 
-    def __init__(self, config_path: Optional[str] = None):
+    def __init__(
+        self,
+        llm_provider: Optional[ILLMProvider] = None,
+        script_parser: Optional[IScriptParser] = None
+    ):
         """
         初始化剧本生成器
 
         Args:
-            config_path: 配置文件路径
+            llm_provider: LLM提供者（可选，默认使用LangChainLLMProvider）
+            script_parser: 剧本解析器（可选，默认使用ChineseScriptParser）
         """
-        if config_path is None:
-            config_path = Path(__file__).parent.parent.parent / "config" / "config.yaml"
+        # 依赖注入：使用传入的实现或默认实现
+        self._llm_provider = llm_provider or LangChainLLMProvider(self.MODULE_NAME)
+        self._script_parser = script_parser or ChineseScriptParser()
+        self._prompt_manager = PromptManager()
 
-        with open(config_path, 'r', encoding='utf-8') as f:
-            self.config = yaml.safe_load(f)
-
-        # 使用LLMFactory创建LLM
-        self.llm_factory = LLMFactory(self.config)
-        self.llm = self.llm_factory.create(self.MODULE_NAME)
-
-        # 打印配置信息（调试用）
-        print(f"  {self.llm_factory.get_config_info(self.MODULE_NAME)}")
-
-        # 剧本生成提示模板
-        self.system_prompt = """你是一位专业的编剧，擅长创作视觉化的短视频剧本。
-
-要求：
-1. 剧本需要有清晰的视觉画面感，便于转换为关键帧
-2. 每个场景描述要具体、详细，包含人物、动作、环境等元素
-3. 场景之间要有自然的过渡
-4. 总长度控制在5-8个场景
-5. 输出格式：每个场景用"场景X："开头，然后是场景描述
-
-示例输出格式：
-场景1：清晨的城市街道，阳光透过高楼洒下，一位年轻女性穿着商务装快步走在人行道上
-场景2：她走进一栋现代化办公楼的大厅，向前台打招呼
-场景3：电梯内，她整理文件，神情专注
-...
-"""
+        # 打印配置信息
+        print(f"  {self._llm_provider.get_model_info()}")
 
     def generate(self, theme: str) -> Script:
         """
@@ -65,50 +54,28 @@ class ScriptGenerator:
         Returns:
             Script对象
         """
+        # 获取系统提示词
+        system_prompt = self._prompt_manager.get(self.MODULE_NAME)
+
         # 构建消息
         messages = [
-            SystemMessage(content=self.system_prompt),
+            SystemMessage(content=system_prompt),
             HumanMessage(content=f"请基于以下主题创作一个短视频剧本：{theme}")
         ]
 
         # 调用LLM生成剧本
-        response = self.llm.invoke(messages)
-        script_content = response.content
+        script_content = self._llm_provider.invoke(messages)
 
         # 解析场景
-        scenes = self._parse_scenes(script_content)
+        scenes = self._script_parser.parse(script_content)
 
-        # 创建Script对象
-        script = Script(
+        # 创建并返回Script对象
+        return Script(
             theme=theme,
             content=script_content,
             scenes=scenes,
             review_status=ReviewStatus.PENDING
         )
-
-        return script
-
-    def _parse_scenes(self, script_content: str) -> list:
-        """
-        解析剧本内容，提取场景列表
-
-        Args:
-            script_content: 剧本内容
-
-        Returns:
-            场景列表
-        """
-        scenes = []
-        lines = script_content.strip().split('\n')
-
-        for line in lines:
-            line = line.strip()
-            if line.startswith('场景') and '：' in line:
-                # 提取场景描述
-                scene_desc = line.split('：', 1)[1].strip()
-                scenes.append(scene_desc)
-
-        return scenes
 
     def regenerate_with_feedback(self, script: Script, feedback: str) -> Script:
         """
@@ -121,16 +88,17 @@ class ScriptGenerator:
         Returns:
             新的Script对象
         """
+        system_prompt = self._prompt_manager.get(self.MODULE_NAME)
+
         messages = [
-            SystemMessage(content=self.system_prompt),
+            SystemMessage(content=system_prompt),
             HumanMessage(content=f"请基于以下主题创作一个短视频剧本：{script.theme}"),
             SystemMessage(content=f"之前的剧本：\n{script.content}"),
             HumanMessage(content=f"审核反馈：{feedback}\n\n请根据反馈改进剧本。")
         ]
 
-        response = self.llm.invoke(messages)
-        script_content = response.content
-        scenes = self._parse_scenes(script_content)
+        script_content = self._llm_provider.invoke(messages)
+        scenes = self._script_parser.parse(script_content)
 
         return Script(
             theme=script.theme,

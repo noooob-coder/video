@@ -1,50 +1,37 @@
 """
 剧本审核器
+
+遵循SOLID原则重构：
+- 单一职责：只负责剧本审核
+- 依赖反转：依赖接口而非具体实现
+- 里氏替换：可以替换为其他IReviewer实现
 """
-from langchain.schema import SystemMessage, HumanMessage
 from typing import Tuple, Optional
-import yaml
-from pathlib import Path
+from langchain.schema import SystemMessage, HumanMessage
 
+from ..interfaces import IReviewer, ILLMProvider
 from ..models import Script, ReviewStatus
-from ..utils import LLMFactory
+from ..core import PromptManager, LangChainLLMProvider
 
 
-class ScriptReviewer:
-    """剧本审核器"""
+class ScriptReviewer(IReviewer):
+    """
+    剧本审核器
+
+    负责审核剧本的质量和可行性
+    """
 
     MODULE_NAME = "script_reviewer"
 
-    def __init__(self, config_path: str = None):
+    def __init__(self, llm_provider: Optional[ILLMProvider] = None):
         """
         初始化审核器
 
         Args:
-            config_path: 配置文件路径
+            llm_provider: LLM提供者（可选）
         """
-        if config_path is None:
-            config_path = Path(__file__).parent.parent.parent / "config" / "config.yaml"
-
-        with open(config_path, 'r', encoding='utf-8') as f:
-            self.config = yaml.safe_load(f)
-
-        # 使用LLMFactory创建LLM
-        self.llm_factory = LLMFactory(self.config)
-        self.llm = self.llm_factory.create(self.MODULE_NAME)
-
-        self.system_prompt = """你是一位专业的剧本审核员，负责审核短视频剧本。
-
-审核标准：
-1. 内容完整性：剧本是否有完整的故事结构
-2. 逻辑连贯性：场景之间是否有逻辑关联
-3. 可视化可行性：每个场景是否有清晰的视觉画面，是否可以转换为图像
-4. 场景数量：是否在5-8个场景范围内
-5. 描述质量：场景描述是否具体详细
-
-请给出审核结果：
-- 如果通过，只回复"APPROVED"
-- 如果不通过，回复"REJECTED: [具体原因]"
-"""
+        self._llm_provider = llm_provider or LangChainLLMProvider(self.MODULE_NAME)
+        self._prompt_manager = PromptManager()
 
     def review(self, script: Script) -> Tuple[ReviewStatus, str]:
         """
@@ -56,19 +43,56 @@ class ScriptReviewer:
         Returns:
             (审核状态, 反馈信息)
         """
+        system_prompt = self._prompt_manager.get(self.MODULE_NAME)
+
+        # 构建审核请求
+        review_request = self._build_review_request(script)
+
         messages = [
-            SystemMessage(content=self.system_prompt),
-            HumanMessage(content=f"主题：{script.theme}\n\n剧本内容：\n{script.content}\n\n场景数量：{len(script.scenes)}")
+            SystemMessage(content=system_prompt),
+            HumanMessage(content=review_request)
         ]
 
-        response = self.llm.invoke(messages)
-        result = response.content.strip()
+        # 调用LLM进行审核
+        response = self._llm_provider.invoke(messages)
+
+        # 解析审核结果
+        return self._parse_review_result(response)
+
+    def _build_review_request(self, script: Script) -> str:
+        """
+        构建审核请求内容
+
+        Args:
+            script: 待审核的剧本
+
+        Returns:
+            审核请求文本
+        """
+        return (
+            f"主题：{script.theme}\n\n"
+            f"剧本内容：\n{script.content}\n\n"
+            f"场景数量：{len(script.scenes)}"
+        )
+
+    def _parse_review_result(self, response: str) -> Tuple[ReviewStatus, str]:
+        """
+        解析审核结果
+
+        Args:
+            response: LLM响应文本
+
+        Returns:
+            (审核状态, 反馈信息)
+        """
+        result = response.strip()
 
         if result.startswith("APPROVED"):
             return ReviewStatus.APPROVED, "剧本审核通过"
-        elif result.startswith("REJECTED"):
+
+        if result.startswith("REJECTED"):
             feedback = result.replace("REJECTED:", "").strip()
             return ReviewStatus.REJECTED, feedback
-        else:
-            # 默认拒绝
-            return ReviewStatus.REJECTED, "审核结果不明确，需要人工复核"
+
+        # 默认拒绝
+        return ReviewStatus.REJECTED, "审核结果不明确，需要人工复核"
