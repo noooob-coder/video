@@ -1,7 +1,6 @@
 """
 审核模块
-- 剧本审核
-- 关键帧一致性审核
-- 运镜方式合理性审核
-- 视频审核
 """
+from .script_reviewer import ScriptReviewer
+
+__all__ = ['ScriptReviewer']
