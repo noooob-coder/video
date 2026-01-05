@@ -7,7 +7,8 @@
       "Bash(git add:*)",
       "Bash(git commit -m \"$\\(cat <<''EOF''\n添加项目基础结构和配置文件\n\n- 创建Python包结构 \\(src/\\)\n- 添加requirements.txt包含LangChain依赖\n- 添加config.yaml配置文件\n- 添加.gitignore和.env.example\n- 创建data/和outputs/目录\n\n🤖 Generated with [Claude Code]\\(https://claude.com/claude-code\\)\n\nCo-Authored-By: Claude Sonnet 4.5 <noreply@anthropic.com>\nEOF\n\\)\")",
       "Bash(git commit -m \"$\\(cat <<''EOF''\n实现剧本生成模块 \\(Step 1\\)\n\n- 添加数据模型定义 \\(models.py\\)\n- 实现ScriptGenerator使用LangChain生成剧本\n- 实现ScriptReviewer审核剧本质量\n- 支持根据反馈重新生成剧本\n\n🤖 Generated with [Claude Code]\\(https://claude.com/claude-code\\)\n\nCo-Authored-By: Claude Sonnet 4.5 <noreply@anthropic.com>\nEOF\n\\)\")",
-      "Bash(git commit -m \"$\\(cat <<''EOF''\n实现关键帧生成模块 \\(Step 2\\)\n\n- 实现KeyframeGenerator使用Stable Diffusion生成关键帧图像\n- 实现KeyframeReviewer审核关键帧一致性\n- 支持基于反馈重新生成特定关键帧\n- 自动保存生成的关键帧图像\n\n🤖 Generated with [Claude Code]\\(https://claude.com/claude-code\\)\n\nCo-Authored-By: Claude Sonnet 4.5 <noreply@anthropic.com>\nEOF\n\\)\")"
+      "Bash(git commit -m \"$\\(cat <<''EOF''\n实现关键帧生成模块 \\(Step 2\\)\n\n- 实现KeyframeGenerator使用Stable Diffusion生成关键帧图像\n- 实现KeyframeReviewer审核关键帧一致性\n- 支持基于反馈重新生成特定关键帧\n- 自动保存生成的关键帧图像\n\n🤖 Generated with [Claude Code]\\(https://claude.com/claude-code\\)\n\nCo-Authored-By: Claude Sonnet 4.5 <noreply@anthropic.com>\nEOF\n\\)\")",
+      "Bash(git commit -m \"$\\(cat <<''EOF''\n实现运镜选择模块 \\(Step 3\\)\n\n- 实现CameraSelector从文档加载运镜库并智能选择运镜方式\n- 实现CameraReviewer审核运镜方式合理性\n- 支持基于剧本和场景内容自动匹配最佳运镜\n- 解析docs/camera_movements.md运镜库文档\n\n🤖 Generated with [Claude Code]\\(https://claude.com/claude-code\\)\n\nCo-Authored-By: Claude Sonnet 4.5 <noreply@anthropic.com>\nEOF\n\\)\")"
     ]
   }
 }
