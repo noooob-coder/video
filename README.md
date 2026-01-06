@@ -2,35 +2,56 @@
 
 ## 项目概述
 
-本项目是一个基于AI的自动化视频生成系统，使用LangChain框架整合多个AI模型，实现从剧本到视频的全流程生成。
+本项目是一个基于AI的自动化视频生成系统，使用LangChain框架整合多个AI模型，实现从灵感到视频的全流程生成。
 
+**创作流程：**
 ```
-剧本生成 → 关键帧生成 → 运镜选择 → 视频生成
-   ↓           ↓            ↓           ↓
- 审核       一致性审核    合理性审核    质量审核
+Stage 1: 概念设计（灵感→主题→角色→类型）
+    ↓
+Stage 2: 剧本结构（待实现）
+    ↓
+Stage 3: 剧本撰写
+    ↓
+关键帧生成 → 运镜选择 → 视频生成
 ```
 
 ## 核心功能
 
-### 1. 编剧模块
-- **ScriptGenerator**: 基于主题自动生成剧本
+### Stage 1: 概念设计阶段
+- **ConceptualDesigner**: 基于用户灵感生成结构化概念设计
+  - 灵感来源分析
+  - 主题发展（核心主题、主题句、情感目标）
+  - 角色初步设定（2-3个主要角色）
+  - 类型确定（影片类型、基调、叙事方式）
+- **ConceptualReviewer**: 审核概念设计质量
+  - 主题清晰度、角色合理性、类型匹配度、创新性
+
+### Stage 2: 剧本结构阶段（待实现）
+- 角色详细设计
+- 叙事结构搭建
+- 场景表设计
+
+### Stage 3: 剧本撰写阶段
+- **ScriptGenerator**: 基于概念设计生成完整剧本
 - **ScriptReviewer**: 审核剧本质量和可视化可行性
 
-### 2. 关键帧生成模块
+### 视频生成阶段
+
+#### 关键帧生成模块
 - **KeyframeGenerator**: 使用Stable Diffusion生成关键帧图像
 - **KeyframeReviewer**: 审核关键帧一致性
 
-### 3. 运镜选择模块
+#### 运镜选择模块
 - **CameraSelector**: 智能选择运镜方式
 - **CameraReviewer**: 审核运镜合理性
 - 支持8种运镜方式（推镜头、拉镜头、平移等）
 
-### 4. 视频生成模块
+#### 视频生成模块
 - **VideoGenerator**: 生成关键帧间的过渡视频
 - **VideoReviewer**: 审核视频质量
 - 支持视频片段合并
 
-### 5. 主流程编排
+#### 主流程编排
 - **VideoPipeline**: 整合所有模块的端到端流程
 - 自动化审核与重试机制
 
@@ -43,22 +64,39 @@ video_generate/
 ├── requirements.txt                # 依赖列表
 ├── .env.example                    # 环境变量示例
 ├── config/
-│   └── config.yaml                # 配置文件
+│   ├── config.yaml                # 配置文件（支持多API源）
+│   └── prompts.yaml               # 提示词配置
 ├── docs/
+│   ├── director_workflow.md       # 导演创作流程
+│   ├── agent_workflow_design.md   # Agent实现方案
 │   ├── workflow.md                # 工作流程详解
 │   └── camera_movements.md        # 运镜方式库
 ├── src/
 │   ├── models.py                  # 数据模型
-│   ├── script_generator/          # Step 1: 剧本生成
+│   ├── core/                      # 核心模块
+│   │   ├── config_manager.py     # 配置管理器（单例）
+│   │   ├── llm_provider.py       # LLM提供者
+│   │   └── prompt_manager.py     # 提示词管理器
+│   ├── interfaces/                # 抽象接口
+│   │   ├── llm_provider.py
+│   │   ├── generator.py
+│   │   └── reviewer.py
+│   ├── script_generator/          # 剧本生成模块
+│   │   ├── stage1_conceptual/    # Stage 1: 概念设计
+│   │   │   ├── designer.py       # ConceptualDesigner
+│   │   │   └── reviewer.py       # ConceptualReviewer
+│   │   ├── stage2_structure/     # Stage 2: 剧本结构（待实现）
+│   │   └── stage3_script/        # Stage 3: 剧本撰写
+│   │       ├── generator.py      # ScriptGenerator
+│   │       ├── reviewer.py       # ScriptReviewer
+│   │       └── script_parser.py  # ChineseScriptParser
+│   ├── keyframe_generator/        # 关键帧生成
 │   │   └── generator.py
-│   ├── keyframe_generator/        # Step 2: 关键帧生成
-│   │   └── generator.py
-│   ├── camera_selector/           # Step 3: 运镜选择
+│   ├── camera_selector/           # 运镜选择
 │   │   └── selector.py
-│   ├── video_generator/           # Step 4: 视频生成
+│   ├── video_generator/           # 视频生成
 │   │   └── generator.py
-│   ├── reviewers/                 # 审核模块
-│   │   ├── script_reviewer.py
+│   ├── reviewers/                 # 其他审核模块
 │   │   ├── keyframe_reviewer.py
 │   │   ├── camera_reviewer.py
 │   │   └── video_reviewer.py
@@ -93,11 +131,17 @@ cp .env.example .env
 ```
 
 编辑 `.env` 文件：
-```
-OPENAI_API_KEY=your_openai_api_key
-ANTHROPIC_API_KEY=your_anthropic_api_key
-STABILITY_API_KEY=your_stability_api_key
-HUGGINGFACE_TOKEN=your_huggingface_token
+```bash
+# OpenAI API（或兼容的API）
+OPENAI_API_KEY=your_api_key
+
+# 其他API（可选）
+DEEPSEEK_API_KEY=your_deepseek_key
+LOCAL_API_KEY=ollama
+
+# 图像生成API（可选）
+STABILITY_API_KEY=your_stability_key
+HUGGINGFACE_TOKEN=your_hf_token
 ```
 
 ### 3. 运行程序
@@ -107,6 +151,60 @@ python main.py
 ```
 
 ## 使用示例
+
+### Stage 1: 概念设计
+
+```python
+from src.script_generator import ConceptualDesigner, ConceptualReviewer
+
+# 创建设计器
+designer = ConceptualDesigner()
+
+# 基于灵感生成概念设计
+user_inspiration = """
+我想拍一个关于孤独老人的短片。
+老人住在养老院，发现一张旧照片，决定寻找照片里的人...
+"""
+
+design = designer.design(user_inspiration)
+
+# 审核概念设计
+reviewer = ConceptualReviewer()
+status, feedback = reviewer.review(design)
+
+if status == "rejected":
+    # 根据反馈优化
+    design = designer.refine(design, feedback)
+
+print(f"核心主题: {design.core_theme}")
+print(f"主题句: {design.theme_statement}")
+print(f"角色数量: {len(design.initial_characters)}")
+```
+
+### Stage 3: 剧本生成
+
+```python
+from src.script_generator import ScriptGenerator, ScriptReviewer
+
+# 创建生成器
+generator = ScriptGenerator()
+
+# 生成剧本
+script = generator.generate(theme="一个程序员的一天")
+
+# 审核剧本
+reviewer = ScriptReviewer()
+status, feedback = reviewer.review(script)
+
+if status == "rejected":
+    # 根据反馈重新生成
+    script = generator.regenerate_with_feedback(script, feedback)
+
+print(f"场景数量: {len(script.scenes)}")
+print(script.content)
+```
+
+### 完整流程
 
 ```python
 from src.pipeline import VideoPipeline
@@ -125,24 +223,52 @@ print(f"视频已生成: {final_video.final_video_path}")
 
 ## 配置说明
 
-编辑 `config/config.yaml` 自定义配置：
+### 多API源配置
+
+编辑 `config/config.yaml`：
 
 ```yaml
-# LLM配置
-llm:
-  provider: "openai"
-  model: "gpt-4-turbo-preview"
-  temperature: 0.7
+# API源定义
+api_sources:
+  openai:
+    base_url: "https://api.openai.com/v1"
+    api_key_env: "OPENAI_API_KEY"
 
-# 图像生成配置
-image_generation:
-  provider: "stable-diffusion"
-  model: "stabilityai/stable-diffusion-xl-base-1.0"
+  deepseek:
+    base_url: "https://api.deepseek.com/v1"
+    api_key_env: "DEEPSEEK_API_KEY"
 
-# 视频生成配置
-video_generation:
-  fps: 24
-  duration_between_keyframes: 3
+  local:
+    base_url: "http://localhost:11434/v1"
+    api_key_env: "LOCAL_API_KEY"
+
+# 模块配置
+modules:
+  # Stage 1: 概念设计
+  conceptual_designer:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.8
+    max_tokens: 2000
+
+  conceptual_reviewer:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.3
+    max_tokens: 1000
+
+  # Stage 3: 剧本生成
+  script_generator:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.7
+    max_tokens: 2000
+
+  script_reviewer:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.3
+    max_tokens: 500
 
 # 审核配置
 review:
@@ -150,71 +276,120 @@ review:
   max_retry: 3
 ```
 
+### 提示词自定义
+
+编辑 `config/prompts.yaml` 自定义各模块的提示词。
+
 ## 技术栈
 
 - **框架**: LangChain
-- **LLM**: OpenAI GPT-4
+- **LLM**: OpenAI GPT-4 / 兼容API（DeepSeek, 本地模型等）
 - **图像生成**: Stable Diffusion XL
 - **视频处理**: OpenCV, FFmpeg
 - **数据验证**: Pydantic
+- **配置管理**: YAML + python-dotenv
 
 ## 工作流程
 
-详细流程请参考 [docs/workflow.md](docs/workflow.md)
+详细流程请参考：
+- [导演创作流程](docs/director_workflow.md)
+- [Agent实现方案](docs/agent_workflow_design.md)
+- [工作流程详解](docs/workflow.md)
 
 ```
-┌─────────────┐      ┌─────────────┐      ┌─────────────┐      ┌─────────────┐
-│   剧本生成   │ ───> │   关键帧    │ ───> │   运镜选择   │ ───> │   视频生成   │
-│  + 审核     │      │   生成+审核  │      │   + 审核    │      │   + 审核    │
-└─────────────┘      └─────────────┘      └─────────────┘      └─────────────┘
+┌──────────────┐     ┌──────────────┐     ┌──────────────┐
+│ Stage 1:     │     │ Stage 2:     │     │ Stage 3:     │
+│ 概念设计     │ ──> │ 剧本结构     │ ──> │ 剧本撰写     │
+│ + 审核       │     │ (待实现)     │     │ + 审核       │
+└──────────────┘     └──────────────┘     └──────────────┘
+        ↓
+┌──────────────┐     ┌──────────────┐     ┌──────────────┐
+│ 关键帧生成   │ ──> │ 运镜选择     │ ──> │ 视频生成     │
+│ + 审核       │     │ + 审核       │     │ + 审核       │
+└──────────────┘     └──────────────┘     └──────────────┘
 ```
+
+## 设计原则
+
+### SOLID原则
+- **单一职责**: 每个类只负责一个功能
+- **开闭原则**: 对扩展开放，对修改封闭
+- **依赖反转**: 依赖接口而非具体实现
+
+### 模块化设计
+- 所有模块可独立使用
+- 统一的接口抽象（IGenerator, IReviewer, ILLMProvider）
+- 配置与代码分离
+
+### 可扩展性
+- 支持多API源动态切换
+- 提示词外部化配置
+- 支持自定义审核器和生成器
 
 ## 扩展功能
 
 ### 添加新的运镜方式
 
-编辑 `docs/camera_movements.md`，添加新的运镜定义：
+编辑 `docs/camera_movements.md`，添加新的运镜定义。
 
-```markdown
-## 运镜方式 X - 新运镜
+### 添加新的API源
 
-### 提示词
-```
-your camera movement prompt here
-```
+在 `config/config.yaml` 的 `api_sources` 中添加：
 
-### 适用场景
-- 场景类型1
-- 场景类型2
+```yaml
+api_sources:
+  custom_api:
+    base_url: "https://your-api.com/v1"
+    api_key_env: "CUSTOM_API_KEY"
 ```
 
 ### 集成专业视频生成API
 
-在 `src/video_generator/generator.py` 的 `_generate_with_api` 方法中集成：
+在 `src/video_generator/generator.py` 的 `_generate_with_api` 方法中集成Runway, Pika Labs等API。
 
-```python
-def _generate_with_api(self, ...):
-    # 集成Runway, Pika Labs等API
-    response = api.generate_video(...)
-```
+### 添加新的Stage
+
+1. 在 `src/script_generator/` 创建 `stage2_structure/` 目录
+2. 实现对应的Generator和Reviewer
+3. 在主 `__init__.py` 中导出
 
 ## 开发指南
 
-### 添加新的审核器
-
-1. 在 `src/reviewers/` 创建新的审核器类
-2. 继承基础审核接口
-3. 在 `pipeline.py` 中集成
-
-### 自定义生成模块
-
-每个生成模块都是独立的，可以单独使用：
+### 创建新的生成器
 
 ```python
-from src.script_generator import ScriptGenerator
+from src.interfaces import IGenerator, ILLMProvider
+from src.core import LangChainLLMProvider
 
-generator = ScriptGenerator()
-script = generator.generate("主题")
+class MyGenerator(IGenerator):
+    def __init__(self, llm_provider: Optional[ILLMProvider] = None):
+        self._llm_provider = llm_provider or LangChainLLMProvider("my_module")
+
+    def generate(self, input_data):
+        # 实现生成逻辑
+        pass
+```
+
+### 创建新的审核器
+
+```python
+from src.interfaces import IReviewer
+from src.models import ReviewStatus
+
+class MyReviewer(IReviewer):
+    def review(self, data) -> Tuple[ReviewStatus, str]:
+        # 实现审核逻辑
+        return ReviewStatus.APPROVED, "审核通过"
+```
+
+## 测试
+
+```bash
+# 测试Stage 1
+python test_code/test_stage1.py
+
+# 测试OpenAI配置
+python test_code/test_openai_config.py
 ```
 
 ## 注意事项
@@ -222,6 +397,24 @@ script = generator.generate("主题")
 1. **GPU需求**: 关键帧生成需要GPU支持（Stable Diffusion）
 2. **API费用**: 使用OpenAI和Stability API会产生费用
 3. **存储空间**: 生成的图像和视频会占用较大空间
+4. **test_code目录**: 该目录不会提交到Git（已在.gitignore中）
+
+## 当前进度
+
+- [x] Stage 1: 概念设计阶段
+  - [x] ConceptualDesigner
+  - [x] ConceptualReviewer
+- [ ] Stage 2: 剧本结构阶段（待实现）
+  - [ ] CharacterDesigner
+  - [ ] StructureBuilder
+  - [ ] SceneOutliner
+- [x] Stage 3: 剧本撰写阶段
+  - [x] ScriptGenerator
+  - [x] ScriptReviewer
+- [ ] Stage 4-6: 视频生成阶段（基础实现）
+  - [ ] KeyframeGenerator
+  - [ ] CameraSelector
+  - [ ] VideoGenerator
 
 ## License
 
