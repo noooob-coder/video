@@ -22,7 +22,20 @@ api_sources:
 # 每个模块可指定: source, model, temperature, max_tokens
 # ===========================================
 modules:
-  # 剧本生成
+  # Stage 1: 概念设计
+  conceptual_designer:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.8
+    max_tokens: 2000
+
+  conceptual_reviewer:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.3
+    max_tokens: 1000
+
+  # Stage 2: 剧本生成
   script_generator:
     source: "openai"
     model: "gpt-5.2"

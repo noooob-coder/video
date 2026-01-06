@@ -13,6 +13,50 @@ class ReviewStatus(str, Enum):
     REJECTED = "rejected"
 
 
+# ===========================================
+# Stage 1: 概念设计阶段
+# ===========================================
+
+class CharacterConcept(BaseModel):
+    """角色概念（初步设定）"""
+    name: str = Field(..., description="角色名称")
+    role: str = Field(..., description="角色定位：主角/反角/配角")
+    brief_description: str = Field(..., description="简要描述")
+    key_traits: List[str] = Field(default_factory=list, description="关键特质")
+
+
+class ConceptualDesign(BaseModel):
+    """概念设计（Stage1输出）"""
+    # 灵感来源
+    inspiration_source: str = Field(..., description="灵感来源")
+    inspiration_type: str = Field(..., description="灵感类型：个人经历/文学作品/真实事件/新闻/其他")
+
+    # 主题发展
+    core_theme: str = Field(..., description="核心主题")
+    theme_statement: str = Field(..., description="主题句")
+    emotional_goal: str = Field(..., description="希望带给观众的情感和思考")
+
+    # 角色初步设定
+    initial_characters: List[CharacterConcept] = Field(default_factory=list, description="初步角色设定")
+
+    # 类型确定
+    genre: str = Field(..., description="影片类型：剧情/喜剧/惊悚/科幻/其他")
+    tone: str = Field(..., description="基调/风格")
+    narrative_style: str = Field(..., description="叙事方式")
+
+    # 目标定位
+    target_audience: str = Field(..., description="目标观众")
+
+    # 审核状态
+    review_status: ReviewStatus = Field(default=ReviewStatus.PENDING, description="审核状态")
+    review_feedback: Optional[str] = Field(default=None, description="审核反馈")
+
+
+# ===========================================
+# Stage 2: 剧本创作阶段
+# ===========================================
+
+
 class Script(BaseModel):
     """剧本模型"""
     theme: str = Field(..., description="主题")
