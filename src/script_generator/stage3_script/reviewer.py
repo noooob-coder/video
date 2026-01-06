@@ -8,9 +8,9 @@
 from typing import Tuple, Optional
 from langchain_core.messages import SystemMessage, HumanMessage
 
-from ..interfaces import IReviewer, ILLMProvider
-from ..models import Script, ReviewStatus
-from ..core import PromptManager, LangChainLLMProvider
+from ...interfaces import IReviewer, ILLMProvider
+from ...models import Script, ReviewStatus
+from ...core import PromptManager, LangChainLLMProvider
 
 
 class ScriptReviewer(IReviewer):

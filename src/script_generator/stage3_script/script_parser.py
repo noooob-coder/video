@@ -7,7 +7,7 @@
 from typing import List
 import re
 
-from ..interfaces import IScriptParser
+from ...interfaces import IScriptParser
 
 
 class ChineseScriptParser(IScriptParser):

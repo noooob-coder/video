@@ -10,9 +10,9 @@ from typing import Optional
 import json
 from langchain_core.messages import SystemMessage, HumanMessage
 
-from ..interfaces import ILLMProvider
-from ..models import ConceptualDesign, CharacterConcept, ReviewStatus
-from ..core import PromptManager, LangChainLLMProvider
+from ...interfaces import ILLMProvider
+from ...models import ConceptualDesign, CharacterConcept, ReviewStatus
+from ...core import PromptManager, LangChainLLMProvider
 
 
 class ConceptualDesigner:

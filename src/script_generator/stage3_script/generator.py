@@ -8,9 +8,9 @@
 from typing import Optional
 from langchain_core.messages import SystemMessage, HumanMessage
 
-from ..interfaces import IGenerator, ILLMProvider, IScriptParser
-from ..models import Script, ReviewStatus
-from ..core import PromptManager, LangChainLLMProvider
+from ...interfaces import IGenerator, ILLMProvider, IScriptParser
+from ...models import Script, ReviewStatus
+from ...core import PromptManager, LangChainLLMProvider
 from .script_parser import ChineseScriptParser
 
 
