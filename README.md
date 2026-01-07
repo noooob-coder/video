@@ -48,10 +48,6 @@ Stage 3: 剧本撰写
   - 多源知识整合
   - 自动去重排序
   - 混合上下文生成
-- **WebSearcher**: 外部知识fallback
-  - Web搜索补充（可选）
-  - 自动触发机制
-  - 多源知识融合
 
 ### Stage 1: 概念设计阶段
 - **ConceptualDesigner**: 基于用户灵感生成结构化概念设计
@@ -442,6 +438,8 @@ crag:
 - [导演创作流程](docs/director_workflow.md)
 - [Agent实现方案](docs/agent_workflow_design.md)
 - [工作流程详解](docs/workflow.md)
+- [RAG使用手册](docs/rag_user_guide.md)
+- [CRAG架构设计](docs/crag_architecture.md)
 
 ```
 ┌──────────────┐     ┌──────────────┐     ┌──────────────┐
@@ -558,7 +556,6 @@ python test_code/test_openai_config.py
   - [x] QueryRewriter（查询优化）
   - [x] RetrievalEvaluator（质量评估）
   - [x] KnowledgeFusion（知识融合）
-  - [x] WebSearcher（外部知识fallback）
 - [x] **Stage 1: 概念设计阶段**
   - [x] ConceptualDesigner
   - [x] ConceptualReviewer
