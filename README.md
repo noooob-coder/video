@@ -17,12 +17,27 @@ Stage 3: 剧本撰写
 
 ## 核心功能
 
+### RAG检索增强生成模块
+- **KnowledgeBase**: 向量知识库管理
+  - 文档加载和切片
+  - 向量索引构建和持久化
+  - 相似度检索和分数过滤
+- **RAGRetriever**: 高级检索接口
+  - 为各阶段提供参考案例
+  - 支持概念库、剧本库、角色库、运镜库等
+- **DocumentLoader**: 文档加载器
+  - 支持Markdown、TXT、PDF格式
+- **EmbeddingManager**: 嵌入模型管理
+  - 支持OpenAI Embeddings
+  - 支持HuggingFace模型
+
 ### Stage 1: 概念设计阶段
 - **ConceptualDesigner**: 基于用户灵感生成结构化概念设计
   - 灵感来源分析
   - 主题发展（核心主题、主题句、情感目标）
   - 角色初步设定（2-3个主要角色）
   - 类型确定（影片类型、基调、叙事方式）
+  - 可选：RAG检索相关概念案例
 - **ConceptualReviewer**: 审核概念设计质量
   - 主题清晰度、角色合理性、类型匹配度、创新性
 
@@ -69,8 +84,11 @@ video_generate/
 ├── docs/
 │   ├── director_workflow.md       # 导演创作流程
 │   ├── agent_workflow_design.md   # Agent实现方案
+│   ├── rag_integration.md         # RAG集成设计
 │   ├── workflow.md                # 工作流程详解
 │   └── camera_movements.md        # 运镜方式库
+├── scripts/
+│   └── build_knowledge_base.py    # 知识库构建脚本
 ├── src/
 │   ├── models.py                  # 数据模型
 │   ├── core/                      # 核心模块
@@ -81,6 +99,11 @@ video_generate/
 │   │   ├── llm_provider.py
 │   │   ├── generator.py
 │   │   └── reviewer.py
+│   ├── rag/                       # RAG检索模块
+│   │   ├── knowledge_base.py     # 知识库管理
+│   │   ├── retriever.py          # RAG检索器
+│   │   ├── document_loader.py    # 文档加载器
+│   │   └── embeddings.py         # 嵌入模型管理
 │   ├── script_generator/          # 剧本生成模块
 │   │   ├── stage1_conceptual/    # Stage 1: 概念设计
 │   │   │   ├── designer.py       # ConceptualDesigner
@@ -103,6 +126,13 @@ video_generate/
 │   └── pipeline/                  # 主流程编排
 │       └── pipeline.py
 ├── data/                          # 数据目录
+│   ├── knowledge_base/            # 知识库源文档
+│   │   ├── concepts/             # 概念设计案例库
+│   │   ├── scripts/              # 剧本参考库
+│   │   ├── characters/           # 角色原型库
+│   │   ├── camera_techniques/    # 运镜技术库
+│   │   └── director_notes/       # 导演笔记库
+│   └── vectorstore/               # 向量数据库（自动生成）
 └── outputs/                       # 输出目录
     ├── scripts/                   # 剧本输出
     ├── keyframes/                 # 关键帧输出
@@ -151,6 +181,37 @@ python main.py
 ```
 
 ## 使用示例
+
+### RAG知识库构建
+
+```bash
+# 构建概念设计案例库
+python scripts/build_knowledge_base.py --type concept
+
+# 构建剧本参考库
+python scripts/build_knowledge_base.py --type script
+
+# 构建所有知识库
+python scripts/build_knowledge_base.py --type all
+```
+
+在生成器中使用RAG：
+
+```python
+from src.rag import RAGRetriever
+
+# 创建检索器
+retriever = RAGRetriever("concept")
+
+# 检索相关案例
+context = retriever.retrieve_and_format(
+    query="孤独老人的故事",
+    top_k=3,
+    max_length=1000
+)
+
+# 将context传入生成器的提示词
+```
 
 ### Stage 1: 概念设计
 
@@ -274,6 +335,16 @@ modules:
 review:
   auto_approve: false  # 设为true跳过审核
   max_retry: 3
+
+# RAG配置
+rag:
+  enabled: false              # 是否启用RAG
+  embedding_model: "openai"   # openai / huggingface
+  vector_store: "chroma"      # chroma / faiss
+  chunk_size: 1000
+  chunk_overlap: 200
+  top_k: 5
+  similarity_threshold: 0.7
 ```
 
 ### 提示词自定义
@@ -284,6 +355,7 @@ review:
 
 - **框架**: LangChain
 - **LLM**: OpenAI GPT-4 / 兼容API（DeepSeek, 本地模型等）
+- **RAG**: ChromaDB（向量数据库）+ OpenAI Embeddings
 - **图像生成**: Stable Diffusion XL
 - **视频处理**: OpenCV, FFmpeg
 - **数据验证**: Pydantic
@@ -401,17 +473,22 @@ python test_code/test_openai_config.py
 
 ## 当前进度
 
-- [x] Stage 1: 概念设计阶段
+- [x] **RAG检索增强生成模块**
+  - [x] KnowledgeBase（向量知识库）
+  - [x] RAGRetriever（检索器）
+  - [x] DocumentLoader（文档加载）
+  - [x] EmbeddingManager（嵌入模型）
+- [x] **Stage 1: 概念设计阶段**
   - [x] ConceptualDesigner
   - [x] ConceptualReviewer
-- [ ] Stage 2: 剧本结构阶段（待实现）
+- [ ] **Stage 2: 剧本结构阶段**（待实现）
   - [ ] CharacterDesigner
   - [ ] StructureBuilder
   - [ ] SceneOutliner
-- [x] Stage 3: 剧本撰写阶段
+- [x] **Stage 3: 剧本撰写阶段**
   - [x] ScriptGenerator
   - [x] ScriptReviewer
-- [ ] Stage 4-6: 视频生成阶段（基础实现）
+- [ ] **Stage 4-6: 视频生成阶段**（基础实现）
   - [ ] KeyframeGenerator
   - [ ] CameraSelector
   - [ ] VideoGenerator
