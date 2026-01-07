@@ -31,6 +31,28 @@ Stage 3: 剧本撰写
   - 支持OpenAI Embeddings
   - 支持HuggingFace模型
 
+### CRAG (Corrective RAG) 自适应检索
+- **CRAGPipeline**: 端到端CRAG流程
+  - 自动评估检索质量
+  - 动态采取纠正措施
+  - 内外部知识融合
+- **QueryRewriter**: 查询优化
+  - 智能查询重写
+  - 同义词扩展
+  - 复杂查询分解
+- **RetrievalEvaluator**: 检索质量评估
+  - 三级质量分类（GOOD/AMBIGUOUS/BAD）
+  - 文档相关性判断
+  - 智能文档过滤
+- **KnowledgeFusion**: 知识融合
+  - 多源知识整合
+  - 自动去重排序
+  - 混合上下文生成
+- **WebSearcher**: 外部知识fallback
+  - Web搜索补充（可选）
+  - 自动触发机制
+  - 多源知识融合
+
 ### Stage 1: 概念设计阶段
 - **ConceptualDesigner**: 基于用户灵感生成结构化概念设计
   - 灵感来源分析
@@ -85,6 +107,8 @@ video_generate/
 │   ├── director_workflow.md       # 导演创作流程
 │   ├── agent_workflow_design.md   # Agent实现方案
 │   ├── rag_integration.md         # RAG集成设计
+│   ├── crag_architecture.md       # CRAG架构设计
+│   ├── crag_usage_examples.md     # CRAG使用示例
 │   ├── workflow.md                # 工作流程详解
 │   └── camera_movements.md        # 运镜方式库
 ├── scripts/
@@ -103,7 +127,12 @@ video_generate/
 │   │   ├── knowledge_base.py     # 知识库管理
 │   │   ├── retriever.py          # RAG检索器
 │   │   ├── document_loader.py    # 文档加载器
-│   │   └── embeddings.py         # 嵌入模型管理
+│   │   ├── embeddings.py         # 嵌入模型管理
+│   │   ├── crag_pipeline.py      # CRAG主流程
+│   │   ├── query_rewriter.py     # 查询重写器
+│   │   ├── retrieval_evaluator.py # 检索质量评估
+│   │   ├── knowledge_fusion.py   # 知识融合器
+│   │   └── web_search.py         # Web搜索fallback
 │   ├── script_generator/          # 剧本生成模块
 │   │   ├── stage1_conceptual/    # Stage 1: 概念设计
 │   │   │   ├── designer.py       # ConceptualDesigner
@@ -195,7 +224,33 @@ python scripts/build_knowledge_base.py --type script
 python scripts/build_knowledge_base.py --type all
 ```
 
-在生成器中使用RAG：
+### 使用CRAG（推荐）
+
+```python
+from src.rag import CRAGPipeline
+
+# 创建CRAG Pipeline
+crag = CRAGPipeline(
+    kb_name="concept",
+    enable_query_rewrite=True,   # 启用查询重写
+    enable_web_search=False      # 禁用Web搜索（可选）
+)
+
+# 执行智能检索
+context, metadata = crag.retrieve(
+    query="孤独老人的故事创意",
+    top_k=5,
+    verbose=True  # 查看详细流程
+)
+
+print(f"检索质量: {metadata['retrieval_quality']}")
+print(f"内部文档数: {metadata['num_internal_docs']}")
+print(f"外部文档数: {metadata['num_external_docs']}")
+
+# 使用检索到的上下文
+```
+
+### 使用基础RAG
 
 ```python
 from src.rag import RAGRetriever
@@ -345,6 +400,26 @@ rag:
   chunk_overlap: 200
   top_k: 5
   similarity_threshold: 0.7
+
+# CRAG配置
+crag:
+  enabled: true
+
+  query_rewrite:
+    enabled: true
+    max_rewrites: 2
+
+  evaluation:
+    good_threshold: 0.8       # 优质检索阈值
+    bad_threshold: 0.5        # 低质检索阈值
+
+  web_search:
+    enabled: false            # Web搜索fallback
+    engine: "duckduckgo"
+
+  fusion:
+    max_documents: 5
+    deduplication: true
 ```
 
 ### 提示词自定义
@@ -478,6 +553,12 @@ python test_code/test_openai_config.py
   - [x] RAGRetriever（检索器）
   - [x] DocumentLoader（文档加载）
   - [x] EmbeddingManager（嵌入模型）
+- [x] **CRAG (Corrective RAG)**
+  - [x] CRAGPipeline（自适应检索流程）
+  - [x] QueryRewriter（查询优化）
+  - [x] RetrievalEvaluator（质量评估）
+  - [x] KnowledgeFusion（知识融合）
+  - [x] WebSearcher（外部知识fallback）
 - [x] **Stage 1: 概念设计阶段**
   - [x] ConceptualDesigner
   - [x] ConceptualReviewer

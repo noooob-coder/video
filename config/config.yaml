@@ -129,6 +129,38 @@ rag:
   top_k: 5
   similarity_threshold: 0.7
 
+# ===========================================
+# CRAG（纠正式RAG）配置
+# ===========================================
+crag:
+  enabled: true                # 是否启用CRAG
+
+  # 查询重写
+  query_rewrite:
+    enabled: true
+    max_rewrites: 2
+
+  # 检索配置
+  retrieval:
+    top_k: 10
+    score_threshold: 0.5
+
+  # 质量评估
+  evaluation:
+    good_threshold: 0.8        # 优质检索阈值
+    bad_threshold: 0.5         # 低质检索阈值
+
+  # Web搜索fallback
+  web_search:
+    enabled: false             # 默认禁用（需要duckduckgo-search）
+    engine: "duckduckgo"
+    max_results: 5
+
+  # 知识融合
+  fusion:
+    max_documents: 5
+    deduplication: true
+
 # 嵌入模型配置
 embeddings:
   openai:
