@@ -1,7 +1,16 @@
 # LangChain核心
 langchain>=0.1.0
 langchain-openai>=0.0.2
+langchain-community>=0.0.10
+langchain-text-splitters>=0.0.1
 
 # 配置管理
 python-dotenv>=1.0.0
 pyyaml>=6.0.1
+
+# RAG相关
+chromadb>=0.4.0              # 向量数据库
+langchain-chroma>=0.1.0      # Chroma集成
+
+# 可选：本地嵌入模型（如不使用OpenAI Embeddings）
+# sentence-transformers>=2.0.0

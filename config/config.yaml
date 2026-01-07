@@ -116,3 +116,27 @@ paths:
 review:
   auto_approve: false
   max_retry: 3
+
+# ===========================================
+# RAG配置
+# ===========================================
+rag:
+  enabled: false               # 默认关闭，按需启用
+  embedding_model: "openai"   # openai / huggingface / local
+  vector_store: "chroma"      # chroma / faiss
+  chunk_size: 1000
+  chunk_overlap: 200
+  top_k: 5
+  similarity_threshold: 0.7
+
+# 嵌入模型配置
+embeddings:
+  openai:
+    model: "text-embedding-3-small"
+    api_key_env: "OPENAI_API_KEY"
+
+  huggingface:
+    model: "sentence-transformers/all-MiniLM-L6-v2"
+
+  local:
+    model_path: "models/embeddings"

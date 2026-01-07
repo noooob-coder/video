@@ -46,6 +46,7 @@ test_code/
 # Data & Outputs
 data/raw/*
 data/processed/*
+data/vectorstore/*
 outputs/*
 !data/.gitkeep
 !outputs/.gitkeep
