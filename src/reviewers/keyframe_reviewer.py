@@ -1,5 +1,6 @@
 """
 关键帧一致性审核器
+使用 gpt-5.1-thinking-all 进行审核
 """
 from langchain_core.messages import SystemMessage, HumanMessage
 from typing import Tuple, List, Optional
@@ -7,13 +8,11 @@ import yaml
 from pathlib import Path
 
 from ..models import KeyframeSequence, ReviewStatus
-from ..utils import LLMFactory
+from ..core import LangChainLLMProvider
 
 
 class KeyframeReviewer:
     """关键帧一致性审核器"""
-
-    MODULE_NAME = "keyframe_reviewer"
 
     def __init__(self, config_path: str = None):
         """
@@ -28,9 +27,9 @@ class KeyframeReviewer:
         with open(config_path, 'r', encoding='utf-8') as f:
             self.config = yaml.safe_load(f)
 
-        # 使用LLMFactory创建LLM
-        self.llm_factory = LLMFactory(self.config)
-        self.llm = self.llm_factory.create(self.MODULE_NAME)
+        # 使用 LangChainLLMProvider (gpt-5.1-thinking-all)
+        self._llm_provider = LangChainLLMProvider("keyframe_reviewer")
+        print(f"  {self._llm_provider.get_model_info()}")
 
         self.system_prompt = """你是一位专业的视觉一致性审核员，负责审核关键帧序列。
 
@@ -70,8 +69,8 @@ class KeyframeReviewer:
             HumanMessage(content=review_content)
         ]
 
-        response = self.llm.invoke(messages)
-        result = response.content.strip()
+        response = self._llm_provider.invoke(messages)
+        result = response.strip()
 
         if result.startswith("APPROVED"):
             return ReviewStatus.APPROVED, "关键帧序列审核通过"
@@ -115,8 +114,8 @@ class KeyframeReviewer:
             HumanMessage(content=review_content)
         ]
 
-        response = self.llm.invoke(messages)
-        result = response.content.strip()
+        response = self._llm_provider.invoke(messages)
+        result = response.strip()
 
         if result.startswith("APPROVED"):
             return ReviewStatus.APPROVED, "关键帧描述审核通过"

@@ -1,5 +1,6 @@
 """
 视频审核器
+使用 gemini-3-flash-preview-thinking 进行视频审核
 """
 from langchain_core.messages import SystemMessage, HumanMessage
 from typing import Tuple, Optional
@@ -7,13 +8,11 @@ import yaml
 from pathlib import Path
 
 from ..models import VideoSegment, ReviewStatus
-from ..utils import LLMFactory
+from ..core import LangChainLLMProvider
 
 
 class VideoReviewer:
     """视频审核器"""
-
-    MODULE_NAME = "video_reviewer"
 
     def __init__(self, config_path: str = None):
         """
@@ -28,9 +27,9 @@ class VideoReviewer:
         with open(config_path, 'r', encoding='utf-8') as f:
             self.config = yaml.safe_load(f)
 
-        # 使用LLMFactory创建LLM
-        self.llm_factory = LLMFactory(self.config)
-        self.llm = self.llm_factory.create(self.MODULE_NAME)
+        # 使用 LangChainLLMProvider (gemini-3-flash-preview-thinking)
+        self._llm_provider = LangChainLLMProvider("video_reviewer")
+        print(f"  {self._llm_provider.get_model_info()}")
 
         self.system_prompt = """你是一位专业的视频质量审核员，负责审核生成的视频片段。
 
@@ -76,8 +75,8 @@ class VideoReviewer:
             HumanMessage(content=review_content)
         ]
 
-        response = self.llm.invoke(messages)
-        result = response.content.strip()
+        response = self._llm_provider.invoke(messages)
+        result = response.strip()
 
         if result.startswith("APPROVED"):
             return ReviewStatus.APPROVED, "视频片段审核通过"

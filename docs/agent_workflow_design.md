@@ -11,7 +11,7 @@
     ↓
 [Phase 3] 剧本生成 → 剧本审核 → 修改优化
     ↓
-[Phase 4] 视觉化设计 → 分镜脚本
+[Phase 4] 情绪板生成 → 视觉化设计 → 分镜脚本 → 分镜图像
     ↓
 [Phase 5] 关键帧生成 → 运镜选择 → 视频生成
 ```
@@ -276,18 +276,72 @@ storyboard:
 
 ---
 
+### Step 10.5: 情绪板生成Agent (MoodBoardGenerator)
+
+**输入：** 审核通过的剧本 + 角色三视图（如有） + 用户风格偏好（可选）
+
+**Agent任务：**
+- **情绪分析**：分析剧本的情绪曲线和关键情绪节点
+- **风格描述生成**：生成详细的色彩方案、光影风格、材质纹理描述
+- **情绪板图像生成**：生成主色调参考图、光影氛围图、材质纹理样本、构图风格示例
+
+**输出：**
+```yaml
+mood_board:
+  images: ["主色调参考图", "光影氛围图", "材质纹理样本"]
+  style_guide:
+    color_palette: ["主色调", "辅助色", "强调色"]
+    lighting_style: "明暗对比风格和光线质感"
+    material_texture: "表面质感和细节处理风格"
+    composition_style: "画面布局和视觉重心参考"
+  emotion_keywords: ["情绪关键词1", "情绪关键词2"]
+```
+
+**审核点：** 风格一致性、情绪传达准确性
+
+---
+
+### Step 11: 分镜图像生成Agent (StoryboardImageGenerator)
+
+**输入：** 分镜脚本 + 情绪板图像集合 + 视觉风格指南 + 角色三视图（如有）
+
+**Agent任务：**
+- 基于分镜脚本生成分镜图像序列
+- 融入情绪板的色彩方案和视觉风格
+- 确保构图和布局符合分镜描述
+- 保持与角色三视图的一致性
+
+**输出：**
+```yaml
+storyboard_images:
+  - scene_id: 1
+    shots:
+      - id: "1-1"
+        image: "分镜图像1.jpg"
+        style_notes: "遵循情绪板色彩方案"
+      - id: "1-2"
+        image: "分镜图像2.jpg"
+        style_notes: "融入光影氛围风格"
+```
+
+**审核点：** 构图准确性、风格一致性、视觉连贯性
+
+---
+
 ## Phase 5: 视频生成（现有流程）
 
-### Step 11-14: 现有Agent流程
+### Step 11-16: 现有Agent流程
 
 | 步骤 | Agent | 输入 | 输出 |
 |------|-------|------|------|
-| 11 | KeyframeGenerator | 分镜脚本 | 关键帧图像 |
-| 12 | KeyframeReviewer | 关键帧序列 | 审核结果 |
-| 13 | CameraSelector | 关键帧+剧本 | 运镜方案 |
-| 14 | CameraReviewer | 运镜方案 | 审核结果 |
-| 15 | VideoGenerator | 关键帧+运镜 | 视频片段 |
-| 16 | VideoReviewer | 视频片段 | 审核结果 |
+| 11 | MoodBoardGenerator | 剧本+三视图+用户偏好 | 情绪板图像+风格指南 |
+| 12 | StoryboardGenerator | 剧本+情绪板+三视图 | 分镜图像序列 |
+| 13 | KeyframeGenerator | 分镜图像+情绪板+三视图 | 关键帧图像 |
+| 14 | KeyframeReviewer | 关键帧序列 | 审核结果 |
+| 15 | CameraSelector | 关键帧+剧本 | 运镜方案 |
+| 16 | CameraReviewer | 运镜方案 | 审核结果 |
+| 17 | VideoGenerator | 关键帧+运镜 | 视频片段 |
+| 18 | VideoReviewer | 视频片段 | 审核结果 |
 
 ---
 
@@ -305,12 +359,14 @@ storyboard:
 | 8 | ScriptReviewer | 剧本审核 | 全自动 |
 | 9 | VisualDesigner | 视觉设计 | 全自动 |
 | 10 | StoryboardGenerator | 分镜生成 | 全自动 |
-| 11 | KeyframeGenerator | 关键帧生成 | 全自动 |
-| 12 | KeyframeReviewer | 关键帧审核 | 全自动 |
-| 13 | CameraSelector | 运镜选择 | 全自动 |
-| 14 | CameraReviewer | 运镜审核 | 全自动 |
-| 15 | VideoGenerator | 视频生成 | 全自动 |
-| 16 | VideoReviewer | 视频审核 | 全自动 |
+| 11 | MoodBoardGenerator | 情绪板生成 | 全自动 |
+| 12 | StoryboardImageGenerator | 分镜图像生成 | 全自动 |
+| 13 | KeyframeGenerator | 关键帧生成 | 全自动 |
+| 14 | KeyframeReviewer | 关键帧审核 | 全自动 |
+| 15 | CameraSelector | 运镜选择 | 全自动 |
+| 16 | CameraReviewer | 运镜审核 | 全自动 |
+| 17 | VideoGenerator | 视频生成 | 全自动 |
+| 18 | VideoReviewer | 视频审核 | 全自动 |
 
 ---
 
@@ -357,12 +413,18 @@ storyboard:
     │
     ▼
 ┌─────────────────┐
+│ MoodBoard       │ ──→ MoodBoard + StyleGuide
+│ Generator       │
+└─────────────────┘
+    │
+    ▼
+┌─────────────────┐
 │ VisualDesigner  │ ──→ VisualDesign
 └─────────────────┘
     │
     ▼
 ┌─────────────────┐
-│ Storyboard      │ ──→ Storyboard
+│ StoryboardImage │ ──→ StoryboardImages
 │ Generator       │
 └─────────────────┘
     │
@@ -405,6 +467,8 @@ storyboard:
 - [ ] StoryboardGenerator
 
 ### 第四阶段
+- [ ] MoodBoardGenerator
+- [ ] StoryboardImageGenerator
 - [ ] KeyframeGenerator
 - [ ] CameraSelector
 - [ ] VideoGenerator

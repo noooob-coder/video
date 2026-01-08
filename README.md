@@ -2,37 +2,52 @@
 
 ## 项目概述
 
-本项目是一个基于AI的自动化视频生成系统，使用LangChain框架整合多个AI模型，实现从剧本到视频的全流程生成。
+本项目是一个基于AI的自动化视频生成系统，使用多个先进AI模型，实现从剧本到视频的全流程专业级生成。
 
 ```
-剧本生成 → 关键帧生成 → 运镜选择 → 视频生成
-   ↓           ↓            ↓           ↓
- 审核       一致性审核    合理性审核    质量审核
+剧本生成 → 情绪板生成 → 角色三视图生成 → 关键帧生成 → 运镜选择 → 视频生成
+   ↓           ↓            ↓             ↓           ↓         ↓
+ 剧本审核   风格指导      角色统一      一致性审核   智能选择   质量审核
 ```
 
 ## 核心功能
 
-### 1. 编剧模块
-- **ScriptGenerator**: 基于主题自动生成剧本
+### 1. 剧本生成模块
+- **ScriptGenerator**: 基于主题自动生成剧本 (gpt-5.1-thinking-all)
 - **ScriptReviewer**: 审核剧本质量和可视化可行性
+- **角色检测**: 智能判断剧本中是否包含主体角色
 
-### 2. 关键帧生成模块
-- **KeyframeGenerator**: 使用Stable Diffusion生成关键帧图像
-- **KeyframeReviewer**: 审核关键帧一致性
+### 2. 情绪板生成模块 ✨
+- **MoodBoardGenerator**: 分析剧本情绪，生成视觉风格指导 (gpt-5.1-thinking-all + nano-banana-2)
+- **风格统一**: 为整个视频提供一致的色彩方案和视觉调性
+- **情绪传达**: 通过色彩心理学增强故事情感表达
 
-### 3. 运镜选择模块
-- **CameraSelector**: 智能选择运镜方式
-- **CameraReviewer**: 审核运镜合理性
-- 支持8种运镜方式（推镜头、拉镜头、平移等）
+### 3. 角色三视图生成模块 🎭 NEW
+- **CharacterViewGenerator**: 基于剧本和情绪板生成风格统一的角色三视图 (nano-banana-2)
+- **风格融合**: 角色设计完全遵循情绪板的视觉风格
+- **一张图像**: 生成包含正面、侧面、背面的单张三视图
+- **角色一致性**: 为后续关键帧提供统一的角色参考
 
-### 4. 视频生成模块
-- **VideoGenerator**: 生成关键帧间的过渡视频
-- **VideoReviewer**: 审核视频质量
-- 支持视频片段合并
+### 4. 关键帧生成模块 ⚡优化
+- **KeyframeGenerator**: 基于剧本、情绪板和三视图生成高质量关键帧 (nano-banana-2)
+- **KeyframeReviewer**: 多维度审核关键帧质量 (gpt-5.1-thinking-all)
+- **三重保证**: 风格一致性 + 角色一致性 + 场景准确性
+- **效率提升**: 跳过分镜步骤，直接生成最终质量图像
 
-### 5. 主流程编排
+### 5. 运镜选择模块
+- **CameraSelector**: 智能选择运镜方式 (gpt-5.1-thinking-all)
+- 支持多种专业运镜方式（推镜头、拉镜头、平移等）
+- 结合剧情需求选择最佳运镜
+
+### 6. 视频生成模块
+- **VideoGenerator**: 生成关键帧间的过渡视频 (veo 3.1)
+- **VideoReviewer**: 专业视频质量审核 (gemini-3-flash-preview-nothinking)
+- 支持视频片段智能合并
+
+### 7. 主流程编排
 - **VideoPipeline**: 整合所有模块的端到端流程
 - 自动化审核与重试机制
+- 专业级质量控制体系
 
 ## 项目结构
 
@@ -51,7 +66,11 @@ video_generate/
 │   ├── models.py                  # 数据模型
 │   ├── script_generator/          # Step 1: 剧本生成
 │   │   └── generator.py
-│   ├── keyframe_generator/        # Step 2: 关键帧生成
+│   ├── mood_board_generator/      # Step 1.5: 情绪板生成 ✨
+│   │   └── generator.py
+│   ├── character_view_generator/  # Step 1.8: 角色三视图生成 🎭 NEW
+│   │   └── generator.py
+│   ├── keyframe_generator/        # Step 2: 关键帧生成 ⚡优化
 │   │   └── generator.py
 │   ├── camera_selector/           # Step 3: 运镜选择
 │   │   └── selector.py
@@ -60,13 +79,14 @@ video_generate/
 │   ├── reviewers/                 # 审核模块
 │   │   ├── script_reviewer.py
 │   │   ├── keyframe_reviewer.py
-│   │   ├── camera_reviewer.py
 │   │   └── video_reviewer.py
 │   └── pipeline/                  # 主流程编排
 │       └── pipeline.py
 ├── data/                          # 数据目录
 └── outputs/                       # 输出目录
     ├── scripts/                   # 剧本输出
+    ├── mood_boards/               # 情绪板输出 ✨
+    ├── character_views/           # 角色三视图输出 🎭 NEW
     ├── keyframes/                 # 关键帧输出
     └── videos/                    # 视频输出
 ```
@@ -94,11 +114,13 @@ cp .env.example .env
 
 编辑 `.env` 文件：
 ```
-OPENAI_API_KEY=your_openai_api_key
-ANTHROPIC_API_KEY=your_anthropic_api_key
-STABILITY_API_KEY=your_stability_api_key
-HUGGINGFACE_TOKEN=your_huggingface_token
+# 核心AI模型API密钥
+OPENAI_API_KEY=sk-LwLqN82MmHdwEspsm5PoaXdjCZofCNUVN8nwf3zcT02IS4NX          # gpt-5.1-thinking-all
+GOOGLE_API_KEY=sk-LwLqN82MmHdwEspsm5PoaXdjCZofCNUVN8nwf3zcT02IS4NX          # gemini-3-flash-preview-thinking
+NANOBANANA_API_KEY=sk-LwLqN82MmHdwEspsm5PoaXdjCZofCNUVN8nwf3zcT02IS4NX  # nano-banana-2
+VEO_API_KEY=sk-LwLqN82MmHdwEspsm5PoaXdjCZofCNUVN8nwf3zcT02IS4NX               # veo 3.1 
 ```
+所有模型的url = https://ai.t8star.cn
 
 ### 3. 运行程序
 
@@ -108,17 +130,41 @@ python main.py
 
 ## 使用示例
 
+### 基础使用
+
 ```python
 from src.pipeline import VideoPipeline
 
 # 创建流程
 pipeline = VideoPipeline()
 
-# 生成视频
+# 生成视频（支持风格自定义）
 final_video = pipeline.generate_video(
     theme="一个程序员的一天",
-    style_prefix="cinematic, high quality, 4k"
+    style_prefix="cinematic, warm tone, modern"  # 可选的风格偏好
 )
+
+print(f"视频已生成: {final_video.final_video_path}")
+```
+
+### 高级使用 - 角色视频生成
+
+```python
+from src.pipeline import VideoPipeline
+
+# 创建流程
+pipeline = VideoPipeline()
+
+# 生成包含角色的视频（系统会自动检测并生成三视图）
+final_video = pipeline.generate_video(
+    theme="一个小女孩在花园里玩耍",
+    style_prefix="warm, fairy tale, soft lighting"
+)
+
+# 检查是否生成了角色三视图
+if final_video.script.has_main_character:
+    print(f"角色三视图已生成: {final_video.script.character_views.character_view_path}")
+    print(f"角色描述: {final_video.script.character_views.character_description}")
 
 print(f"视频已生成: {final_video.final_video_path}")
 ```
@@ -128,48 +174,118 @@ print(f"视频已生成: {final_video.final_video_path}")
 编辑 `config/config.yaml` 自定义配置：
 
 ```yaml
-# LLM配置
-llm:
-  provider: "openai"
-  model: "gpt-4-turbo-preview"
-  temperature: 0.7
+# AI模型配置
+modules:
+  # 剧本生成
+  script_generator:
+    source: "openai"
+    model: "gpt-5.1-thinking-all"
+    temperature: 0.7
+    max_tokens: 2000
 
-# 图像生成配置
-image_generation:
-  provider: "stable-diffusion"
-  model: "stabilityai/stable-diffusion-xl-base-1.0"
+  # 情绪板生成
+  mood_board_generator:
+    source: "openai"
+    model: "gpt-5.1-thinking-all"
+    temperature: 0.5
+    max_tokens: 1500
 
-# 视频生成配置
-video_generation:
-  fps: 24
-  duration_between_keyframes: 3
+  # 角色三视图生成
+  character_view_generator:
+    source: "nanobanana"
+    model: "nano-banana-2"
+
+  # 关键帧生成（基于剧本、情绪板和三视图）
+  keyframe_generator:
+    source: "nanobanana"
+    model: "nano-banana-2"
+
+  # 运镜选择
+  camera_selector:
+    source: "openai"
+    model: "gpt-5.1-thinking-all"
+    temperature: 0.5
+
+  # 视频生成
+  video_generator:
+    source: "veo"
+    model: "veo-3.1"
+
+  # 视频审核
+  video_reviewer:
+    source: "google"
+    model: "gemini-3-flash-preview-thinking"
 
 # 审核配置
 review:
   auto_approve: false  # 设为true跳过审核
   max_retry: 3
+  
+# 输出质量配置
+output:
+  video_fps: 24
+  video_quality: "high"
+  image_resolution: [1024, 1024]
 ```
 
 ## 技术栈
 
-- **框架**: LangChain
-- **LLM**: OpenAI GPT-4
-- **图像生成**: Stable Diffusion XL
-- **视频处理**: OpenCV, FFmpeg
+- **AI模型集成**: 
+  - **gpt-5.1-thinking-all**: 剧本创作、情绪分析、运镜选择
+  - **nanobanana**: 图像生成（三视图、分镜、关键帧）
+  - **veo 3.1**: 专业视频生成
+  - **gemini-3-flash-preview-thinking**: 视频质量分析
+- **图像处理**: PIL, OpenCV
+- **视频处理**: FFmpeg
 - **数据验证**: Pydantic
+- **配置管理**: YAML
 
 ## 工作流程
 
 详细流程请参考 [docs/workflow.md](docs/workflow.md)
 
 ```
-┌─────────────┐      ┌─────────────┐      ┌─────────────┐      ┌─────────────┐
-│   剧本生成   │ ───> │   关键帧    │ ───> │   运镜选择   │ ───> │   视频生成   │
-│  + 审核     │      │   生成+审核  │      │   + 审核    │      │   + 审核    │
-└─────────────┘      └─────────────┘      └─────────────┘      └─────────────┘
+┌─────────────┐   ┌─────────────┐   ┌─────────────┐   ┌─────────────┐   ┌─────────────┐   ┌─────────────┐
+│   剧本生成   │──>│  情绪板生成  │──>│ 角色三视图   │──>│  关键帧生成  │──>│   运镜选择   │──>│   视频生成   │
+│  + 审核     │   │  + 风格指导  │   │  + 风格统一  │   │ + 三重保证   │   │  + 智能选择  │   │  + 质量审核  │
+│  + 角色检测  │   │             │   │  + 角色参考  │   │ + 直接生成   │   │             │   │             │
+└─────────────┘   └─────────────┘   └─────────────┘   └─────────────┘   └─────────────┘   └─────────────┘
 ```
 
+## ⚡ 工作流优化
+
+### 简化流程设计
+- **移除分镜步骤**: 直接从剧本和情绪板生成关键帧
+- **优化三视图时机**: 在情绪板之后生成，确保风格统一
+- **效率提升**: 减少中间环节，节省时间和成本
+- **质量保证**: 直接生成最终质量，避免信息传递损失
+- **三重一致性**: 风格一致性 + 角色一致性 + 场景准确性
+
+### 🎯 三视图优化亮点
+- **风格统一**: 基于情绪板的色彩方案和视觉风格生成角色
+- **单张图像**: 一张图包含正面、侧面、背面三个视图
+- **时机优化**: 在情绪板确定后生成，避免风格冲突
+- **角色一致性**: 为所有关键帧提供统一的角色参考
+
 ## 扩展功能
+
+### 自定义情绪板风格
+
+创建自定义风格配置：
+
+```python
+# 自定义情绪板风格
+custom_style = {
+    "color_scheme": "warm_sunset",
+    "mood": "nostalgic",
+    "lighting": "golden_hour"
+}
+
+final_video = pipeline.generate_video(
+    theme="童年回忆",
+    style_preference=custom_style
+)
+```
 
 ### 添加新的运镜方式
 
@@ -190,12 +306,15 @@ your camera movement prompt here
 
 ### 集成专业视频生成API
 
-在 `src/video_generator/generator.py` 的 `_generate_with_api` 方法中集成：
+在 `src/video_generator/generator.py` 中集成更多API：
 
 ```python
 def _generate_with_api(self, ...):
-    # 集成Runway, Pika Labs等API
-    response = api.generate_video(...)
+    # 支持多种视频生成API
+    if provider == "veo":
+        response = veo_api.generate_video(...)
+    elif provider == "runway":
+        response = runway_api.generate_video(...)
 ```
 
 ## 开发指南
@@ -211,17 +330,35 @@ def _generate_with_api(self, ...):
 每个生成模块都是独立的，可以单独使用：
 
 ```python
+# 单独使用剧本生成器
 from src.script_generator import ScriptGenerator
-
 generator = ScriptGenerator()
 script = generator.generate("主题")
+
+# 单独使用情绪板生成器
+from src.mood_board_generator import MoodBoardGenerator
+mood_generator = MoodBoardGenerator()
+mood_board = mood_generator.generate(script)
+
+# 单独使用角色三视图生成器（风格统一版本）
+from src.character_view_generator import CharacterViewGenerator
+character_generator = CharacterViewGenerator()
+character_views = character_generator.generate_with_style("角色描述", mood_board)
+
+# 单独使用关键帧生成器（基于剧本、情绪板和三视图）
+from src.keyframe_generator import KeyframeGenerator
+keyframe_generator = KeyframeGenerator()
+keyframes = keyframe_generator.generate(script, mood_board, character_views)
 ```
 
 ## 注意事项
 
-1. **GPU需求**: 关键帧生成需要GPU支持（Stable Diffusion）
-2. **API费用**: 使用OpenAI和Stability API会产生费用
-3. **存储空间**: 生成的图像和视频会占用较大空间
+1. **API费用**: 使用多个AI模型API会产生费用，建议合理控制使用量
+2. **存储空间**: 生成的图像和视频会占用较大空间，建议定期清理
+3. **网络要求**: 需要稳定的网络连接以访问各种AI模型API
+4. **质量控制**: 建议开启审核机制以确保生成内容质量
+5. **风格一致性**: 情绪板系统确保视觉风格统一，角色三视图与整体风格协调
+6. **角色一致性**: 三视图系统确保角色在各场景中保持视觉连贯性
 
 ## License
 

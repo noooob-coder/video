@@ -19,6 +19,7 @@ class ScriptGenerator(IGenerator):
 
     def __init__(
         self,
+        config_path: Optional[str] = None,
         llm_provider: Optional[ILLMProvider] = None,
         script_parser: Optional[IScriptParser] = None
     ):
@@ -26,6 +27,7 @@ class ScriptGenerator(IGenerator):
         初始化剧本生成器
 
         Args:
+            config_path: 配置文件路径（可选，保持与其他生成器一致）
             llm_provider: LLM提供者（可选，默认使用script_generator配置）
             script_parser: 剧本解析器（可选）
         """
