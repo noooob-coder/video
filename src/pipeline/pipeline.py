@@ -2,12 +2,17 @@
 主流程编排模块
 整合所有步骤：剧本生成 → 关键帧生成 → 运镜选择 → 视频生成
 """
-from typing import Optional, Tuple
+from typing import Optional, Tuple, List
 import yaml
+import signal
+import time
 from pathlib import Path
 
 from ..models import (
     Script,
+    CharacterView,
+    MoodBoard,
+    Keyframe,
     KeyframeSequence,
     CameraTransition,
     VideoSegment,
@@ -15,15 +20,31 @@ from ..models import (
     ReviewStatus
 )
 from ..script_generator import ScriptGenerator
+from ..character_view_generator import CharacterViewGenerator
+from ..mood_board_generator import MoodBoardGenerator
+# 移除分镜生成器导入
+# from ..storyboard_generator import StoryboardGenerator
 from ..keyframe_generator import KeyframeGenerator
 from ..camera_selector import CameraSelector
 from ..video_generator import VideoGenerator
 from ..reviewers import (
-    ScriptReviewer,
-    KeyframeReviewer,
-    CameraReviewer,
-    VideoReviewer
+    # 传统审核器已被RAG版本替代
 )
+# 使用RAG审核器替代传统审核器
+from ..reviewers.rag_script_reviewer import RAGScriptReviewer
+from ..reviewers.rag_keyframe_reviewer import RAGKeyframeReviewer
+from ..reviewers.rag_camera_reviewer import RAGCameraReviewer
+from ..reviewers.rag_video_reviewer import RAGVideoReviewer
+
+
+class TimeoutError(Exception):
+    """超时异常"""
+    pass
+
+
+def timeout_handler(signum, frame):
+    """超时处理器"""
+    raise TimeoutError("操作超时")
 
 
 class VideoPipeline:
@@ -38,6 +59,9 @@ class VideoPipeline:
         """
         if config_path is None:
             config_path = Path(__file__).parent.parent.parent / "config" / "config.yaml"
+        
+        # 确保 config_path 是字符串
+        config_path_str = str(config_path)
 
         with open(config_path, 'r', encoding='utf-8') as f:
             self.config = yaml.safe_load(f)
@@ -45,19 +69,65 @@ class VideoPipeline:
         self.review_config = self.config['review']
         self.max_retry = self.review_config['max_retry']
         self.auto_approve = self.review_config['auto_approve']
+        
+        # 设置步骤超时时间（秒）
+        self.step_timeout = 300  # 5分钟每步
 
-        # 初始化各模块
-        self.script_generator = ScriptGenerator(config_path)
-        self.script_reviewer = ScriptReviewer(config_path)
+        # 初始化各模块 - 传递字符串路径
+        self.script_generator = ScriptGenerator(config_path_str)
+        self.script_reviewer = RAGScriptReviewer(config_path_str)
+        
+        self.character_view_generator = CharacterViewGenerator(config_path_str)
+        self.mood_board_generator = MoodBoardGenerator(config_path_str)
+        # 移除分镜生成器
+        # self.storyboard_generator = StoryboardGenerator(config_path_str)
 
-        self.keyframe_generator = KeyframeGenerator(config_path)
-        self.keyframe_reviewer = KeyframeReviewer(config_path)
+        self.keyframe_generator = KeyframeGenerator(config_path_str)
+        self.keyframe_reviewer = RAGKeyframeReviewer(config_path_str)
 
-        self.camera_selector = CameraSelector(config_path)
-        self.camera_reviewer = CameraReviewer(config_path)
+        self.camera_selector = CameraSelector(config_path_str)
+        self.camera_reviewer = RAGCameraReviewer(config_path_str)
 
-        self.video_generator = VideoGenerator(config_path)
-        self.video_reviewer = VideoReviewer(config_path)
+        self.video_generator = VideoGenerator(config_path_str)
+        self.video_reviewer = RAGVideoReviewer(config_path_str)
+
+    def _execute_with_timeout(self, func, *args, timeout=None, **kwargs):
+        """
+        带超时保护的执行方法
+        
+        Args:
+            func: 要执行的函数
+            *args: 函数参数
+            timeout: 超时时间（秒），默认使用 step_timeout
+            **kwargs: 函数关键字参数
+            
+        Returns:
+            函数执行结果
+            
+        Raises:
+            TimeoutError: 执行超时
+        """
+        if timeout is None:
+            timeout = self.step_timeout
+            
+        start_time = time.time()
+        
+        try:
+            # 在Windows上，signal.alarm不可用，所以我们使用简单的时间检查
+            result = func(*args, **kwargs)
+            
+            elapsed = time.time() - start_time
+            if elapsed > timeout:
+                print(f"    警告: 操作耗时 {elapsed:.1f}s，超过预期 {timeout}s")
+            
+            return result
+            
+        except Exception as e:
+            elapsed = time.time() - start_time
+            if elapsed > timeout:
+                raise TimeoutError(f"操作超时 ({elapsed:.1f}s > {timeout}s): {e}")
+            else:
+                raise e
 
     def generate_video(
         self,
@@ -77,14 +147,30 @@ class VideoPipeline:
         print(f"开始生成视频 - 主题: {theme}")
         print("=" * 60)
 
-        # Step 1: 生成剧本
+        # Step 1: 生成剧本（检测角色但不立即生成三视图）
         print("\n[Step 1] 生成剧本...")
         script = self._generate_script_with_review(theme)
         print(f"✓ 剧本生成完成 - 共{len(script.scenes)}个场景")
 
-        # Step 2: 生成关键帧
+        # Step 1.5: 生成情绪板
+        print("\n[Step 1.5] 生成情绪板...")
+        mood_board = self._generate_mood_board(script)
+        print(f"✓ 情绪板生成完成")
+
+        # Step 1.8: 生成角色三视图（基于剧本和情绪板的统一风格）
+        character_views = None
+        character_desc = self.character_view_generator.detect_main_character(script.content)
+        if character_desc:
+            print(f"\n[Step 1.8] 生成角色三视图...")
+            print(f"  检测到主体角色: {character_desc}")
+            character_views = self._generate_character_views_with_style(character_desc, mood_board)
+            script.has_main_character = True
+            script.character_views = character_views
+            print(f"✓ 角色三视图生成完成（统一风格）")
+
+        # Step 2: 生成关键帧（使用剧本、情绪板和三视图）
         print("\n[Step 2] 生成关键帧...")
-        keyframe_sequence = self._generate_keyframes_with_review(script, style_prefix)
+        keyframe_sequence = self._generate_keyframes_with_review(script, mood_board, style_prefix)
         print(f"✓ 关键帧生成完成 - 共{len(keyframe_sequence.keyframes)}帧")
 
         # Step 3: 选择运镜方式
@@ -119,7 +205,7 @@ class VideoPipeline:
 
     def _generate_script_with_review(self, theme: str) -> Script:
         """
-        生成剧本并审核
+        生成剧本并审核（不包含三视图生成）
 
         Args:
             theme: 主题
@@ -157,16 +243,78 @@ class VideoPipeline:
 
         raise Exception(f"剧本生成失败 - 超过最大重试次数({self.max_retry})")
 
+    def _generate_character_views_with_style(
+        self, 
+        character_description: str, 
+        mood_board: MoodBoard
+    ) -> CharacterView:
+        """
+        基于情绪板风格生成角色三视图
+
+        Args:
+            character_description: 角色描述
+            mood_board: 情绪板（提供风格指导）
+
+        Returns:
+            CharacterView对象
+        """
+        try:
+            # 使用情绪板风格生成三视图
+            character_views = self.character_view_generator.generate_with_style(
+                character_description, 
+                mood_board
+            )
+            return character_views
+        except Exception as e:
+            print(f"  警告: 角色三视图生成失败，使用基础版本: {e}")
+            # 降级到基础三视图生成
+            return self.character_view_generator.generate(character_description)
+
+    def _generate_mood_board(self, script: Script) -> MoodBoard:
+        """
+        生成情绪板（带错误恢复）
+
+        Args:
+            script: 审核通过的剧本
+
+        Returns:
+            MoodBoard对象
+        """
+        print(f"  基于剧本生成情绪板...")
+        
+        try:
+            mood_board = self._execute_with_timeout(
+                self.mood_board_generator.generate,
+                script=script,
+                character_views=script.character_views,
+                user_style_preference=None,
+                timeout=300  # 5分钟超时
+            )
+            return mood_board
+        except Exception as e:
+            print(f"  警告: 情绪板生成失败，使用默认情绪板: {e}")
+            # 创建默认情绪板
+            return MoodBoard(
+                color_palette=["#2C3E50", "#E74C3C", "#F39C12"],
+                style_keywords=["cinematic", "dramatic", "professional"],
+                mood_images=[],
+                visual_style_guide="Cinematic style with professional lighting",
+                lighting_style="Natural cinematic lighting",
+                texture_style="Realistic textures"
+            )
+
     def _generate_keyframes_with_review(
         self,
         script: Script,
+        mood_board: MoodBoard,
         style_prefix: str
     ) -> KeyframeSequence:
         """
-        生成关键帧并审核
+        基于剧本和情绪板直接生成关键帧并审核
 
         Args:
             script: 剧本
+            mood_board: 情绪板
             style_prefix: 风格前缀
 
         Returns:
@@ -176,7 +324,12 @@ class VideoPipeline:
             print(f"  尝试 {attempt + 1}/{self.max_retry}...")
 
             # 生成关键帧
-            sequence = self.keyframe_generator.generate(script, style_prefix)
+            sequence = self.keyframe_generator.generate(
+                script=script,
+                mood_board=mood_board,
+                character_views=script.character_views,
+                style_prefix=style_prefix
+            )
 
             # 审核（基于文本）
             if self.auto_approve:
@@ -199,7 +352,7 @@ class VideoPipeline:
         self,
         script: Script,
         keyframe_sequence: KeyframeSequence
-    ) -> list[CameraTransition]:
+    ) -> List[CameraTransition]:
         """
         选择运镜方式并审核
 
@@ -243,9 +396,9 @@ class VideoPipeline:
 
     def _generate_segments_with_review(
         self,
-        keyframes: list,
-        transitions: list[CameraTransition]
-    ) -> list[VideoSegment]:
+        keyframes: List[Keyframe],
+        transitions: List[CameraTransition]
+    ) -> List[VideoSegment]:
         """
         生成视频片段并审核
 

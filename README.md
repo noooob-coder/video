@@ -2,91 +2,71 @@
 
 ## 项目概述
 
-本项目是一个基于AI的自动化视频生成系统，使用LangChain框架整合多个AI模型，实现从灵感到视频的全流程生成。
+本项目是一个基于AI的自动化视频生成系统，使用多个先进AI模型，实现从剧本到视频的全流程专业级生成。
 
-**创作流程：**
 ```
-Stage 1: 概念设计（灵感→主题→角色→类型）
-    ↓
-Stage 2: 剧本结构（待实现）
-    ↓
-Stage 3: 剧本撰写
-    ↓
-关键帧生成 → 运镜选择 → 视频生成
+剧本生成 → 情绪板生成 → 角色三视图生成 → 关键帧生成 → 运镜选择 → 视频生成
+   ↓           ↓            ↓             ↓           ↓         ↓
+ 剧本审核   风格指导      角色统一      一致性审核   智能选择   质量审核
 ```
 
 ## 核心功能
 
-### RAG检索增强生成模块
-- **KnowledgeBase**: 向量知识库管理
-  - 文档加载和切片
-  - 向量索引构建和持久化
-  - 相似度检索和分数过滤
-- **RAGRetriever**: 高级检索接口
-  - 为各阶段提供参考案例
-  - 支持概念库、剧本库、角色库、运镜库等
-- **DocumentLoader**: 文档加载器
-  - 支持Markdown、TXT、PDF格式
-- **EmbeddingManager**: 嵌入模型管理
-  - 支持OpenAI Embeddings
-  - 支持HuggingFace模型
-
-### CRAG (Corrective RAG) 自适应检索
-- **CRAGPipeline**: 端到端CRAG流程
-  - 自动评估检索质量
-  - 动态采取纠正措施
-  - 内外部知识融合
-- **QueryRewriter**: 查询优化
-  - 智能查询重写
-  - 同义词扩展
-  - 复杂查询分解
-- **RetrievalEvaluator**: 检索质量评估
-  - 三级质量分类（GOOD/AMBIGUOUS/BAD）
-  - 文档相关性判断
-  - 智能文档过滤
-- **KnowledgeFusion**: 知识融合
-  - 多源知识整合
-  - 自动去重排序
-  - 混合上下文生成
-
-### Stage 1: 概念设计阶段
-- **ConceptualDesigner**: 基于用户灵感生成结构化概念设计
-  - 灵感来源分析
-  - 主题发展（核心主题、主题句、情感目标）
-  - 角色初步设定（2-3个主要角色）
-  - 类型确定（影片类型、基调、叙事方式）
-  - 可选：RAG检索相关概念案例
-- **ConceptualReviewer**: 审核概念设计质量
-  - 主题清晰度、角色合理性、类型匹配度、创新性
-
-### Stage 2: 剧本结构阶段（待实现）
-- 角色详细设计
-- 叙事结构搭建
-- 场景表设计
-
-### Stage 3: 剧本撰写阶段
-- **ScriptGenerator**: 基于概念设计生成完整剧本
+### 1. 剧本生成模块
+- **ScriptGenerator**: 基于主题自动生成剧本 (gpt-5.1-thinking-all)
 - **ScriptReviewer**: 审核剧本质量和可视化可行性
+- **角色检测**: 智能判断剧本中是否包含主体角色
 
-### 视频生成阶段
+### 2. 情绪板生成模块 ✨
+- **MoodBoardGenerator**: 分析剧本情绪，生成视觉风格指导 (gpt-5.1-thinking-all + nano-banana-2)
+- **风格统一**: 为整个视频提供一致的色彩方案和视觉调性
+- **情绪传达**: 通过色彩心理学增强故事情感表达
 
-#### 关键帧生成模块
-- **KeyframeGenerator**: 使用Stable Diffusion生成关键帧图像
-- **KeyframeReviewer**: 审核关键帧一致性
+### 3. 角色三视图生成模块 🎭 NEW
+- **CharacterViewGenerator**: 基于剧本和情绪板生成风格统一的角色三视图 (nano-banana-2)
+- **风格融合**: 角色设计完全遵循情绪板的视觉风格
+- **一张图像**: 生成包含正面、侧面、背面的单张三视图
+- **角色一致性**: 为后续关键帧提供统一的角色参考
 
-#### 运镜选择模块
-- **CameraSelector**: 智能选择运镜方式
-- **CameraReviewer**: 审核运镜合理性
-- 支持8种运镜方式（推镜头、拉镜头、平移等）
+### 4. 关键帧生成模块 ⚡优化
+- **KeyframeGenerator**: 基于剧本、情绪板和三视图生成高质量关键帧 (nano-banana-2)
+- **KeyframeReviewer**: 多维度审核关键帧质量 (gpt-5.1-thinking-all)
+- **三重保证**: 风格一致性 + 角色一致性 + 场景准确性
+- **效率提升**: 跳过分镜步骤，直接生成最终质量图像
 
-#### 视频生成模块
-- **VideoGenerator**: 生成关键帧间的过渡视频
-- **VideoReviewer**: 审核视频质量
-- 支持视频片段合并
+### 5. 运镜选择模块
+- **CameraSelector**: 智能选择运镜方式 (gpt-5.1-thinking-all)
+- 支持多种专业运镜方式（推镜头、拉镜头、平移等）
+- 结合剧情需求选择最佳运镜
 
-#### 主流程编排
+### 6. 视频生成模块
+- **VideoGenerator**: 生成关键帧间的过渡视频 (veo 3.1)
+- **VideoReviewer**: 专业视频质量审核 (gemini-3-flash-preview-nothinking)
+- 支持视频片段智能合并
+
+### 7. 主流程编排
 - **VideoPipeline**: 整合所有模块的端到端流程
 - 自动化审核与重试机制
+- 专业级质量控制体系
+
+### 8. Web界面系统 🌐 NEW
+#### 后端API服务
+- **Flask应用**: RESTful API接口
+- **Google OAuth**: 用户认证和授权
+- **任务管理**: 异步任务处理和状态跟踪
+- **文件管理**: 上传下载和存储管理
+
+#### 前端界面
+- **Next.js 13+**: 现代React框架，App Router
+- **TypeScript**: 类型安全的开发体验
+- **Tailwind CSS**: 响应式UI设计
+- **组件化**: 模块化的用户界面组件
+  - 登录页面 (LoginPage)
+  - 任务创建表单 (CreateTaskForm)
+  - 任务进度显示 (TaskProgress)
+  - 结果展示 (TaskResult)
+  - 侧边栏导航 (Sidebar)
+  - 工作区域 (WorkArea)
 
 ## 项目结构
 
@@ -97,56 +77,27 @@ video_generate/
 ├── requirements.txt                # 依赖列表
 ├── .env.example                    # 环境变量示例
 ├── config/
-│   ├── config.yaml                # 配置文件（支持多API源）
-│   └── prompts.yaml               # 提示词配置
+│   └── config.yaml                # 配置文件
 ├── docs/
-│   ├── director_workflow.md       # 导演创作流程
-│   ├── agent_workflow_design.md   # Agent实现方案
-│   ├── rag_integration.md         # RAG集成设计
-│   ├── crag_architecture.md       # CRAG架构设计
-│   ├── crag_usage_examples.md     # CRAG使用示例
 │   ├── workflow.md                # 工作流程详解
 │   └── camera_movements.md        # 运镜方式库
-├── scripts/
-│   └── build_knowledge_base.py    # 知识库构建脚本
 ├── src/
 │   ├── models.py                  # 数据模型
-│   ├── core/                      # 核心模块
-│   │   ├── config_manager.py     # 配置管理器（单例）
-│   │   ├── llm_provider.py       # LLM提供者
-│   │   └── prompt_manager.py     # 提示词管理器
-│   ├── interfaces/                # 抽象接口
-│   │   ├── llm_provider.py
-│   │   ├── generator.py
-│   │   └── reviewer.py
-│   ├── rag/                       # RAG检索模块
-│   │   ├── knowledge_base.py     # 知识库管理
-│   │   ├── retriever.py          # RAG检索器
-│   │   ├── document_loader.py    # 文档加载器
-│   │   ├── embeddings.py         # 嵌入模型管理
-│   │   ├── crag_pipeline.py      # CRAG主流程
-│   │   ├── query_rewriter.py     # 查询重写器
-│   │   ├── retrieval_evaluator.py # 检索质量评估
-│   │   ├── knowledge_fusion.py   # 知识融合器
-│   │   └── web_search.py         # Web搜索fallback
-│   ├── script_generator/          # 剧本生成模块
-│   │   ├── stage1_conceptual/    # Stage 1: 概念设计
-│   │   │   ├── designer.py       # ConceptualDesigner
-│   │   │   └── reviewer.py       # ConceptualReviewer
-│   │   ├── stage2_structure/     # Stage 2: 剧本结构（待实现）
-│   │   └── stage3_script/        # Stage 3: 剧本撰写
-│   │       ├── generator.py      # ScriptGenerator
-│   │       ├── reviewer.py       # ScriptReviewer
-│   │       └── script_parser.py  # ChineseScriptParser
-│   ├── keyframe_generator/        # 关键帧生成
+│   ├── script_generator/          # Step 1: 剧本生成
 │   │   └── generator.py
-│   ├── camera_selector/           # 运镜选择
+│   ├── mood_board_generator/      # Step 1.5: 情绪板生成 ✨
+│   │   └── generator.py
+│   ├── character_view_generator/  # Step 1.8: 角色三视图生成 🎭 NEW
+│   │   └── generator.py
+│   ├── keyframe_generator/        # Step 2: 关键帧生成 ⚡优化
+│   │   └── generator.py
+│   ├── camera_selector/           # Step 3: 运镜选择
 │   │   └── selector.py
-│   ├── video_generator/           # 视频生成
+│   ├── video_generator/           # Step 4: 视频生成
 │   │   └── generator.py
-│   ├── reviewers/                 # 其他审核模块
+│   ├── reviewers/                 # 审核模块
+│   │   ├── script_reviewer.py
 │   │   ├── keyframe_reviewer.py
-│   │   ├── camera_reviewer.py
 │   │   └── video_reviewer.py
 │   └── pipeline/                  # 主流程编排
 │       └── pipeline.py
@@ -158,8 +109,22 @@ video_generate/
 │   │   ├── camera_techniques/    # 运镜技术库
 │   │   └── director_notes/       # 导演笔记库
 │   └── vectorstore/               # 向量数据库（自动生成）
+├── web/                           # Web界面 🌐 NEW
+│   ├── app.py                    # Flask后端服务
+│   ├── auth.py                   # Google OAuth认证
+│   ├── requirements.txt          # Web依赖
+│   ├── start.bat                 # Windows启动脚本
+│   └── frontend/                 # Next.js前端
+│       ├── src/
+│       │   ├── app/             # Next.js 13+ App Router
+│       │   ├── components/      # React组件
+│       │   └── types/           # TypeScript类型定义
+│       ├── package.json
+│       └── tailwind.config.ts   # Tailwind CSS配置
 └── outputs/                       # 输出目录
     ├── scripts/                   # 剧本输出
+    ├── mood_boards/               # 情绪板输出 ✨
+    ├── character_views/           # 角色三视图输出 🎭 NEW
     ├── keyframes/                 # 关键帧输出
     └── videos/                    # 视频输出
 ```
@@ -186,137 +151,39 @@ cp .env.example .env
 ```
 
 编辑 `.env` 文件：
-```bash
-# OpenAI API（或兼容的API）
-OPENAI_API_KEY=your_api_key
-
-# 其他API（可选）
-DEEPSEEK_API_KEY=your_deepseek_key
-LOCAL_API_KEY=ollama
-
-# 图像生成API（可选）
-STABILITY_API_KEY=your_stability_key
-HUGGINGFACE_TOKEN=your_hf_token
 ```
+# 核心AI模型API密钥
+OPENAI_API_KEY=sk-LwLqN82MmHdwEspsm5PoaXdjCZofCNUVN8nwf3zcT02IS4NX          # gpt-5.1-thinking-all
+GOOGLE_API_KEY=sk-LwLqN82MmHdwEspsm5PoaXdjCZofCNUVN8nwf3zcT02IS4NX          # gemini-3-flash-preview-thinking
+NANOBANANA_API_KEY=sk-LwLqN82MmHdwEspsm5PoaXdjCZofCNUVN8nwf3zcT02IS4NX  # nano-banana-2
+VEO_API_KEY=sk-LwLqN82MmHdwEspsm5PoaXdjCZofCNUVN8nwf3zcT02IS4NX               # veo 3.1 
+```
+所有模型的url = https://ai.t8star.cn
 
 ### 3. 运行程序
 
+#### 命令行模式
 ```bash
 python main.py
 ```
 
+#### Web界面模式 🌐 NEW
+```bash
+# 启动后端服务
+cd web
+python app.py
+
+# 启动前端服务（新终端）
+cd web/frontend
+npm install
+npm run dev
+```
+
+访问 http://localhost:3000 使用Web界面
+
 ## 使用示例
 
-### RAG知识库构建
-
-```bash
-# 构建概念设计案例库
-python scripts/build_knowledge_base.py --type concept
-
-# 构建剧本参考库
-python scripts/build_knowledge_base.py --type script
-
-# 构建所有知识库
-python scripts/build_knowledge_base.py --type all
-```
-
-### 使用CRAG（推荐）
-
-```python
-from src.rag import CRAGPipeline
-
-# 创建CRAG Pipeline
-crag = CRAGPipeline(
-    kb_name="concept",
-    enable_query_rewrite=True,   # 启用查询重写
-    enable_web_search=False      # 禁用Web搜索（可选）
-)
-
-# 执行智能检索
-context, metadata = crag.retrieve(
-    query="孤独老人的故事创意",
-    top_k=5,
-    verbose=True  # 查看详细流程
-)
-
-print(f"检索质量: {metadata['retrieval_quality']}")
-print(f"内部文档数: {metadata['num_internal_docs']}")
-print(f"外部文档数: {metadata['num_external_docs']}")
-
-# 使用检索到的上下文
-```
-
-### 使用基础RAG
-
-```python
-from src.rag import RAGRetriever
-
-# 创建检索器
-retriever = RAGRetriever("concept")
-
-# 检索相关案例
-context = retriever.retrieve_and_format(
-    query="孤独老人的故事",
-    top_k=3,
-    max_length=1000
-)
-
-# 将context传入生成器的提示词
-```
-
-### Stage 1: 概念设计
-
-```python
-from src.script_generator import ConceptualDesigner, ConceptualReviewer
-
-# 创建设计器
-designer = ConceptualDesigner()
-
-# 基于灵感生成概念设计
-user_inspiration = """
-我想拍一个关于孤独老人的短片。
-老人住在养老院，发现一张旧照片，决定寻找照片里的人...
-"""
-
-design = designer.design(user_inspiration)
-
-# 审核概念设计
-reviewer = ConceptualReviewer()
-status, feedback = reviewer.review(design)
-
-if status == "rejected":
-    # 根据反馈优化
-    design = designer.refine(design, feedback)
-
-print(f"核心主题: {design.core_theme}")
-print(f"主题句: {design.theme_statement}")
-print(f"角色数量: {len(design.initial_characters)}")
-```
-
-### Stage 3: 剧本生成
-
-```python
-from src.script_generator import ScriptGenerator, ScriptReviewer
-
-# 创建生成器
-generator = ScriptGenerator()
-
-# 生成剧本
-script = generator.generate(theme="一个程序员的一天")
-
-# 审核剧本
-reviewer = ScriptReviewer()
-status, feedback = reviewer.review(script)
-
-if status == "rejected":
-    # 根据反馈重新生成
-    script = generator.regenerate_with_feedback(script, feedback)
-
-print(f"场景数量: {len(script.scenes)}")
-print(script.content)
-```
-
-### 完整流程
+### 基础使用
 
 ```python
 from src.pipeline import VideoPipeline
@@ -324,349 +191,227 @@ from src.pipeline import VideoPipeline
 # 创建流程
 pipeline = VideoPipeline()
 
-# 生成视频
+# 生成视频（支持风格自定义）
 final_video = pipeline.generate_video(
     theme="一个程序员的一天",
-    style_prefix="cinematic, high quality, 4k"
+    style_prefix="cinematic, warm tone, modern"  # 可选的风格偏好
 )
+
+print(f"视频已生成: {final_video.final_video_path}")
+```
+
+### 高级使用 - 角色视频生成
+
+```python
+from src.pipeline import VideoPipeline
+
+# 创建流程
+pipeline = VideoPipeline()
+
+# 生成包含角色的视频（系统会自动检测并生成三视图）
+final_video = pipeline.generate_video(
+    theme="一个小女孩在花园里玩耍",
+    style_prefix="warm, fairy tale, soft lighting"
+)
+
+# 检查是否生成了角色三视图
+if final_video.script.has_main_character:
+    print(f"角色三视图已生成: {final_video.script.character_views.character_view_path}")
+    print(f"角色描述: {final_video.script.character_views.character_description}")
 
 print(f"视频已生成: {final_video.final_video_path}")
 ```
 
 ## 配置说明
 
-### 多API源配置
-
-编辑 `config/config.yaml`：
+编辑 `config/config.yaml` 自定义配置：
 
 ```yaml
-# API源定义
-api_sources:
-  openai:
-    base_url: "https://api.openai.com/v1"
-    api_key_env: "OPENAI_API_KEY"
-
-  deepseek:
-    base_url: "https://api.deepseek.com/v1"
-    api_key_env: "DEEPSEEK_API_KEY"
-
-  local:
-    base_url: "http://localhost:11434/v1"
-    api_key_env: "LOCAL_API_KEY"
-
-# 模块配置
+# AI模型配置
 modules:
-  # Stage 1: 概念设计
-  conceptual_designer:
-    source: "openai"
-    model: "gpt-5.2"
-    temperature: 0.8
-    max_tokens: 2000
-
-  conceptual_reviewer:
-    source: "openai"
-    model: "gpt-5.2"
-    temperature: 0.3
-    max_tokens: 1000
-
-  # Stage 3: 剧本生成
+  # 剧本生成
   script_generator:
     source: "openai"
-    model: "gpt-5.2"
+    model: "gpt-5.1-thinking-all"
     temperature: 0.7
     max_tokens: 2000
 
-  script_reviewer:
+  # 情绪板生成
+  mood_board_generator:
     source: "openai"
-    model: "gpt-5.2"
-    temperature: 0.3
-    max_tokens: 500
+    model: "gpt-5.1-thinking-all"
+    temperature: 0.5
+    max_tokens: 1500
+
+  # 角色三视图生成
+  character_view_generator:
+    source: "nanobanana"
+    model: "nano-banana-2"
+
+  # 关键帧生成（基于剧本、情绪板和三视图）
+  keyframe_generator:
+    source: "nanobanana"
+    model: "nano-banana-2"
+
+  # 运镜选择
+  camera_selector:
+    source: "openai"
+    model: "gpt-5.1-thinking-all"
+    temperature: 0.5
+
+  # 视频生成
+  video_generator:
+    source: "veo"
+    model: "veo-3.1"
+
+  # 视频审核
+  video_reviewer:
+    source: "google"
+    model: "gemini-3-flash-preview-thinking"
 
 # 审核配置
 review:
   auto_approve: false  # 设为true跳过审核
   max_retry: 3
-
-# RAG配置
-rag:
-  enabled: false              # 是否启用RAG
-  embedding_model: "openai"   # openai / huggingface
-  vector_store: "chroma"      # chroma / faiss
-  chunk_size: 1000
-  chunk_overlap: 200
-  top_k: 5
-  similarity_threshold: 0.7
-
-# CRAG配置
-crag:
-  enabled: true
-
-  query_rewrite:
-    enabled: true
-    max_rewrites: 2
-
-  evaluation:
-    good_threshold: 0.8       # 优质检索阈值
-    bad_threshold: 0.5        # 低质检索阈值
-
-  web_search:
-    enabled: false            # Web搜索fallback
-    engine: "duckduckgo"
-
-  fusion:
-    max_documents: 5
-    deduplication: true
+  
+# 输出质量配置
+output:
+  video_fps: 24
+  video_quality: "high"
+  image_resolution: [1024, 1024]
 ```
-
-### 提示词自定义
-
-编辑 `config/prompts.yaml` 自定义各模块的提示词。
 
 ## 技术栈
 
-- **框架**: LangChain
-- **LLM**: OpenAI GPT-4 / 兼容API（DeepSeek, 本地模型等）
-- **RAG**: ChromaDB（向量数据库）+ OpenAI Embeddings
-- **图像生成**: Stable Diffusion XL
-- **视频处理**: OpenCV, FFmpeg
+- **AI模型集成**: 
+  - **gpt-5.1-thinking-all**: 剧本创作、情绪分析、运镜选择
+  - **nanobanana**: 图像生成（三视图、分镜、关键帧）
+  - **veo 3.1**: 专业视频生成
+  - **gemini-3-flash-preview-thinking**: 视频质量分析
+- **图像处理**: PIL, OpenCV
+- **视频处理**: FFmpeg
 - **数据验证**: Pydantic
-- **配置管理**: YAML + python-dotenv
+- **配置管理**: YAML
 
 ## 工作流程
 
-详细流程请参考：
-- [导演创作流程](docs/director_workflow.md)
-- [Agent实现方案](docs/agent_workflow_design.md)
-- [工作流程详解](docs/workflow.md)
-- [RAG使用手册](docs/rag_user_guide.md)
-- [CRAG架构设计](docs/crag_architecture.md)
+详细流程请参考 [docs/workflow.md](docs/workflow.md)
 
 ```
-┌──────────────┐     ┌──────────────┐     ┌──────────────┐
-│ Stage 1:     │     │ Stage 2:     │     │ Stage 3:     │
-│ 概念设计     │ ──> │ 剧本结构     │ ──> │ 剧本撰写     │
-│ + 审核       │     │ (待实现)     │     │ + 审核       │
-└──────────────┘     └──────────────┘     └──────────────┘
-        ↓
-┌──────────────┐     ┌──────────────┐     ┌──────────────┐
-│ 关键帧生成   │ ──> │ 运镜选择     │ ──> │ 视频生成     │
-│ + 审核       │     │ + 审核       │     │ + 审核       │
-└──────────────┘     └──────────────┘     └──────────────┘
+┌─────────────┐   ┌─────────────┐   ┌─────────────┐   ┌─────────────┐   ┌─────────────┐   ┌─────────────┐
+│   剧本生成   │──>│  情绪板生成  │──>│ 角色三视图   │──>│  关键帧生成  │──>│   运镜选择   │──>│   视频生成   │
+│  + 审核     │   │  + 风格指导  │   │  + 风格统一  │   │ + 三重保证   │   │  + 智能选择  │   │  + 质量审核  │
+│  + 角色检测  │   │             │   │  + 角色参考  │   │ + 直接生成   │   │             │   │             │
+└─────────────┘   └─────────────┘   └─────────────┘   └─────────────┘   └─────────────┘   └─────────────┘
 ```
 
-## 设计原则
+## ⚡ 工作流优化
 
-### SOLID原则
-- **单一职责**: 每个类只负责一个功能
-- **开闭原则**: 对扩展开放，对修改封闭
-- **依赖反转**: 依赖接口而非具体实现
+### 简化流程设计
+- **移除分镜步骤**: 直接从剧本和情绪板生成关键帧
+- **优化三视图时机**: 在情绪板之后生成，确保风格统一
+- **效率提升**: 减少中间环节，节省时间和成本
+- **质量保证**: 直接生成最终质量，避免信息传递损失
+- **三重一致性**: 风格一致性 + 角色一致性 + 场景准确性
 
-### 模块化设计
-- 所有模块可独立使用
-- 统一的接口抽象（IGenerator, IReviewer, ILLMProvider）
-- 配置与代码分离
-
-### 可扩展性
-- 支持多API源动态切换
-- 提示词外部化配置
-- 支持自定义审核器和生成器
-
-## 开发规范
-
-### 项目约定
-
-1. **版本控制**: 每次修改代码前从git pull，修改完成后提交到git
-2. **框架**: 使用LangChain框架
-3. **环境**: conda环境名为 `video_generate`
-4. **测试**: 新代码先在 `test_code/` 中测试，验证后再添加到主目录
-5. **文档**: 所有文档以Markdown格式保存在 `docs/` 目录
-6. **编码**: 所有文件使用UTF-8编码
-7. **同步**: 代码修改后及时更新README和相关文档
-
-### SOLID设计原则
-
-| 原则 | 说明 |
-|------|------|
-| **单一职责 (SRP)** | 一个类只负责一个功能或一组高度相关的功能 |
-| **开闭原则 (OCP)** | 对扩展开放，对修改封闭 |
-| **里氏替换 (LSP)** | 子类可以替换父类而不影响程序正确性 |
-| **接口隔离 (ISP)** | 客户端不应被迫依赖它不使用的方法 |
-| **依赖反转 (DIP)** | 依赖接口或抽象，而不是具体实现 |
-| **迪米特法则 (LoD)** | 一个对象应尽量少地了解其他对象 |
-
-### 代码编写规范
-
-#### 核心原则
-
-- **可读性优先**: 使用易懂的命名和结构
-- **风格统一**: 遵循共同的规范
-- **职责单一**: 函数和模块只做一件事
-- **安全至上**: 从源头防范安全漏洞
-
-#### 命名规范
-
-```python
-# 清晰有意义，避免缩写
-user_authentication_service  # ✓
-usr_auth_svc                 # ✗
-
-# 接口使用 I 前缀
-class IGenerator(ABC):
-    pass
-
-# 类名使用 PascalCase
-class ConceptualDesigner:
-    pass
-
-# 方法和变量使用 snake_case
-def generate_script(self):
-    max_retry_count = 3
-```
-
-#### 代码格式
-
-- **缩进**: 使用4个空格，禁止Tab
-- **空行**: 合理使用空行分隔逻辑块
-- **括号**: 成对书写，避免遗漏
-- **每行**: 只做一件事，语句自占一行
-
-#### 注释规范
-
-```python
-# ✓ 解释"为什么"
-# 使用递归切片以保持段落完整性
-text_splitter = RecursiveCharacterTextSplitter()
-
-# ✗ 解释"做什么"（代码已经说明）
-# 创建文本切片器
-text_splitter = RecursiveCharacterTextSplitter()
-```
-
-#### 函数设计
-
-- 参数不宜过多（< 5个）
-- 避免布尔标志控制逻辑
-- 保持小且单一职责
-- 减少深层嵌套
-
-### 设计原则
-
-| 原则 | 说明 |
-|------|------|
-| **DRY** | 不要重复自己，使用抽象提取公共代码 |
-| **封装变化** | 将可能变化的部分封装起来 |
-| **组合优于继承** | 优先使用组合而非继承 |
-| **面向接口编程** | 依赖接口而非具体实现 |
-| **委托原则** | 将任务委托给专门的类处理 |
-
-### 最小可用功能原则
-
-1. 每次交付能解决一个具体问题的最小单元
-2. 小步快跑，不断发布，依据反馈调整
-3. 关注交付的价值，而非代码行数
-4. 将大需求拆解为可独立测试的功能模块
-5. 优先实现价值最大、风险最小的增量
-6. 每个增量都应保持高质量
+### 🎯 三视图优化亮点
+- **风格统一**: 基于情绪板的色彩方案和视觉风格生成角色
+- **单张图像**: 一张图包含正面、侧面、背面三个视图
+- **时机优化**: 在情绪板确定后生成，避免风格冲突
+- **角色一致性**: 为所有关键帧提供统一的角色参考
 
 ## 扩展功能
 
+### 自定义情绪板风格
+
+创建自定义风格配置：
+
+```python
+# 自定义情绪板风格
+custom_style = {
+    "color_scheme": "warm_sunset",
+    "mood": "nostalgic",
+    "lighting": "golden_hour"
+}
+
+final_video = pipeline.generate_video(
+    theme="童年回忆",
+    style_preference=custom_style
+)
+```
+
 ### 添加新的运镜方式
 
-编辑 `docs/camera_movements.md`，添加新的运镜定义。
+编辑 `docs/camera_movements.md`，添加新的运镜定义：
 
-### 添加新的API源
+```markdown
+## 运镜方式 X - 新运镜
 
-在 `config/config.yaml` 的 `api_sources` 中添加：
+### 提示词
+```
+your camera movement prompt here
+```
 
-```yaml
-api_sources:
-  custom_api:
-    base_url: "https://your-api.com/v1"
-    api_key_env: "CUSTOM_API_KEY"
+### 适用场景
+- 场景类型1
+- 场景类型2
 ```
 
 ### 集成专业视频生成API
 
-在 `src/video_generator/generator.py` 的 `_generate_with_api` 方法中集成Runway, Pika Labs等API。
+在 `src/video_generator/generator.py` 中集成更多API：
 
-### 添加新的Stage
-
-1. 在 `src/script_generator/` 创建 `stage2_structure/` 目录
-2. 实现对应的Generator和Reviewer
-3. 在主 `__init__.py` 中导出
+```python
+def _generate_with_api(self, ...):
+    # 支持多种视频生成API
+    if provider == "veo":
+        response = veo_api.generate_video(...)
+    elif provider == "runway":
+        response = runway_api.generate_video(...)
+```
 
 ## 开发指南
 
-### 创建新的生成器
+### 添加新的审核器
+
+1. 在 `src/reviewers/` 创建新的审核器类
+2. 继承基础审核接口
+3. 在 `pipeline.py` 中集成
+
+### 自定义生成模块
+
+每个生成模块都是独立的，可以单独使用：
 
 ```python
-from src.interfaces import IGenerator, ILLMProvider
-from src.core import LangChainLLMProvider
+# 单独使用剧本生成器
+from src.script_generator import ScriptGenerator
+generator = ScriptGenerator()
+script = generator.generate("主题")
 
-class MyGenerator(IGenerator):
-    def __init__(self, llm_provider: Optional[ILLMProvider] = None):
-        self._llm_provider = llm_provider or LangChainLLMProvider("my_module")
+# 单独使用情绪板生成器
+from src.mood_board_generator import MoodBoardGenerator
+mood_generator = MoodBoardGenerator()
+mood_board = mood_generator.generate(script)
 
-    def generate(self, input_data):
-        # 实现生成逻辑
-        pass
-```
+# 单独使用角色三视图生成器（风格统一版本）
+from src.character_view_generator import CharacterViewGenerator
+character_generator = CharacterViewGenerator()
+character_views = character_generator.generate_with_style("角色描述", mood_board)
 
-### 创建新的审核器
-
-```python
-from src.interfaces import IReviewer
-from src.models import ReviewStatus
-
-class MyReviewer(IReviewer):
-    def review(self, data) -> Tuple[ReviewStatus, str]:
-        # 实现审核逻辑
-        return ReviewStatus.APPROVED, "审核通过"
-```
-
-## 测试
-
-```bash
-# 测试Stage 1
-python test_code/test_stage1.py
-
-# 测试OpenAI配置
-python test_code/test_openai_config.py
+# 单独使用关键帧生成器（基于剧本、情绪板和三视图）
+from src.keyframe_generator import KeyframeGenerator
+keyframe_generator = KeyframeGenerator()
+keyframes = keyframe_generator.generate(script, mood_board, character_views)
 ```
 
 ## 注意事项
 
-1. **GPU需求**: 关键帧生成需要GPU支持（Stable Diffusion）
-2. **API费用**: 使用OpenAI和Stability API会产生费用
-3. **存储空间**: 生成的图像和视频会占用较大空间
-4. **test_code目录**: 该目录不会提交到Git（已在.gitignore中）
-
-## 当前进度
-
-- [x] **RAG检索增强生成模块**
-  - [x] KnowledgeBase（向量知识库）
-  - [x] RAGRetriever（检索器）
-  - [x] DocumentLoader（文档加载）
-  - [x] EmbeddingManager（嵌入模型）
-- [x] **CRAG (Corrective RAG)**
-  - [x] CRAGPipeline（自适应检索流程）
-  - [x] QueryRewriter（查询优化）
-  - [x] RetrievalEvaluator（质量评估）
-  - [x] KnowledgeFusion（知识融合）
-- [x] **Stage 1: 概念设计阶段**
-  - [x] ConceptualDesigner
-  - [x] ConceptualReviewer
-- [ ] **Stage 2: 剧本结构阶段**（待实现）
-  - [ ] CharacterDesigner
-  - [ ] StructureBuilder
-  - [ ] SceneOutliner
-- [x] **Stage 3: 剧本撰写阶段**
-  - [x] ScriptGenerator
-  - [x] ScriptReviewer
-- [ ] **Stage 4-6: 视频生成阶段**（基础实现）
-  - [ ] KeyframeGenerator
-  - [ ] CameraSelector
-  - [ ] VideoGenerator
+1. **API费用**: 使用多个AI模型API会产生费用，建议合理控制使用量
+2. **存储空间**: 生成的图像和视频会占用较大空间，建议定期清理
+3. **网络要求**: 需要稳定的网络连接以访问各种AI模型API
+4. **质量控制**: 建议开启审核机制以确保生成内容质量
+5. **风格一致性**: 情绪板系统确保视觉风格统一，角色三视图与整体风格协调
+6. **角色一致性**: 三视图系统确保角色在各场景中保持视觉连贯性
 
 ## License
 

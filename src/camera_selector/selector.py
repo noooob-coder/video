@@ -1,6 +1,7 @@
 """
-运镜方式选择器 (Step 3)
+运镜方式选择器 (Step 4)
 基于剧本和关键帧选择合适的运镜方式
+使用预定义的运镜库，让 LLM 从中选择最合适的运镜
 """
 from langchain_core.messages import SystemMessage, HumanMessage
 from typing import List, Optional
@@ -15,13 +16,11 @@ from ..models import (
     CameraTransition,
     ReviewStatus
 )
-from ..utils import LLMFactory
+from ..core import LangChainLLMProvider
 
 
 class CameraSelector:
     """运镜方式选择器"""
-
-    MODULE_NAME = "camera_selector"
 
     def __init__(self, config_path: Optional[str] = None):
         """
@@ -33,15 +32,18 @@ class CameraSelector:
         if config_path is None:
             config_path = Path(__file__).parent.parent.parent / "config" / "config.yaml"
 
+        self._config_path = Path(config_path)
+        
         with open(config_path, 'r', encoding='utf-8') as f:
             self.config = yaml.safe_load(f)
 
-        # 使用LLMFactory创建LLM
-        self.llm_factory = LLMFactory(self.config)
-        self.llm = self.llm_factory.create(self.MODULE_NAME)
+        # 使用 LangChainLLMProvider (gpt-5.1-thinking-all)
+        self._llm_provider = LangChainLLMProvider("camera_selector")
+        print(f"  {self._llm_provider.get_model_info()}")
 
         # 加载运镜方式库
         self.camera_library = self._load_camera_library()
+        print(f"  ✓ 加载运镜库完成 - 共{len(self.camera_library)}种运镜方式")
 
     def _load_camera_library(self) -> List[CameraMovement]:
         """
@@ -50,7 +52,9 @@ class CameraSelector:
         Returns:
             运镜方式列表
         """
-        library_path = Path(self.config['camera_movements']['library_path'])
+        # 获取项目根目录
+        project_root = self._config_path.parent.parent
+        library_path = project_root / self.config['camera_movements']['library_path']
 
         with open(library_path, 'r', encoding='utf-8') as f:
             content = f.read()
@@ -163,8 +167,12 @@ class CameraSelector:
             HumanMessage(content=user_message)
         ]
 
-        response = self.llm.invoke(messages)
-        selected_code = response.content.strip().upper()
+        response = self._llm_provider.invoke(messages)
+        selected_code = response.strip().upper()
+
+        # 提取第一个字母作为代号
+        if selected_code:
+            selected_code = selected_code[0]
 
         # 从库中找到对应的运镜方式
         for cm in self.camera_library:
@@ -172,7 +180,7 @@ class CameraSelector:
                 return cm
 
         # 如果没找到，返回第一个（默认）
-        return self.camera_library[0]
+        return self.camera_library[0] if self.camera_library else None
 
     def get_camera_movement_by_name(self, name: str) -> Optional[CameraMovement]:
         """

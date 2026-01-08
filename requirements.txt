@@ -1,5 +1,5 @@
-# LangChain核心
 langchain>=0.1.0
+langchain-core>=0.1.0
 langchain-openai>=0.0.2
 langchain-community>=0.0.10
 langchain-text-splitters>=0.0.1
@@ -7,10 +7,12 @@ langchain-text-splitters>=0.0.1
 # 配置管理
 python-dotenv>=1.0.0
 pyyaml>=6.0.1
+openai>=1.0.0
+Pillow>=10.0.0
+pydantic>=2.0.0
 
 # RAG相关
 chromadb>=0.4.0              # 向量数据库
 langchain-chroma>=0.1.0      # Chroma集成
-
-# 可选：本地嵌入模型（如不使用OpenAI Embeddings）
-# sentence-transformers>=2.0.0
+sentence-transformers>=2.2.0 # 嵌入模型和RAG审核器
+scikit-learn>=1.3.0          # RAG审核器依赖

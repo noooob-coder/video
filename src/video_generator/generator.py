@@ -1,14 +1,12 @@
 """
-视频生成器 (Step 4)
+视频生成器 (Step 5)
 基于关键帧和运镜提示词生成补帧视频
+使用 veo 3.1 API 进行图生视频
 """
 from typing import Optional, List
 import yaml
 from pathlib import Path
 from datetime import datetime
-import cv2
-import numpy as np
-from PIL import Image
 import subprocess
 
 from ..models import (
@@ -18,10 +16,11 @@ from ..models import (
     FinalVideo,
     ReviewStatus
 )
+from ..core.video_generator_api import VideoGeneratorAPI
 
 
 class VideoGenerator:
-    """视频生成器"""
+    """视频生成器 - 使用 veo 3.1 API"""
 
     def __init__(self, config_path: Optional[str] = None):
         """
@@ -33,6 +32,8 @@ class VideoGenerator:
         if config_path is None:
             config_path = Path(__file__).parent.parent.parent / "config" / "config.yaml"
 
+        self._config_path = str(config_path)
+        
         with open(config_path, 'r', encoding='utf-8') as f:
             self.config = yaml.safe_load(f)
 
@@ -42,10 +43,17 @@ class VideoGenerator:
         # 创建输出目录
         self.videos_dir = Path(self.output_config['videos_dir'])
         self.videos_dir.mkdir(parents=True, exist_ok=True)
+        
+        self.final_videos_dir = Path(self.output_config.get('final_videos_dir', 'outputs/final_videos'))
+        self.final_videos_dir.mkdir(parents=True, exist_ok=True)
 
-        self.fps = self.video_config['fps']
-        self.duration = self.video_config['duration_between_keyframes']
-        self.output_format = self.video_config['output_format']
+        self.fps = self.video_config.get('fps', 24)
+        self.duration = self.video_config.get('duration_between_keyframes', 5)
+        self.output_format = self.video_config.get('output_format', 'mp4')
+        
+        # 初始化视频生成API客户端 (veo 3.1)
+        self.video_api = VideoGeneratorAPI(self._config_path)
+        print("  ✓ 视频生成器初始化完成 (使用 veo 3.1 API)")
 
     def generate_segment(
         self,
@@ -69,15 +77,15 @@ class VideoGenerator:
         video_filename = f"{timestamp}_segment_{from_keyframe.scene_index}_to_{to_keyframe.scene_index}.{self.output_format}"
         video_path = self.videos_dir / video_filename
 
-        # 生成视频
-        # 注意：这里使用简单的帧插值作为示例
-        # 实际应用中应该调用专业的视频生成API
-        self._generate_simple_transition(
+        # 使用 veo 3.1 API 生成视频过渡
+        self.video_api.generate_transition(
             from_image_path=from_keyframe.image_path,
             to_image_path=to_keyframe.image_path,
+            prompt=camera_transition.camera_movement.prompt,
             output_path=str(video_path),
-            camera_prompt=camera_transition.camera_movement.prompt
+            duration=self.duration
         )
+        print(f"    ✓ 生成视频片段: {from_keyframe.scene_index} -> {to_keyframe.scene_index}")
 
         # 创建VideoSegment对象
         segment = VideoSegment(
@@ -89,78 +97,6 @@ class VideoGenerator:
         )
 
         return segment
-
-    def _generate_simple_transition(
-        self,
-        from_image_path: str,
-        to_image_path: str,
-        output_path: str,
-        camera_prompt: str
-    ):
-        """
-        生成简单的过渡视频（线性插值）
-        注意：这是一个简化实现，实际应用应使用专业视频生成模型
-
-        Args:
-            from_image_path: 起始图像路径
-            to_image_path: 目标图像路径
-            output_path: 输出视频路径
-            camera_prompt: 运镜提示词
-        """
-        # 读取图像
-        img1 = cv2.imread(from_image_path)
-        img2 = cv2.imread(to_image_path)
-
-        # 确保两张图像大小一致
-        h, w = img1.shape[:2]
-        img2 = cv2.resize(img2, (w, h))
-
-        # 计算总帧数
-        total_frames = int(self.fps * self.duration)
-
-        # 准备视频写入器
-        fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-        out = cv2.VideoWriter(output_path, fourcc, self.fps, (w, h))
-
-        # 生成过渡帧
-        for i in range(total_frames):
-            # 线性插值
-            alpha = i / (total_frames - 1)
-            frame = cv2.addWeighted(img1, 1 - alpha, img2, alpha, 0)
-
-            # TODO: 根据camera_prompt应用运镜效果
-            # 这里可以添加缩放、平移、旋转等效果
-
-            out.write(frame)
-
-        out.release()
-
-    def _generate_with_api(
-        self,
-        from_image_path: str,
-        to_image_path: str,
-        camera_prompt: str,
-        output_path: str
-    ):
-        """
-        使用外部API生成视频（预留接口）
-
-        Args:
-            from_image_path: 起始图像路径
-            to_image_path: 目标图像路径
-            camera_prompt: 运镜提示词
-            output_path: 输出路径
-        """
-        # TODO: 集成Runway, Pika Labs等视频生成API
-        # 示例：
-        # response = runway_api.generate_video(
-        #     start_image=from_image_path,
-        #     end_image=to_image_path,
-        #     prompt=camera_prompt,
-        #     duration=self.duration
-        # )
-        # save_video(response, output_path)
-        pass
 
     def merge_segments(
         self,
@@ -181,7 +117,7 @@ class VideoGenerator:
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
             output_filename = f"{timestamp}_final_video.{self.output_format}"
 
-        output_path = self.videos_dir / output_filename
+        output_path = self.final_videos_dir / output_filename
 
         # 创建临时文件列表
         temp_list_file = self.videos_dir / "temp_file_list.txt"
