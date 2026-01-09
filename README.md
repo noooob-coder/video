@@ -49,6 +49,19 @@ Stage 3: 剧本撰写
   - 自动去重排序
   - 混合上下文生成
 
+### 概念知识库（哲学思想库）
+- **ConceptualKnowledgeLoader**: 智能文档加载器
+  - 按语义单元分块（概念、具象化、比较等）
+  - 自动提取元数据（哲学家、思想流派、章节类型）
+  - 区分理论用途和创作用途
+- **ConceptualRetriever**: 智能检索器
+  - 自动检测查询意图（概念解释/具象化/对比/创作应用）
+  - 根据意图调整检索策略
+  - 支持哲学家观点对比检索
+  - 提供概念设计专用检索接口
+- **已收录思想流派**:
+  - 存在主义（克尔凯郭尔、海德格尔、萨特、加缪、波伏娃）
+
 ### Stage 1: 概念设计阶段
 - **ConceptualDesigner**: 基于用户灵感生成结构化概念设计
   - 灵感来源分析
@@ -128,7 +141,8 @@ video_generate/
 │   │   ├── query_rewriter.py     # 查询重写器
 │   │   ├── retrieval_evaluator.py # 检索质量评估
 │   │   ├── knowledge_fusion.py   # 知识融合器
-│   │   └── web_search.py         # Web搜索fallback
+│   │   ├── conceptual_loader.py  # 概念知识库加载器
+│   │   └── conceptual_retriever.py # 概念知识库检索器
 │   ├── script_generator/          # 剧本生成模块
 │   │   ├── stage1_conceptual/    # Stage 1: 概念设计
 │   │   │   ├── designer.py       # ConceptualDesigner
@@ -152,11 +166,18 @@ video_generate/
 │       └── pipeline.py
 ├── data/                          # 数据目录
 │   ├── knowledge_base/            # 知识库源文档
-│   │   ├── concepts/             # 概念设计案例库
+│   │   ├── conceptual/            # 概念设计知识库（哲学思想）
+│   │   │   ├── _templates/        # 文档模板
+│   │   │   └── existentialism/    # 存在主义
+│   │   │       ├── _overview.md   # 思想流派总览
+│   │   │       ├── kierkegaard.md # 克尔凯郭尔
+│   │   │       ├── heidegger.md   # 海德格尔
+│   │   │       ├── sartre.md      # 萨特
+│   │   │       ├── camus.md       # 加缪
+│   │   │       └── beauvoir.md    # 波伏娃
 │   │   ├── scripts/              # 剧本参考库
 │   │   ├── characters/           # 角色原型库
-│   │   ├── camera_techniques/    # 运镜技术库
-│   │   └── director_notes/       # 导演笔记库
+│   │   └── camera_techniques/    # 运镜技术库
 │   └── vectorstore/               # 向量数据库（自动生成）
 └── outputs/                       # 输出目录
     ├── scripts/                   # 剧本输出
@@ -262,6 +283,66 @@ context = retriever.retrieve_and_format(
 )
 
 # 将context传入生成器的提示词
+```
+
+### 使用概念知识库（哲学思想库）
+
+```python
+from src.rag import (
+    ConceptualKnowledgeLoader,
+    ConceptualRetriever,
+    build_conceptual_knowledge_base
+)
+
+# 1. 构建知识库（首次运行）
+build_conceptual_knowledge_base(
+    source_path="data/knowledge_base/conceptual",
+    kb_name="conceptual_design"
+)
+
+# 2. 初始化检索器
+retriever = ConceptualRetriever(
+    kb_name="conceptual_design",
+    use_crag=True  # 使用CRAG增强检索
+)
+
+# 3. 为概念设计阶段获取结构化知识
+knowledge = retriever.retrieve_for_concept_design(
+    theme="孤独与自我认同",
+    style="文艺片"
+)
+print(knowledge["philosophical_concepts"])  # 相关哲学概念
+print(knowledge["visual_expressions"])      # 具象化表达
+print(knowledge["creative_suggestions"])    # 创作建议
+
+# 4. 特定查询（自动检测意图）
+context, docs = retriever.retrieve(
+    query="如何用视觉意象表达存在焦虑",
+    top_k=5
+)
+
+# 5. 哲学家观点对比
+comparison = retriever.compare_philosophers(
+    philosophers=["萨特", "加缪"],
+    dimension="自由观"
+)
+```
+
+### 概念知识库结构
+
+```
+data/knowledge_base/conceptual/
+├── _templates/                    # 文档模板
+│   ├── thought_overview_template.md   # 思想流派模板
+│   └── philosopher_template.md        # 哲学家观点模板
+│
+└── existentialism/                # 存在主义
+    ├── _overview.md               # 思想总览
+    ├── kierkegaard.md             # 克尔凯郭尔（焦虑、信仰飞跃）
+    ├── heidegger.md               # 海德格尔（此在、向死而在）
+    ├── sartre.md                  # 萨特（自由、自欺、凝视）
+    ├── camus.md                   # 加缪（荒诞、反抗）
+    └── beauvoir.md                # 波伏娃（第二性、处境）
 ```
 
 ### Stage 1: 概念设计
@@ -653,6 +734,16 @@ python test_code/test_openai_config.py
   - [x] QueryRewriter（查询优化）
   - [x] RetrievalEvaluator（质量评估）
   - [x] KnowledgeFusion（知识融合）
+- [x] **概念知识库（哲学思想库）**
+  - [x] ConceptualKnowledgeLoader（智能分块加载器）
+  - [x] ConceptualRetriever（意图感知检索器）
+  - [x] 存在主义知识库
+    - [x] 思想总览
+    - [x] 克尔凯郭尔（焦虑、信仰飞跃、存在阶段）
+    - [x] 海德格尔（此在、向死而在、技术座架）
+    - [x] 萨特（自由、自欺、凝视）
+    - [x] 加缪（荒诞、反抗、西西弗）
+    - [x] 波伏娃（第二性、处境、模糊性）
 - [x] **Stage 1: 概念设计阶段**
   - [x] ConceptualDesigner
   - [x] ConceptualReviewer
