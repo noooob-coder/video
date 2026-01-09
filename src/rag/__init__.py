@@ -24,6 +24,10 @@ from .retrieval_evaluator import (
 from .knowledge_fusion import KnowledgeFusion
 from .web_search import WebSearcher, MockWebSearcher
 
+# 概念知识库专用
+from .conceptual_loader import ConceptualKnowledgeLoader, build_conceptual_knowledge_base
+from .conceptual_retriever import ConceptualRetriever, QueryIntent
+
 __all__ = [
     # 基础RAG
     "KnowledgeBase",
@@ -39,4 +43,9 @@ __all__ = [
     "KnowledgeFusion",
     "WebSearcher",
     "MockWebSearcher",
+    # 概念知识库
+    "ConceptualKnowledgeLoader",
+    "ConceptualRetriever",
+    "QueryIntent",
+    "build_conceptual_knowledge_base",
 ]
