@@ -58,16 +58,17 @@ class ScriptGenerator(IGenerator):
 **Style**: {style if style else "Cinematic"}
 **Special Requests**: {special_requests if special_requests else "None"}
 
-Generate exactly 2 sections with the specified shot counts:
+**CRITICAL REQUIREMENT**: Generate exactly 17 unique shots total:
 - Section 1: 9 shots (The Conflict/Build-up, ends with cliffhanger/high tension)
-- Section 2: 8 shots (The Resolution/Change, starts from Section 1's end)
+- Section 2: 8 shots (The Resolution/Change, continues from Section 1's end)
 
-Follow the visual relay rule and maintain seamless continuity between sections.
+Each section must contain its specified number of unique shots. Do not skip or combine shots.
 Include 1 core visual anchor element that transforms dramatically between sections.
-Assign specific durations (in seconds) to each shot for precise timing.
+Assign specific durations (4s, 6s, or 8s only) to each shot for precise timing.
 Vary shot types and durations dynamically for optimal pacing.
 
-Output as 2 markdown tables with all required columns including Duration."""
+Output as 2 markdown tables with all required columns including Duration.
+Ensure each table has exactly the specified number of rows (9 for Section 1, 8 for Section 2)."""
 
         messages = [
             SystemMessage(content=system_prompt),
@@ -110,15 +111,16 @@ Output as 2 markdown tables with all required columns including Duration."""
 **Reference Materials** (use for inspiration and guidance):
 {context}
 
-Generate exactly 2 sections with the specified shot counts:
+**CRITICAL REQUIREMENT**: Generate exactly 17 unique shots total:
 - Section 1: 9 shots (The Conflict/Build-up, ends with cliffhanger/high tension)
-- Section 2: 8 shots (The Resolution/Change, starts from Section 1's end)
+- Section 2: 8 shots (The Resolution/Change, continues from Section 1's end)
 
-Follow the visual relay rule and maintain seamless continuity between sections.
+Each section must contain its specified number of unique shots. Do not skip or combine shots.
 Include 1 core visual anchor element that transforms dramatically between sections.
 Use the reference materials for inspiration but create original content.
-Assign specific durations (in seconds) to each shot for precise timing.
-Output as 2 markdown tables with all required columns including Duration."""
+Assign specific durations (4s, 6s, or 8s only) to each shot for precise timing.
+Output as 2 markdown tables with all required columns including Duration.
+Ensure each table has exactly the specified number of rows (9 for Section 1, 8 for Section 2)."""
 
         messages = [
             SystemMessage(content=system_prompt),
@@ -157,13 +159,15 @@ Output as 2 markdown tables with all required columns including Duration."""
         self._llm_provider.chat(
             HumanMessage(content=f"""Create a 2-section storyboard script based on this theme: "{script.theme}"
 
-Generate exactly 2 sections with the specified shot counts:
+**CRITICAL REQUIREMENT**: Generate exactly 17 unique shots total:
 - Section 1: 9 shots (The Conflict/Build-up, ends with cliffhanger/high tension)
-- Section 2: 8 shots (The Resolution/Change, starts from Section 1's end)
+- Section 2: 8 shots (The Resolution/Change, continues from Section 1's end)
 
-Follow the visual relay rule and maintain seamless continuity between sections.
-Assign specific durations (in seconds) to each shot for precise timing.
-Output as 2 markdown tables with all required columns including Duration.""")
+Each section must contain its specified number of unique shots. Do not skip or combine shots.
+Include 1 core visual anchor element that transforms dramatically between sections.
+Assign specific durations (4s, 6s, or 8s only) to each shot for precise timing.
+Output as 2 markdown tables with all required columns including Duration.
+Ensure each table has exactly the specified number of rows (9 for Section 1, 8 for Section 2).""")
         )
 
         # 第二轮：提供之前的脚本
@@ -176,15 +180,17 @@ Output as 2 markdown tables with all required columns including Duration.""")
             HumanMessage(content=f"""Review feedback: {feedback}
 
 Please improve the storyboard script based on this feedback. Focus on:
-- Maintaining exact shot counts (9+8=17 total shots)
-- Assigning proper durations to each shot (total ≈ 45 seconds)
+- **CRITICAL**: Maintaining exactly 17 unique shots total (9 in Section 1, 8 in Section 2)
+- Assigning proper durations to each shot (4s, 6s, or 8s only, total ≈ 45-90 seconds)
 - Improving visual continuity between sections
 - Enhancing visual anchor element transformation
 - Ensuring proper shot type variety within sections
-- Strengthening the visual relay rule compliance
+- Strengthening narrative flow and pacing
 - Making each shot cinematically precise and achievable
 
-Generate the improved 2-section storyboard script now:""")
+Generate the improved 2-section storyboard script with exactly 17 shots total:
+- Section 1 table: exactly 9 rows
+- Section 2 table: exactly 8 rows""")
         )
 
         # 清空历史，为下次调用准备
