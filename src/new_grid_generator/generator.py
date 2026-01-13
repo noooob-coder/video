@@ -430,22 +430,27 @@ STEP-BY-STEP PROCESS:
 1. LOCATE: Find the {position_desc} panel in the grid
 2. ANALYZE: Study what's happening in that specific panel
 3. RECREATE: Generate a new full-screen image showing only that panel's scene
-4. ENHANCE: Add cinematic details while preserving the original scene
+4. ENHANCE: Improve resolution and details while STRICTLY PRESERVING the original visual style
 
 STRICT REQUIREMENTS:
-✅ Output a single 16:9 full-screen image
-✅ Show ONLY the content from the {position_desc} panel
-✅ Enhance quality and add cinematic details
-✅ Maintain the scene's visual style and story content
+- Output a single 16:9 full-screen image
+- Show ONLY the content from the {position_desc} panel
+- CRITICAL: Maintain EXACT same art style as the reference (realistic/anime/cartoon/etc.)
+- CRITICAL: Keep the same color palette, lighting, and visual treatment
+- Enhance resolution and clarity WITHOUT changing the artistic style
+- Preserve the scene's visual style and story content
 
-❌ DO NOT return the entire 3x3 grid
-❌ DO NOT include multiple panels
-❌ DO NOT show grid lines or panel borders
-❌ DO NOT copy the reference image unchanged
+DO NOT:
+- Return the entire 3x3 grid
+- Include multiple panels
+- Show grid lines or panel borders
+- Copy the reference image unchanged
+- Change the art style (e.g., realistic to anime, or vice versa)
+- Alter the color grading or visual mood
 
-EXAMPLE: If the {position_desc} panel shows "a person walking in a park", your output should be a detailed, cinematic full-screen image of that person walking in the park - NOT the entire storyboard grid.
+EXAMPLE: If the {position_desc} panel shows "a person walking in a park" in realistic photographic style, your output should be a detailed, high-resolution full-screen image of that person walking in the park - maintaining the EXACT SAME realistic photographic style, NOT converting it to anime or cartoon style.
 
-Shot {shot_number}: Create a professional, detailed recreation of the {position_desc} panel as a standalone cinematic image.
+Shot {shot_number}: Create a professional, detailed recreation of the {position_desc} panel as a standalone cinematic image, STRICTLY maintaining the original visual style.
 """
         
         return prompt.strip()
@@ -466,6 +471,7 @@ Shot {shot_number}: Create a professional, detailed recreation of the {position_
         
         prompt = f"""
 Create a 3x3 storyboard grid (9 panels) based on the provided reference image and script section.
+CRITICAL: The reference image shows the EXACT visual style that MUST be maintained throughout this grid.
 IMPORTANT: The reference image should be used as Panel 1 of this grid.
 
 Script Theme: {script.theme}
@@ -473,19 +479,25 @@ Section 2 - The Resolution/Change (8 shots, but 9 panels total):
 Panel 1: Continue from the reference image (transition frame)
 {shots_description}
 
+CRITICAL STYLE REQUIREMENTS:
+- STRICTLY maintain the SAME art style as the reference image (realistic/anime/cartoon/etc.)
+- PRESERVE the exact color palette, lighting style, and visual treatment from the reference
+- DO NOT change from realistic to anime, or anime to realistic, or any other style shift
+- The reference image defines the visual language - follow it precisely
+
 Requirements:
 - 3x3 grid layout with 9 panels total
 - Panel 1 should closely match the provided reference image (continuation)
 - Panels 2-9 represent the 8 shots of section 2
 - Sequential storytelling from panel 1 to panel 9
-- Consistent visual style throughout all panels
+- CRITICAL: Consistent visual style throughout all panels matching the reference image style
 - Professional storyboard quality
 - Clear narrative progression showing the resolution/change phase
 - Smooth transition from the reference image to the resolution
 
-The reference image is the final frame from the previous section - continue the story naturally from this point.
+The reference image is the final frame from the previous section - continue the story naturally from this point while STRICTLY maintaining its visual style.
 
-Generate a professional storyboard grid that completes the story with smooth visual flow.
+Generate a professional storyboard grid that completes the story with smooth visual flow and PERFECT style consistency.
 """
         
         return prompt.strip()

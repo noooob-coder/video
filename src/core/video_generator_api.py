@@ -86,11 +86,32 @@ class VideoGeneratorAPI:
         if duration is None:
             duration = self.duration
         
-        # 读取图像并转换为base64
-        with open(image_path, 'rb') as f:
-            image_bytes = f.read()
-            image_base64 = base64.b64encode(image_bytes).decode('utf-8')
+        # 读取图像并压缩（减小payload大小）
+        from PIL import Image
+        import io
         
+        # 打开图片
+        img = Image.open(image_path)
+        
+        # 如果图片太大，调整尺寸
+        max_size = (1920, 1080)  # 最大1080p
+        if img.size[0] > max_size[0] or img.size[1] > max_size[1]:
+            img.thumbnail(max_size, Image.Resampling.LANCZOS)
+            print(f"    📐 图片已调整尺寸: {img.size}")
+        
+        # 压缩为JPEG格式（质量85%）以减小大小
+        buffer = io.BytesIO()
+        if img.mode in ('RGBA', 'LA', 'P'):
+            # 转换透明图片为RGB
+            background = Image.new('RGB', img.size, (255, 255, 255))
+            background.paste(img, mask=img.split()[-1] if img.mode in ('RGBA', 'LA') else None)
+            img = background
+        
+        img.save(buffer, format='JPEG', quality=85, optimize=True)
+        image_bytes = buffer.getvalue()
+        image_base64 = base64.b64encode(image_bytes).decode('utf-8')
+        
+        print(f"    📦 压缩后图片大小: {len(image_bytes) / 1024:.1f} KB")
         print(f"    调用 {self.model} 生成视频...")
         print(f"    请求URL: {self.base_url}/v2/videos/generations")
         
@@ -98,7 +119,7 @@ class VideoGeneratorAPI:
         payload = {
             "prompt": prompt,
             "model": self.model,
-            "images": [f"data:image/png;base64,{image_base64}"],
+            "images": [f"data:image/jpeg;base64,{image_base64}"],  # 使用JPEG格式
             "aspect_ratio": "16:9",
             "watermark": self.video_config.get('watermark', False),
             "private": self.video_config.get('private', True)
