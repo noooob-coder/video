@@ -245,7 +245,7 @@ review:
 # RAG配置
 # ===========================================
 rag:
-  enabled: false               # 默认关闭，按需启用
+  enabled: true                # ✅ 启用RAG支持CRAG
   embedding_model: "openai"   # 重新使用openai，现在配置了正确的base_url
   vector_store: "chroma"      # chroma / faiss
   chunk_size: 1000
@@ -257,7 +257,7 @@ rag:
 # CRAG（纠正式RAG）配置
 # ===========================================
 crag:
-  enabled: false               # 暂时禁用CRAG，简化新工作流
+  enabled: true                # ✅ 启用CRAG用于剧本生成
 
   # 查询重写
   query_rewrite:

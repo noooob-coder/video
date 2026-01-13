@@ -78,7 +78,7 @@ def main():
         "--type",
         type=str,
         default="concept",
-        choices=["concept", "script", "character", "camera", "director", "all"],
+        choices=["concept", "conceptual", "script", "character", "camera", "director", "all"],
         help="知识库类型"
     )
 
@@ -87,6 +87,7 @@ def main():
     # 知识库配置
     kb_configs = {
         "concept": "data/knowledge_base/concepts",
+        "conceptual": "data/knowledge_base/conceptual",  # 存在主义等哲学思想
         "script": "data/knowledge_base/scripts",
         "character": "data/knowledge_base/characters",
         "camera": "data/knowledge_base/camera_techniques",

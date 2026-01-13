@@ -190,7 +190,7 @@ class NewGridGenerator:
             return str(grid_path)
 
     def _build_first_grid_direct_prompt(self, section_1_shots: List, script: Script) -> str:
-        """构建直接生成第一个九宫格的提示词"""
+        """构建直接生成第一个九宫格的提示词（加入逻辑和物理规律约束）"""
         
         shots_description = ""
         for i, shot in enumerate(section_1_shots):
@@ -210,7 +210,41 @@ Script Theme: {script.theme}
 Section 1 - The Conflict/Build-up (9 shots):
 {shots_description}
 
-Requirements:
+CRITICAL REQUIREMENTS - LOGIC AND PHYSICS:
+1. PHYSICAL CONTINUITY:
+   - Objects and characters must maintain consistent size, position, and appearance across panels
+   - Gravity must be consistent (objects fall down, not up or sideways)
+   - Lighting direction must remain consistent unless explicitly changed in the script
+   - Shadows must be cast in physically correct directions based on light source
+   - Character clothing, hairstyle, and physical features must remain identical across all panels
+
+2. SPATIAL LOGIC:
+   - Maintain consistent spatial relationships between objects and characters
+   - If a character is on the left in one panel, they should remain on the left unless they move
+   - Background elements (furniture, buildings, landscape) must stay in consistent positions
+   - Camera angles should follow logical progression (don't jump randomly between extreme angles)
+   - Respect the 180-degree rule for character positioning and eye-lines
+
+3. TEMPORAL LOGIC:
+   - Actions must follow a logical sequence from panel to panel
+   - Time progression should be natural and believable
+   - Character movements should be physically possible (no teleportation)
+   - Environmental changes (day/night, weather) should progress gradually, not abruptly
+   - Cause and effect must be clearly shown (if something breaks, show the impact)
+
+4. CHARACTER CONSISTENCY:
+   - Same character must look identical in all panels (face, body type, clothing, accessories)
+   - Character proportions must remain consistent
+   - Facial expressions should change naturally based on the story
+   - Character positions should follow logical movement patterns
+
+5. ENVIRONMENTAL CONSISTENCY:
+   - Background setting should remain consistent unless the story explicitly changes location
+   - Props and objects should maintain their positions unless moved by characters
+   - Architectural elements (doors, windows, walls) must stay in the same places
+   - Natural elements (trees, rocks, water) should not randomly appear or disappear
+
+VISUAL REQUIREMENTS:
 - 3x3 grid layout with 9 panels total
 - Each panel should be in 16:9 aspect ratio
 - Use the reference images (mood board and character views) to establish consistent visual style
@@ -221,9 +255,9 @@ Requirements:
 - Maintain character consistency if character reference is provided
 - Follow the color palette and visual style from the mood board reference
 
-The reference images provide the visual foundation - create a complete 9-panel sequence that follows the script while maintaining perfect visual consistency with the provided references.
+The reference images provide the visual foundation - create a complete 9-panel sequence that follows the script while maintaining perfect visual consistency, logical progression, and physical realism with the provided references.
 
-Generate a professional storyboard grid that tells the complete story section with smooth visual flow.
+Generate a professional storyboard grid that tells the complete story section with smooth visual flow, respecting all laws of physics and logic.
 """
         
         return prompt.strip()
@@ -283,7 +317,7 @@ Generate a professional storyboard grid that tells the complete story section wi
         skip_first: bool = False
     ) -> List[str]:
         """
-        Step 2 & 4: 使用AI直接从九宫格中提取并优化每张图片
+        Step 2 & 4: 使用PIL精确分割九宫格，然后用nanobanana优化为高清16:9图片
         
         Args:
             grid_path: 九宫格图片路径
@@ -295,67 +329,93 @@ Generate a professional storyboard grid that tells the complete story section wi
         Returns:
             List[str]: 优化后的图片路径列表
         """
-        print(f"    🔧 使用AI直接从{section_name}九宫格中提取并优化图片...")
+        print(f"    🔧 使用PIL精确分割{section_name}九宫格...")
         print(f"    📊 传入的镜头数量: {len(shots)}")
+        
+        # 打开九宫格图片
+        img = Image.open(grid_path)
+        width, height = img.size
+        print(f"    📐 九宫格尺寸: {width}x{height}")
+        
+        # 计算每个格子的尺寸（3x3布局）
+        cell_width = width // 3
+        cell_height = height // 3
+        print(f"    📐 每个格子尺寸: {cell_width}x{cell_height}")
         
         # 确定要处理的图片范围
         if skip_first:
             # 第二个九宫格：跳过第一张，处理第2-9张
-            start_index = 2
-            end_index = 9
+            start_position = 2
+            end_position = 9
             shots_to_process = shots  # 8个镜头
-            print(f"    📌 第二个九宫格：处理第{start_index}-{end_index}张（共{end_index - start_index + 1}张）")
+            print(f"    📌 第二个九宫格：处理第{start_position}-{end_position}张（共{end_position - start_position + 1}张）")
         else:
             # 第一个九宫格：处理第1-9张
-            start_index = 1
-            end_index = 9
+            start_position = 1
+            end_position = 9
             shots_to_process = shots  # 9个镜头
-            print(f"    📌 第一个九宫格：处理第{start_index}-{end_index}张（共{end_index - start_index + 1}张）")
+            print(f"    📌 第一个九宫格：处理第{start_position}-{end_position}张（共{end_position - start_position + 1}张）")
         
         optimized_images = []
         
-        for i in range(start_index, end_index + 1):
-            # 计算对应的镜头索引
+        for position in range(start_position, end_position + 1):
+            # 计算对应的镜头索引和编号
             if skip_first:
-                shot_index = i - 2  # 第2张对应shots[0]，第3张对应shots[1]，以此类推
-                shot_number = i + 8  # 第2张是镜头10，第3张是镜头11，以此类推
+                shot_index = position - 2  # 第2张对应shots[0]
+                shot_number = position + 8  # 第2张是镜头10
             else:
-                shot_index = i - 1  # 第1张对应shots[0]，第2张对应shots[1]，以此类推
-                shot_number = i  # 第1张是镜头1，第2张是镜头2，以此类推
+                shot_index = position - 1  # 第1张对应shots[0]
+                shot_number = position  # 第1张是镜头1
             
-            print(f"      处理位置{i}: shot_index={shot_index}, shot_number={shot_number}, shots数量={len(shots_to_process)}")
+            if shot_index < 0 or shot_index >= len(shots_to_process):
+                print(f"      ⚠️ 跳过位置{position}：shot_index={shot_index}超出范围[0, {len(shots_to_process)})")
+                continue
             
-            if shot_index >= 0 and shot_index < len(shots_to_process):
-                shot = shots_to_process[shot_index]
-                optimized_path = self._extract_and_optimize_single_frame(
-                    grid_path, i, shot, shot_number, timestamp, section_name
-                )
-                optimized_images.append(optimized_path)
-            else:
-                print(f"      ⚠️ 跳过位置{i}：shot_index={shot_index}超出范围[0, {len(shots_to_process)})")
+            # 计算在九宫格中的行列位置（position从1开始）
+            row = (position - 1) // 3
+            col = (position - 1) % 3
+            
+            # 计算裁剪区域 (left, upper, right, lower)
+            left = col * cell_width
+            upper = row * cell_height
+            right = left + cell_width
+            lower = upper + cell_height
+            
+            # 裁剪图片
+            cell_img = img.crop((left, upper, right, lower))
+            
+            # 保存分割后的临时图片
+            temp_split_filename = f"{timestamp}_shot_{shot_number:02d}_temp_split.png"
+            temp_split_path = self.split_frames_dir / temp_split_filename
+            cell_img.save(temp_split_path)
+            
+            print(f"      ✓ 镜头{shot_number} PIL分割完成 (位置{position}, 行{row+1}列{col+1})")
+            
+            # 使用nanobanana优化为高清16:9图片
+            shot = shots_to_process[shot_index]
+            optimized_path = self._optimize_split_frame(
+                temp_split_path, shot, shot_number, timestamp
+            )
+            optimized_images.append(optimized_path)
         
-        print(f"    ✓ {section_name}提取优化完成，共{len(optimized_images)}张图片")
+        print(f"    ✓ {section_name}分割并优化完成，共{len(optimized_images)}张图片")
         return optimized_images
-
-    def _extract_and_optimize_single_frame(
+    
+    def _optimize_split_frame(
         self,
-        grid_path: str,
-        position: int,
+        split_image_path: Path,
         shot: dict,
         shot_number: int,
-        timestamp: str,
-        section_name: str
+        timestamp: str
     ) -> str:
         """
-        使用AI直接从九宫格中提取并优化指定位置的图片
+        使用nanobanana优化分割后的图片：高清化并转换为16:9
         
         Args:
-            grid_path: 九宫格图片路径
-            position: 在九宫格中的位置（1-9）
-            shot: 对应的镜头信息
+            split_image_path: PIL分割后的图片路径
+            shot: 镜头信息
             shot_number: 镜头编号
             timestamp: 时间戳
-            section_name: 段落名称
             
         Returns:
             str: 优化后的图片路径
@@ -363,100 +423,93 @@ Generate a professional storyboard grid that tells the complete story section wi
         optimized_filename = f"{timestamp}_shot_{shot_number:02d}_optimized.png"
         optimized_path = self.split_frames_dir / optimized_filename
         
-        # 构建AI提取和优化提示词
-        prompt = self._build_extract_optimize_prompt(position, shot, shot_number)
+        # 构建优化提示词（JSON格式的英文提示词）
+        prompt = self._build_optimization_prompt(shot, shot_number)
         
         try:
-            print(f"      🔧 AI提取并优化镜头{shot_number}（九宫格第{position}张）...")
+            print(f"      🎨 使用nanobanana优化镜头{shot_number}...")
             images = self.image_generator.generate_with_reference(
                 prompt=prompt,
-                reference_image_path=grid_path,
+                reference_image_path=str(split_image_path),
                 output_path=str(optimized_path),
                 n=1
             )
             
             if not images or len(images) == 0:
-                raise ValueError(f"镜头{shot_number}提取优化失败")
+                raise ValueError(f"镜头{shot_number}优化失败")
             
-            print(f"      ✓ 镜头{shot_number}提取优化完成")
+            print(f"      ✓ 镜头{shot_number}优化完成")
+            
+            # 删除临时分割文件
+            try:
+                split_image_path.unlink()
+            except:
+                pass
+            
             return str(optimized_path)
             
         except Exception as e:
-            print(f"      ❌ 镜头{shot_number}提取优化失败: {e}")
-            # 创建占位图像
-            self._create_placeholder_image(optimized_path, f"镜头{shot_number}占位图")
+            print(f"      ❌ 镜头{shot_number}优化失败: {e}")
+            print(f"      ⚠️ 使用原始分割图片作为备用")
+            # 如果优化失败，重命名临时文件为最终文件
+            try:
+                split_image_path.rename(optimized_path)
+            except:
+                pass
             return str(optimized_path)
-
-    def _build_extract_optimize_prompt(self, position: int, shot: dict, shot_number: int) -> str:
+    
+    def _build_optimization_prompt(self, shot: dict, shot_number: int) -> str:
         """
-        构建AI提取和优化的提示词
+        构建nanobanana优化提示词（JSON格式的英文提示词）
         
         Args:
-            position: 在九宫格中的位置（1-9）
             shot: 镜头信息
             shot_number: 镜头编号
             
         Returns:
-            str: 提示词
+            str: JSON格式的英文提示词
         """
-        # 位置描述映射
-        position_descriptions = {
-            1: "first (top-left)",
-            2: "second (top-center)", 
-            3: "third (top-right)",
-            4: "fourth (middle-left)",
-            5: "fifth (middle-center)",
-            6: "sixth (middle-right)",
-            7: "seventh (bottom-left)",
-            8: "eighth (bottom-center)",
-            9: "ninth (bottom-right)"
-        }
+        # 提取镜头描述
+        shot_description = ""
+        if hasattr(shot, 'visual_description'):
+            shot_description = shot.visual_description
+        elif hasattr(shot, 'description'):
+            shot_description = shot.description
+        elif isinstance(shot, dict):
+            shot_description = shot.get('visual_description', shot.get('description', ''))
         
-        position_desc = position_descriptions.get(position, f"{position}th")
+        # 构建JSON格式的英文提示词
+        prompt = f"""{{
+  "task": "enhance and optimize storyboard frame",
+  "shot_number": {shot_number},
+  "requirements": {{
+    "aspect_ratio": "16:9",
+    "quality": "high definition",
+    "resolution": "1920x1080 or higher",
+    "enhancement": [
+      "upscale to HD quality",
+      "enhance details and clarity",
+      "improve color and lighting",
+      "maintain original composition and style",
+      "preserve all visual elements from reference"
+    ]
+  }},
+  "instructions": [
+    "Take the reference storyboard frame and enhance it to high definition 16:9 format",
+    "Upscale the image while preserving all original details",
+    "Enhance clarity, sharpness, and overall visual quality",
+    "Maintain the exact same art style, color palette, and visual treatment",
+    "Do not change the composition or add new elements",
+    "Output a professional, cinema-ready 16:9 frame"
+  ],
+  "shot_context": "{shot_description[:200] if shot_description else 'Storyboard frame'}",
+  "output_format": "16:9 high definition image suitable for video production"
+}}"""
         
-        prompt = f"""
-CRITICAL INSTRUCTION: You are looking at a 3x3 storyboard grid with 9 separate panels.
-
-YOUR TASK: Extract and recreate ONLY the {position_desc} panel as a standalone full-screen image.
-
-GRID LAYOUT REFERENCE:
-Row 1: [Panel 1: top-left] [Panel 2: top-center] [Panel 3: top-right]
-Row 2: [Panel 4: middle-left] [Panel 5: middle-center] [Panel 6: middle-right]  
-Row 3: [Panel 7: bottom-left] [Panel 8: bottom-center] [Panel 9: bottom-right]
-
-TARGET: Extract the {position_desc} panel ONLY.
-
-STEP-BY-STEP PROCESS:
-1. LOCATE: Find the {position_desc} panel in the grid
-2. ANALYZE: Study what's happening in that specific panel
-3. RECREATE: Generate a new full-screen image showing only that panel's scene
-4. ENHANCE: Improve resolution and details while STRICTLY PRESERVING the original visual style
-
-STRICT REQUIREMENTS:
-- Output a single 16:9 full-screen image
-- Show ONLY the content from the {position_desc} panel
-- CRITICAL: Maintain EXACT same art style as the reference (realistic/anime/cartoon/etc.)
-- CRITICAL: Keep the same color palette, lighting, and visual treatment
-- Enhance resolution and clarity WITHOUT changing the artistic style
-- Preserve the scene's visual style and story content
-
-DO NOT:
-- Return the entire 3x3 grid
-- Include multiple panels
-- Show grid lines or panel borders
-- Copy the reference image unchanged
-- Change the art style (e.g., realistic to anime, or vice versa)
-- Alter the color grading or visual mood
-
-EXAMPLE: If the {position_desc} panel shows "a person walking in a park" in realistic photographic style, your output should be a detailed, high-resolution full-screen image of that person walking in the park - maintaining the EXACT SAME realistic photographic style, NOT converting it to anime or cartoon style.
-
-Shot {shot_number}: Create a professional, detailed recreation of the {position_desc} panel as a standalone cinematic image, STRICTLY maintaining the original visual style.
-"""
-        
-        return prompt.strip()
+        return prompt
 
     def _build_second_grid_prompt(self, section_2_shots: List, script: Script) -> str:
-        """构建第二个九宫格生成提示词"""
+        """构建第二个九宫格生成提示词（加入逻辑和物理规律约束）"""
         
         shots_description = ""
         for i, shot in enumerate(section_2_shots):
@@ -479,13 +532,59 @@ Section 2 - The Resolution/Change (8 shots, but 9 panels total):
 Panel 1: Continue from the reference image (transition frame)
 {shots_description}
 
+CRITICAL REQUIREMENTS - LOGIC AND PHYSICS:
+1. PHYSICAL CONTINUITY FROM REFERENCE:
+   - Panel 1 MUST maintain exact character positions, poses, and environment from the reference image
+   - All physical elements (gravity, lighting, shadows) must continue consistently from the reference
+   - Character appearance (clothing, hair, features) must be IDENTICAL to the reference image
+   - Environmental elements must remain in the same positions as shown in the reference
+   - Lighting direction and intensity must match the reference image exactly
+
+2. SPATIAL LOGIC ACROSS PANELS:
+   - Maintain consistent spatial relationships established in Panel 1 (from reference)
+   - Characters and objects must move logically through 3D space
+   - Background elements must stay in consistent positions relative to the camera
+   - Camera movements should follow cinematic logic (no jarring jumps)
+   - Respect the 180-degree rule for character positioning and eye-lines
+   - Depth and perspective must remain consistent
+
+3. TEMPORAL LOGIC AND CAUSALITY:
+   - Actions must follow a natural sequence from Panel 1 through Panel 9
+   - Time progression should be smooth and believable
+   - Character movements must be physically possible (no teleportation or impossible speeds)
+   - Environmental changes should progress gradually and logically
+   - Every action should have a clear cause and visible effect
+   - Motion should follow realistic physics (momentum, inertia, acceleration)
+
+4. CHARACTER CONSISTENCY:
+   - Same character must look IDENTICAL in all 9 panels (face, body, clothing, accessories)
+   - Character proportions and scale must remain constant
+   - Facial expressions should evolve naturally based on the story
+   - Character movements should follow anatomically correct patterns
+   - No sudden appearance or disappearance of characters without logical explanation
+
+5. ENVIRONMENTAL CONSISTENCY:
+   - Background setting must remain consistent unless script explicitly changes location
+   - Props and objects should maintain their positions unless moved by characters
+   - Architectural elements (doors, windows, walls) must stay in the same places
+   - Natural elements (trees, rocks, water) should not randomly appear or disappear
+   - Weather and lighting conditions should change gradually, not abruptly
+
+6. PHYSICAL LAWS:
+   - Gravity must be consistent (objects fall down at consistent speed)
+   - Liquids must behave realistically (flow downward, splash naturally)
+   - Solid objects cannot pass through each other
+   - Shadows must be cast correctly based on light source position
+   - Reflections must be accurate if reflective surfaces are present
+   - Scale relationships must remain consistent (a person cannot suddenly be taller than a building)
+
 CRITICAL STYLE REQUIREMENTS:
 - STRICTLY maintain the SAME art style as the reference image (realistic/anime/cartoon/etc.)
 - PRESERVE the exact color palette, lighting style, and visual treatment from the reference
 - DO NOT change from realistic to anime, or anime to realistic, or any other style shift
 - The reference image defines the visual language - follow it precisely
 
-Requirements:
+VISUAL REQUIREMENTS:
 - 3x3 grid layout with 9 panels total
 - Panel 1 should closely match the provided reference image (continuation)
 - Panels 2-9 represent the 8 shots of section 2
@@ -495,9 +594,9 @@ Requirements:
 - Clear narrative progression showing the resolution/change phase
 - Smooth transition from the reference image to the resolution
 
-The reference image is the final frame from the previous section - continue the story naturally from this point while STRICTLY maintaining its visual style.
+The reference image is the final frame from the previous section - continue the story naturally from this point while STRICTLY maintaining its visual style, respecting all physical laws, and ensuring perfect logical continuity.
 
-Generate a professional storyboard grid that completes the story with smooth visual flow and PERFECT style consistency.
+Generate a professional storyboard grid that completes the story with smooth visual flow, PERFECT style consistency, and absolute adherence to physics and logic.
 """
         
         return prompt.strip()
