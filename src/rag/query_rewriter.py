@@ -43,9 +43,9 @@ class QueryRewriter:
         """
         context_str = f"\n上下文: {context}" if context else ""
 
-        prompt = f"""你是一个查询优化专家。请将用户查询重写为更适合检索的形式。
+        prompt = f"""You are a query optimization expert. Please rewrite user queries into forms more suitable for retrieval.
 
-原始查询: {query}{context_str}
+Original Query: {query}{context_str}
 
 要求:
 1. 提取核心关键词和概念
@@ -183,9 +183,9 @@ class QueryRewriter:
         Returns:
             改进后的查询
         """
-        prompt = f"""基于检索反馈，请改进以下查询：
+        prompt = f"""Based on retrieval feedback, please improve the following query:
 
-原始查询: {query}
+Original Query: {query}
 
 反馈: {feedback}
 

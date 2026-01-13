@@ -25,28 +25,46 @@ export default function Home() {
     }
   }
 
-  const handleCreateTask = async (theme: string, stylePrefix: string) => {
+  const handleCreateTask = async (data: {
+    mode: 'theme' | 'script'
+    content: string
+    style: string
+    specialRequests: string
+    stylePrefix: string
+    enableRAG: boolean
+    autoApprove: boolean
+    maxRetry: number
+  }) => {
     try {
       const response = await fetch('/api/tasks/create', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ theme, style_prefix: stylePrefix }),
+        body: JSON.stringify({
+          mode: data.mode,
+          content: data.content,
+          style: data.style,
+          special_requests: data.specialRequests,
+          style_prefix: data.stylePrefix,
+          enable_rag: data.enableRAG,
+          auto_approve: data.autoApprove,
+          max_retry: data.maxRetry
+        }),
       })
       
-      const data = await response.json()
+      const result = await response.json()
       
       // 重新加载任务列表
       await loadTasks()
       
       // 选中新创建的任务
-      const newTask = tasks.find(t => t.task_id === data.task_id)
+      const newTask = tasks.find(t => t.task_id === result.task_id)
       if (newTask) {
         setSelectedTask(newTask)
       }
       
-      return data.task_id
+      return result.task_id
     } catch (error) {
       console.error('创建任务失败:', error)
       throw error

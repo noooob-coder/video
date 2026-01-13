@@ -5,13 +5,37 @@ interface TaskProgressProps {
 }
 
 export default function TaskProgress({ task }: TaskProgressProps) {
-  const steps = [
-    { name: '生成剧本', key: 'script', progress: 10 },
-    { name: '生成情绪板', key: 'mood_board', progress: 25 },
-    { name: '生成关键帧', key: 'keyframes', progress: 45 },
-    { name: '选择运镜', key: 'camera', progress: 65 },
-    { name: '生成视频', key: 'video', progress: 95 },
-  ]
+  // 根据模式定义不同的步骤
+  const getSteps = () => {
+    if (task.mode === 'inspiration') {
+      return [
+        { name: 'Stage 1: 概念设计', key: 'concept_design', progress: 15 },
+        { name: 'Stage 3: 剧本撰写', key: 'script_writing', progress: 30 },
+        { name: 'Stage 4: 情绪板生成', key: 'mood_board', progress: 45 },
+        { name: 'Stage 5: 角色三视图', key: 'character_view', progress: 55 },
+        { name: 'Stage 6: 关键帧生成', key: 'keyframes', progress: 70 },
+        { name: 'Stage 7: 视频生成', key: 'video_generation', progress: 95 },
+      ]
+    } else if (task.mode === 'theme') {
+      return [
+        { name: '剧本生成', key: 'script_generation', progress: 20 },
+        { name: '情绪板生成', key: 'mood_board', progress: 40 },
+        { name: '角色三视图', key: 'character_view', progress: 50 },
+        { name: '关键帧生成', key: 'keyframes', progress: 70 },
+        { name: '视频生成', key: 'video_generation', progress: 95 },
+      ]
+    } else {
+      return [
+        { name: '剧本解析', key: 'script_parsing', progress: 15 },
+        { name: '情绪板生成', key: 'mood_board', progress: 40 },
+        { name: '角色三视图', key: 'character_view', progress: 50 },
+        { name: '关键帧生成', key: 'keyframes', progress: 70 },
+        { name: '视频生成', key: 'video_generation', progress: 95 },
+      ]
+    }
+  }
+
+  const steps = getSteps()
 
   const getCurrentStepIndex = () => {
     return steps.findIndex((step) => task.progress < step.progress)
@@ -19,12 +43,31 @@ export default function TaskProgress({ task }: TaskProgressProps) {
 
   const currentStepIndex = getCurrentStepIndex()
 
+  const getStageStatus = (stageKey: string) => {
+    if (task.stages_completed?.includes(stageKey)) {
+      return 'completed'
+    }
+    if (task.current_stage === stageKey) {
+      return 'current'
+    }
+    return 'pending'
+  }
+
   return (
     <div className="max-w-4xl mx-auto space-y-8">
       {/* 总体进度 */}
       <div className="bg-white rounded-lg shadow-sm p-6">
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-semibold text-gray-900">生成进度</h3>
+          <div>
+            <h3 className="text-lg font-semibold text-gray-900">生成进度</h3>
+            <p className="text-sm text-gray-600">
+              模式: {
+                task.mode === 'inspiration' ? '💡 灵感模式' :
+                task.mode === 'theme' ? '🎯 主题模式' :
+                '📝 剧本模式'
+              }
+            </p>
+          </div>
           <span className="text-2xl font-bold text-primary">
             {task.progress}%
           </span>
@@ -39,6 +82,27 @@ export default function TaskProgress({ task }: TaskProgressProps) {
         </div>
 
         <p className="text-sm text-gray-600">{task.current_step}</p>
+        
+        {/* RAG/CRAG 状态 */}
+        {(task.enable_rag || task.enable_crag) && (
+          <div className="mt-3 flex gap-2">
+            {task.enable_rag && (
+              <span className="px-2 py-1 bg-blue-100 text-blue-800 text-xs rounded">
+                RAG增强
+              </span>
+            )}
+            {task.enable_crag && (
+              <span className="px-2 py-1 bg-green-100 text-green-800 text-xs rounded">
+                CRAG智能检索
+              </span>
+            )}
+            {task.auto_approve && (
+              <span className="px-2 py-1 bg-yellow-100 text-yellow-800 text-xs rounded">
+                自动审核
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       {/* 步骤列表 */}
@@ -110,6 +174,48 @@ export default function TaskProgress({ task }: TaskProgressProps) {
       </div>
 
       {/* 中间结果预览 */}
+      {task.concept_design && (
+        <div className="bg-white rounded-lg shadow-sm p-6">
+          <h3 className="text-lg font-semibold text-gray-900 mb-4">
+            💡 概念设计
+          </h3>
+          <div className="space-y-4">
+            <div>
+              <h4 className="text-sm font-medium text-gray-700">核心主题</h4>
+              <p className="text-gray-900">{task.concept_design.core_theme}</p>
+            </div>
+            <div>
+              <h4 className="text-sm font-medium text-gray-700">主题句</h4>
+              <p className="text-gray-900">{task.concept_design.theme_statement}</p>
+            </div>
+            <div>
+              <h4 className="text-sm font-medium text-gray-700">类型风格</h4>
+              <div className="flex gap-2">
+                <span className="px-2 py-1 bg-blue-100 text-blue-800 text-sm rounded">
+                  {task.concept_design.genre}
+                </span>
+                <span className="px-2 py-1 bg-purple-100 text-purple-800 text-sm rounded">
+                  {task.concept_design.tone}
+                </span>
+              </div>
+            </div>
+            {task.concept_design.characters.length > 0 && (
+              <div>
+                <h4 className="text-sm font-medium text-gray-700 mb-2">角色设定</h4>
+                <div className="space-y-2">
+                  {task.concept_design.characters.map((char, index) => (
+                    <div key={index} className="bg-gray-50 rounded p-3">
+                      <div className="font-medium">{char.name} ({char.role})</div>
+                      <div className="text-sm text-gray-600">{char.description}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {task.script && (
         <div className="bg-white rounded-lg shadow-sm p-6">
           <h3 className="text-lg font-semibold text-gray-900 mb-4">
@@ -122,6 +228,7 @@ export default function TaskProgress({ task }: TaskProgressProps) {
           </div>
           <p className="text-sm text-gray-500 mt-2">
             共 {task.script.scenes.length} 个场景
+            {task.script.has_character && ' • 包含主要角色'}
           </p>
         </div>
       )}
@@ -162,6 +269,36 @@ export default function TaskProgress({ task }: TaskProgressProps) {
                 ))}
               </div>
             </div>
+            {task.mood_board.visual_style_guide && (
+              <div>
+                <h4 className="text-sm font-medium text-gray-700 mb-2">
+                  视觉风格指南
+                </h4>
+                <p className="text-sm text-gray-600">
+                  {task.mood_board.visual_style_guide}
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {task.character_view && (
+        <div className="bg-white rounded-lg shadow-sm p-6">
+          <h3 className="text-lg font-semibold text-gray-900 mb-4">
+            🎭 角色三视图
+          </h3>
+          <div className="space-y-4">
+            <p className="text-sm text-gray-600">
+              {task.character_view.character_description}
+            </p>
+            {task.character_view.character_view_path && (
+              <div className="bg-gray-50 rounded-lg p-4">
+                <p className="text-sm text-gray-500">
+                  三视图已生成: {task.character_view.character_view_path}
+                </p>
+              </div>
+            )}
           </div>
         </div>
       )}

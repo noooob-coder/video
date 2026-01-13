@@ -69,7 +69,7 @@ class EmbeddingManager:
         """
         model = self._config_manager.get('embeddings.openai.model', 'text-embedding-3-small')
         api_key = self._config_manager.get_env('OPENAI_API_KEY')
-        base_url = self._config_manager.get_env('OPENAI_API_BASE')
+        base_url = self._config_manager.get('embeddings.openai.base_url')
 
         kwargs = {
             'model': model,

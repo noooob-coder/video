@@ -1,6 +1,7 @@
 """
 角色三视图生成器
 在剧本生成阶段，当检测到主体角色时生成三视图
+现在支持智能主体分析，可以生成各种类型主体的参考视图
 """
 from typing import Optional, TYPE_CHECKING
 import yaml
@@ -9,6 +10,7 @@ from datetime import datetime
 
 if TYPE_CHECKING:
     from ..models import MoodBoard
+    from ..core.subject_analyzer import SubjectAnalysis
 
 from ..models import CharacterView
 from ..interfaces import IGenerator
@@ -68,31 +70,34 @@ class CharacterViewGenerator(IGenerator):
 
     def generate_with_style(
         self, 
-        character_description: str, 
-        mood_board: 'MoodBoard'
+        subject_description: str, 
+        mood_board: 'MoodBoard',
+        subject_analysis: Optional['SubjectAnalysis'] = None
     ) -> CharacterView:
         """
-        基于情绪板风格生成角色三视图
+        基于情绪板风格和智能分析生成主体参考视图
 
         Args:
-            character_description: 角色描述
+            subject_description: 主体描述
             mood_board: 情绪板（提供风格指导）
+            subject_analysis: 智能分析结果（可选）
 
         Returns:
-            CharacterView对象
+            CharacterView对象（实际可以是任何主体的参考视图）
         """
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         
-        # 生成包含三个视图的单张图像（融合情绪板风格）
-        character_view_path = self._generate_styled_three_view_image(
-            character_description, 
+        # 生成包含多个视图的单张图像（融合情绪板风格和智能分析）
+        subject_view_path = self._generate_intelligent_subject_view_image(
+            subject_description, 
             mood_board, 
+            subject_analysis,
             timestamp
         )
 
         character_view = CharacterView(
-            character_view_path=character_view_path,
-            character_description=character_description
+            character_view_path=subject_view_path,
+            character_description=subject_description
         )
 
         return character_view
@@ -165,11 +170,11 @@ Technical Parameters:
         timestamp: str
     ) -> str:
         """
-        生成融合情绪板风格的三视图
+        生成融合情绪板风格的三视图（支持图生图）
 
         Args:
             character_description: 角色描述
-            mood_board: 情绪板
+            mood_board: 情绪板（包含图片路径）
             timestamp: 时间戳
 
         Returns:
@@ -181,13 +186,34 @@ Technical Parameters:
         # 构建融合情绪板风格的三视图提示词
         prompt = self._build_styled_three_view_prompt(character_description, mood_board)
         
-        # 使用 nanobanana API 生成三视图
         try:
-            self._image_generator.generate(prompt, str(image_path))
-            print(f"    ✓ 生成风格统一的角色三视图: {image_filename}")
+            # 检查情绪板是否有图片路径，优先使用图生图
+            if (hasattr(mood_board, 'mood_board_path') and 
+                mood_board.mood_board_path and 
+                Path(mood_board.mood_board_path).exists()):
+                
+                print(f"    🎨 使用情绪板图片生成风格化三视图（图生图）...")
+                # 使用图生图功能，基于情绪板图片生成三视图
+                images = self._image_generator.generate_with_reference(
+                    prompt=prompt,
+                    reference_image_path=mood_board.mood_board_path,
+                    output_path=str(image_path),
+                    n=1
+                )
+                # 验证生成结果
+                if not images or len(images) == 0:
+                    raise ValueError("角色三视图生成失败，返回空结果")
+                print(f"    ✓ 基于情绪板图片生成风格统一的角色三视图: {image_filename}")
+            else:
+                print(f"    📝 情绪板图片不存在，使用纯文本生成三视图...")
+                # 回退到纯文本生成
+                self._image_generator.generate(prompt, str(image_path))
+                print(f"    ✓ 纯文本生成风格统一的角色三视图: {image_filename}")
+                
         except Exception as e:
-            print(f"    ✗ 生成风格统一的角色三视图失败: {e}")
-            image_path.touch()  # 创建占位文件
+            print(f"    ❌ 生成风格统一的角色三视图失败: {e}")
+            # 创建占位文件
+            image_path.touch()
         
         return str(image_path)
 
@@ -197,7 +223,7 @@ Technical Parameters:
         mood_board: 'MoodBoard'
     ) -> str:
         """
-        构建融合情绪板风格的三视图提示词
+        构建融合情绪板风格的三视图提示词 - 严格遵循情绪板指导
 
         Args:
             character_description: 角色描述
@@ -211,35 +237,52 @@ Technical Parameters:
         style_keywords = ", ".join(mood_board.style_keywords) if mood_board.style_keywords else "cinematic"
         
         prompt = f"""
+CRITICAL: Generate character reference sheet based on the provided reference image style and mood board guide.
+
+[Reference Image Integration - MANDATORY]:
+- Use the provided reference image as the primary style guide
+- Extract and apply the visual style, colors, lighting, and artistic approach from the reference
+- Maintain consistency with the reference image's aesthetic
+
 [Character Description]: {character_description}
+[Mood Board Style Integration]:
+- Color Palette: {color_palette}
+- Visual Style Guide: {mood_board.visual_style_guide}
+- Lighting Style: {mood_board.lighting_style}
+- Texture Style: {mood_board.texture_style}
+- Style Keywords: {style_keywords}
+
 [Layout]: Character reference sheet with three views in one image
 [View Arrangement]: Front view (center), side view (left), back view (right) of the same character
-[Style Integration]: {mood_board.visual_style_guide}
-[Color Palette]: {color_palette}
-[Lighting Style]: {mood_board.lighting_style}
-[Texture Style]: {mood_board.texture_style}
-[Mood Keywords]: {style_keywords}
+[Style Requirements - MUST FOLLOW REFERENCE IMAGE]:
+- Apply EXACT color palette from reference image and mood board: {color_palette}
+- Follow lighting style from reference: {mood_board.lighting_style}
+- Use texture approach from reference: {mood_board.texture_style}
+- Maintain visual style from reference: {mood_board.visual_style_guide}
+- Incorporate mood from reference: {style_keywords}
 
-Character turnaround sheet showing the same character in three poses with consistent style:
-- Front view: character facing forward, full body, clear facial features
-- Side view: character in profile, same pose and proportions  
-- Back view: character facing away, showing back details
+Character turnaround sheet showing the same character in three poses with STRICT reference image consistency:
+- Front view: character facing forward, full body, clear facial features, reference image colors
+- Side view: character in profile, same pose and proportions, consistent lighting style from reference
+- Back view: character facing away, showing back details, texture style maintained from reference
 
-Style Requirements:
-- Follow the mood board's visual style guide: {mood_board.visual_style_guide}
-- Use color palette: {color_palette}
-- Apply lighting style: {mood_board.lighting_style}
-- Maintain texture consistency: {mood_board.texture_style}
-- Overall mood: {style_keywords}
+MANDATORY Reference Image Integration:
+- Color Harmony: Use colors that match the reference image and mood board palette: {color_palette}
+- Lighting Direction: Follow the reference image lighting style: {mood_board.lighting_style}
+- Surface Treatment: Apply reference image texture style: {mood_board.texture_style}
+- Overall Aesthetic: Maintain reference image visual guide: {mood_board.visual_style_guide}
+- Emotional Tone: Reflect reference image mood keywords: {style_keywords}
 
 Background: Clean white background, professional character sheet
 Quality: High-resolution reference sheet, animation/game concept art quality
-Consistency: Same character design across all three views, unified visual style
+Consistency: Same character design across all three views, UNIFIED reference image style
 
 Technical Parameters:
 - aspect_ratio: 16:9 (wide format for three views)
-- style_tags: character sheet, turnaround, reference design, {style_keywords}, professional quality
-- negative: multiple different characters, inconsistent style, cluttered background, conflicting colors
+- style_tags: character sheet, turnaround, reference design, {style_keywords}, reference image faithful, professional quality
+- negative: ignoring reference image, inconsistent colors, conflicting styles, multiple different characters, cluttered background
+
+CRITICAL: Every visual element must be consistent with and derived from the reference image's established style language while incorporating the mood board elements.
 """
         return prompt.strip()
 
@@ -268,3 +311,316 @@ Technical Parameters:
                 return f"The {keyword} in the script"
                 
         return None
+
+    def _generate_styled_subject_view_image(
+        self, 
+        subject_description: str, 
+        mood_board: 'MoodBoard', 
+        timestamp: str
+    ) -> str:
+        """
+        生成融合情绪板风格的主体参考视图
+
+        Args:
+            subject_description: 主体描述
+            mood_board: 情绪板
+            timestamp: 时间戳
+
+        Returns:
+            图像文件路径
+        """
+        image_filename = f"{timestamp}_subject_reference_views.png"
+        image_path = self.character_views_dir / image_filename
+        
+        # 构建融合风格的主体参考视图提示词
+        prompt = self._build_styled_subject_view_prompt(subject_description, mood_board)
+        
+        # 使用 nanobanana API 生成参考视图
+        try:
+            self._image_generator.generate(prompt, str(image_path))
+            print(f"    ✓ 生成主体参考视图: {image_filename}")
+        except Exception as e:
+            print(f"    ✗ 生成主体参考视图失败: {e}")
+            image_path.touch()  # 创建占位文件
+        
+        return str(image_path)
+
+    def _build_styled_subject_view_prompt(self, subject_description: str, mood_board: 'MoodBoard') -> str:
+        """
+        构建融合情绪板风格的主体参考视图提示词 - 严格遵循情绪板
+
+        Args:
+            subject_description: 主体描述
+            mood_board: 情绪板
+
+        Returns:
+            结构化提示词
+        """
+        # 基础主体信息
+        base_prompt = f"CRITICAL: Generate subject reference sheet strictly based on the provided mood board style guide.\n\n"
+        base_prompt += f"[Subject Description]: {subject_description}"
+        
+        # 情绪板风格融合 - 强制要求
+        color_palette = ", ".join(mood_board.color_palette) if mood_board.color_palette else "harmonious colors"
+        style_keywords = ", ".join(mood_board.style_keywords) if mood_board.style_keywords else "cinematic"
+        
+        mood_board_integration = f"""
+[Mood Board Integration - MANDATORY]:
+- Color Palette: {color_palette}
+- Visual Style Guide: {mood_board.visual_style_guide}
+- Lighting Style: {mood_board.lighting_style}
+- Texture Style: {mood_board.texture_style}
+- Style Keywords: {style_keywords}
+
+[Style Requirements - MUST FOLLOW]:
+- Apply EXACT color palette: {color_palette}
+- Follow lighting approach: {mood_board.lighting_style}
+- Use texture treatment: {mood_board.texture_style}
+- Maintain visual consistency: {mood_board.visual_style_guide}
+- Reflect emotional tone: {style_keywords}
+"""
+        
+        # 判断主体类型并构建相应的视图布局
+        subject_lower = subject_description.lower()
+        
+        if any(word in subject_lower for word in ['角色', '人', 'character', 'person', 'man', 'woman']):
+            # 角色类型：三视图布局
+            layout_prompt = """
+[Layout]: Character reference sheet with multiple views in one image
+[View Arrangement]: Front view (center), side view (left), back view (right) of the same character
+[Consistency]: Same character in all views, consistent proportions, same clothing and features, STRICT mood board styling
+"""
+        elif any(word in subject_lower for word in ['星球', '建筑', 'planet', 'building', 'location']):
+            # 地点类型：多角度视图
+            layout_prompt = """
+[Layout]: Location reference sheet with multiple perspectives in one image
+[View Arrangement]: Main view (center), aerial view (top-left), detail view (bottom-right)
+[Consistency]: Same location from different angles, consistent architecture and environment, mood board atmosphere
+"""
+        elif any(word in subject_lower for word in ['机器', '物体', '武器', 'robot', 'object', 'weapon', 'vehicle']):
+            # 物体类型：多角度技术图
+            layout_prompt = """
+[Layout]: Object reference sheet with technical views in one image
+[View Arrangement]: Front view (center), side view (left), top view (right), detail view (bottom)
+[Consistency]: Same object from different angles, consistent design and materials, mood board aesthetics
+"""
+        else:
+            # 默认：通用多视图
+            layout_prompt = """
+[Layout]: Subject reference sheet with multiple views in one image
+[View Arrangement]: Main view (center), alternative angles (sides)
+[Consistency]: Same subject from different perspectives, consistent features, mood board style adherence
+"""
+        
+        prompt = f"""
+{base_prompt}
+
+{mood_board_integration}
+
+{layout_prompt}
+
+[Technical Requirements]:
+- High resolution reference quality
+- Clean, professional reference sheet style with mood board integration
+- Consistent lighting across all views following mood board specifications
+- Clear details and distinctive features with mood board aesthetics
+- Pure white background, no distractions
+- Animation/game reference sheet quality with style consistency
+
+MANDATORY Style Integration:
+- Color Harmony: Use ONLY colors from mood board palette: {color_palette}
+- Lighting Direction: Follow mood board lighting style: {mood_board.lighting_style}
+- Surface Treatment: Apply mood board texture style: {mood_board.texture_style}
+- Visual Language: Maintain mood board visual guide: {mood_board.visual_style_guide}
+- Emotional Resonance: Reflect mood board keywords: {style_keywords}
+
+Subject reference sheet showing multiple views with STRICT mood board style consistency.
+
+Technical Parameters:
+- style_tags: reference sheet, mood board faithful, {style_keywords}, professional quality
+- negative: ignoring mood board, inconsistent colors, conflicting styles, style deviation, background distractions
+"""
+        
+        return prompt.strip()
+    def _generate_intelligent_subject_view_image(
+        self, 
+        subject_description: str, 
+        mood_board: 'MoodBoard',
+        subject_analysis: Optional['SubjectAnalysis'],
+        timestamp: str
+    ) -> str:
+        """
+        基于智能分析和情绪板图片生成主体参考视图（支持图生图）
+
+        Args:
+            subject_description: 主体描述
+            mood_board: 情绪板（包含图片路径）
+            subject_analysis: 智能分析结果
+            timestamp: 时间戳
+
+        Returns:
+            图像文件路径
+        """
+        image_filename = f"{timestamp}_intelligent_subject_views.png"
+        image_path = self.character_views_dir / image_filename
+        
+        # 构建基于智能分析的提示词
+        if subject_analysis:
+            prompt = self._build_intelligent_subject_prompt(subject_description, mood_board, subject_analysis)
+        else:
+            # 回退到原有方法
+            prompt = self._build_styled_subject_view_prompt(subject_description, mood_board)
+        
+        try:
+            # 检查情绪板是否有图片路径，优先使用图生图
+            if (hasattr(mood_board, 'mood_board_path') and 
+                mood_board.mood_board_path and 
+                Path(mood_board.mood_board_path).exists()):
+                
+                print(f"    🎨 使用情绪板图片生成三视图（图生图）...")
+                # 使用图生图功能，基于情绪板图片生成三视图
+                images = self._image_generator.generate_with_reference(
+                    prompt=prompt,
+                    reference_image_path=mood_board.mood_board_path,
+                    output_path=str(image_path),
+                    n=1
+                )
+                # 验证生成结果
+                if not images or len(images) == 0:
+                    raise ValueError("智能主体参考视图生成失败，返回空结果")
+                print(f"    ✓ 基于情绪板图片生成智能主体参考视图: {image_filename}")
+            else:
+                print(f"    📝 情绪板图片不存在，使用纯文本生成三视图...")
+                # 回退到纯文本生成
+                self._image_generator.generate(prompt, str(image_path))
+                print(f"    ✓ 纯文本生成智能主体参考视图: {image_filename}")
+                
+        except Exception as e:
+            print(f"    ❌ 生成智能主体参考视图失败: {e}")
+            # 创建占位文件
+            image_path.touch()
+        
+        return str(image_path)
+
+    def _build_intelligent_subject_prompt(
+        self, 
+        subject_description: str, 
+        mood_board: 'MoodBoard',
+        subject_analysis: 'SubjectAnalysis'
+    ) -> str:
+        """
+        基于智能分析构建主体参考视图提示词 - 严格遵循情绪板风格
+
+        Args:
+            subject_description: 主体描述
+            mood_board: 情绪板
+            subject_analysis: 智能分析结果
+
+        Returns:
+            结构化提示词
+        """
+        # 基础主体信息
+        base_prompt = f"CRITICAL: Generate subject reference sheet strictly based on the provided mood board style guide.\n\n"
+        base_prompt += f"[Subject]: {subject_analysis.subject_name}\n"
+        base_prompt += f"[Type]: {subject_analysis.subject_type}\n"
+        base_prompt += f"[Description]: {subject_analysis.visual_description}"
+        
+        # 关键特征
+        if subject_analysis.key_features:
+            base_prompt += f"\n[Key Features]: {', '.join(subject_analysis.key_features)}"
+        
+        # 情绪板风格融合 - 强制要求
+        color_palette = ", ".join(mood_board.color_palette) if mood_board.color_palette else "harmonious colors"
+        style_keywords = ", ".join(mood_board.style_keywords) if mood_board.style_keywords else "cinematic"
+        
+        mood_board_requirements = f"""
+[Mood Board Integration - MANDATORY]:
+- Color Palette: {color_palette}
+- Visual Style Guide: {mood_board.visual_style_guide}
+- Lighting Style: {mood_board.lighting_style}
+- Texture Style: {mood_board.texture_style}
+- Style Keywords: {style_keywords}
+
+[Style Requirements - MUST FOLLOW]:
+- Apply EXACT color palette: {color_palette}
+- Follow lighting approach: {mood_board.lighting_style}
+- Use texture treatment: {mood_board.texture_style}
+- Maintain visual consistency: {mood_board.visual_style_guide}
+- Reflect emotional tone: {style_keywords}
+"""
+        
+        # 根据智能分析结果选择布局
+        layout_mapping = {
+            'character_turnaround': f"""
+[Layout]: Character reference sheet with three views in one image
+[View Arrangement]: Front view (center), side view (left), back view (right) of the same character
+[Consistency]: Same character in all views, consistent proportions, mood board style throughout
+""",
+            'creature_study': f"""
+[Layout]: Creature study sheet with multiple angles in one image
+[View Arrangement]: Main view (center), side profile (left), detail study (right)
+[Consistency]: Same creature from different angles, consistent anatomy and mood board styling
+""",
+            'object_technical': f"""
+[Layout]: Technical object sheet with engineering views in one image
+[View Arrangement]: Front view (center), side view (left), top view (right), detail view (bottom)
+[Consistency]: Same object from different angles, consistent design and mood board materials
+""",
+            'location_overview': f"""
+[Layout]: Location overview sheet with multiple perspectives in one image
+[View Arrangement]: Main view (center), aerial view (top-left), detail view (bottom-right)
+[Consistency]: Same location from different angles, consistent mood board atmosphere
+""",
+            'vehicle_blueprint': f"""
+[Layout]: Vehicle blueprint sheet with technical views in one image
+[View Arrangement]: Side profile (center), front view (left), top view (right)
+[Consistency]: Same vehicle from different angles, consistent mood board design language
+""",
+            'abstract_concept': f"""
+[Layout]: Concept visualization sheet with multiple representations in one image
+[View Arrangement]: Main representation (center), alternative forms (sides)
+[Consistency]: Same concept expressed consistently with mood board aesthetics
+"""
+        }
+        
+        layout_prompt = layout_mapping.get(subject_analysis.reference_layout, layout_mapping['character_turnaround'])
+        
+        # 一致性要求 - 强调情绪板遵循
+        consistency_requirements = ""
+        if subject_analysis.consistency_requirements:
+            consistency_requirements = f"\n[Consistency Requirements]: {', '.join(subject_analysis.consistency_requirements)} + STRICT mood board adherence"
+        else:
+            consistency_requirements = "\n[Consistency Requirements]: STRICT mood board style adherence across all views"
+        
+        prompt = f"""
+{base_prompt}
+
+{mood_board_requirements}
+
+{layout_prompt}
+
+{consistency_requirements}
+
+[Technical Requirements]:
+- High resolution reference quality (confidence: {subject_analysis.confidence:.2f})
+- Clean, professional reference sheet style with mood board integration
+- Consistent lighting across all views following mood board style
+- Clear details and distinctive features with mood board aesthetics
+- Pure white background, no distractions
+- Animation/game reference sheet quality with style consistency
+
+MANDATORY Style Integration:
+- Color Harmony: Use ONLY colors from mood board: {color_palette}
+- Lighting Direction: Follow mood board lighting: {mood_board.lighting_style}
+- Surface Treatment: Apply mood board textures: {mood_board.texture_style}
+- Visual Language: Maintain mood board guide: {mood_board.visual_style_guide}
+- Emotional Resonance: Reflect mood keywords: {style_keywords}
+
+Professional reference sheet showing multiple views with STRICT mood board style consistency and features.
+
+Technical Parameters:
+- style_tags: reference sheet, mood board faithful, {style_keywords}, professional quality
+- negative: ignoring mood board, inconsistent colors, conflicting styles, style deviation
+"""
+        
+        return prompt.strip()

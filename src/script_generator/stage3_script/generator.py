@@ -37,27 +37,117 @@ class ScriptGenerator(IGenerator):
 
         print(f"  {self._llm_provider.get_model_info()}")
 
-    def generate(self, theme: str) -> Script:
-        """生成剧本"""
+    def generate(self, theme: str, style: str = "", special_requests: str = "") -> Script:
+        """
+        基于用户主题生成2段式分镜脚本
+        
+        Args:
+            theme: 用户输入的主题
+            style: 视觉风格（可选）
+            special_requests: 特殊要求（可选）
+            
+        Returns:
+            Script: 2段式分镜脚本
+        """
         system_prompt = self._prompt_manager.get("script_generator")
+
+        # 构建新的用户消息，适应2段式分镜脚本格式
+        user_message = f"""Create a 2-section storyboard script based on the following:
+
+**Topic**: {theme}
+**Style**: {style if style else "Cinematic"}
+**Special Requests**: {special_requests if special_requests else "None"}
+
+Generate exactly 2 sections with the specified shot counts:
+- Section 1: 9 shots (The Conflict/Build-up, ends with cliffhanger/high tension)
+- Section 2: 8 shots (The Resolution/Change, starts from Section 1's end)
+
+Follow the visual relay rule and maintain seamless continuity between sections.
+Include 1 core visual anchor element that transforms dramatically between sections.
+Assign specific durations (in seconds) to each shot for precise timing.
+Vary shot types and durations dynamically for optimal pacing.
+
+Output as 2 markdown tables with all required columns including Duration."""
 
         messages = [
             SystemMessage(content=system_prompt),
-            HumanMessage(content=f"请基于以下主题创作一个短视频剧本：{theme}")
+            HumanMessage(content=user_message)
         ]
 
         script_content = self._llm_provider.invoke(messages)
-        scenes = self._script_parser.parse(script_content)
+        scenes = self._script_parser.parse_storyboard_script(script_content)
 
         return Script(
             theme=theme,
             content=script_content,
             scenes=scenes,
-            review_status=ReviewStatus.PENDING
+            review_status=ReviewStatus.PENDING,
+            script_type="storyboard_2_section",  # 更新为2段式
+            total_shots=17  # 9+8=17个镜头
+        )
+
+    def generate_with_context(self, theme: str, context: str, style: str = "", special_requests: str = "") -> Script:
+        """
+        基于主题和CRAG上下文生成2段式分镜脚本
+        
+        Args:
+            theme: 用户输入的主题
+            context: CRAG检索到的相关上下文
+            style: 视觉风格（可选）
+            special_requests: 特殊要求（可选）
+            
+        Returns:
+            Script: 2段式分镜脚本
+        """
+        system_prompt = self._prompt_manager.get("script_generator")
+
+        user_message = f"""Create a 2-section storyboard script based on the following:
+
+**Topic**: {theme}
+**Style**: {style if style else "Cinematic"}
+**Special Requests**: {special_requests if special_requests else "None"}
+
+**Reference Materials** (use for inspiration and guidance):
+{context}
+
+Generate exactly 2 sections with the specified shot counts:
+- Section 1: 9 shots (The Conflict/Build-up, ends with cliffhanger/high tension)
+- Section 2: 8 shots (The Resolution/Change, starts from Section 1's end)
+
+Follow the visual relay rule and maintain seamless continuity between sections.
+Include 1 core visual anchor element that transforms dramatically between sections.
+Use the reference materials for inspiration but create original content.
+Assign specific durations (in seconds) to each shot for precise timing.
+Output as 2 markdown tables with all required columns including Duration."""
+
+        messages = [
+            SystemMessage(content=system_prompt),
+            HumanMessage(content=user_message)
+        ]
+
+        script_content = self._llm_provider.invoke(messages)
+        scenes = self._script_parser.parse_storyboard_script(script_content)
+
+        return Script(
+            theme=theme,
+            content=script_content,
+            scenes=scenes,
+            review_status=ReviewStatus.PENDING,
+            script_type="storyboard_2_section",
+            total_shots=17
         )
 
     def regenerate_with_feedback(self, script: Script, feedback: str) -> Script:
-        """根据反馈重新生成剧本（使用多轮对话）"""
+        """
+        根据审核反馈重新生成2段式分镜脚本
+        
+        Args:
+            script: 当前脚本
+            feedback: 审核反馈
+            
+        Returns:
+            Script: 改进后的2段式分镜脚本
+        """
         system_prompt = self._prompt_manager.get("script_generator")
 
         # 使用多轮对话API
@@ -65,27 +155,48 @@ class ScriptGenerator(IGenerator):
 
         # 第一轮：原始请求
         self._llm_provider.chat(
-            HumanMessage(content=f"请基于以下主题创作一个短视频剧本：{script.theme}")
+            HumanMessage(content=f"""Create a 2-section storyboard script based on this theme: "{script.theme}"
+
+Generate exactly 2 sections with the specified shot counts:
+- Section 1: 9 shots (The Conflict/Build-up, ends with cliffhanger/high tension)
+- Section 2: 8 shots (The Resolution/Change, starts from Section 1's end)
+
+Follow the visual relay rule and maintain seamless continuity between sections.
+Assign specific durations (in seconds) to each shot for precise timing.
+Output as 2 markdown tables with all required columns including Duration.""")
         )
 
-        # 第二轮：提供之前的剧本
+        # 第二轮：提供之前的脚本
         self._llm_provider.chat(
-            HumanMessage(content=f"之前生成的剧本：\n{script.content}")
+            HumanMessage(content=f"Previous storyboard script generated:\n{script.content}")
         )
 
         # 第三轮：根据反馈改进
         script_content = self._llm_provider.chat(
-            HumanMessage(content=f"审核反馈：{feedback}\n\n请根据反馈改进剧本。")
+            HumanMessage(content=f"""Review feedback: {feedback}
+
+Please improve the storyboard script based on this feedback. Focus on:
+- Maintaining exact shot counts (9+8=17 total shots)
+- Assigning proper durations to each shot (total ≈ 45 seconds)
+- Improving visual continuity between sections
+- Enhancing visual anchor element transformation
+- Ensuring proper shot type variety within sections
+- Strengthening the visual relay rule compliance
+- Making each shot cinematically precise and achievable
+
+Generate the improved 2-section storyboard script now:""")
         )
 
         # 清空历史，为下次调用准备
         self._llm_provider.clear_history()
 
-        scenes = self._script_parser.parse(script_content)
+        scenes = self._script_parser.parse_storyboard_script(script_content)
 
         return Script(
             theme=script.theme,
             content=script_content,
             scenes=scenes,
-            review_status=ReviewStatus.PENDING
+            review_status=ReviewStatus.PENDING,
+            script_type="storyboard_2_section",
+            total_shots=17
         )

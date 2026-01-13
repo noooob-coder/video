@@ -8,7 +8,14 @@ import TaskResult from './TaskResult'
 
 interface WorkAreaProps {
   selectedTask: Task | null
-  onCreateTask: (theme: string, stylePrefix: string) => Promise<string>
+  onCreateTask: (data: {
+    mode: 'inspiration' | 'theme' | 'script'
+    content: string
+    stylePrefix: string
+    enableRAG: boolean
+    enableCRAG: boolean
+    autoApprove: boolean
+  }) => Promise<string>
   onTasksUpdate: () => void
 }
 
@@ -84,8 +91,15 @@ export default function WorkArea({
     }
   }
 
-  const handleCreate = async (theme: string, stylePrefix: string) => {
-    const taskId = await onCreateTask(theme, stylePrefix)
+  const handleCreate = async (data: {
+    mode: 'inspiration' | 'theme' | 'script'
+    content: string
+    stylePrefix: string
+    enableRAG: boolean
+    enableCRAG: boolean
+    autoApprove: boolean
+  }) => {
+    const taskId = await onCreateTask(data)
     // 建立WebSocket连接监听进度
     connectWebSocket(taskId)
   }
@@ -95,12 +109,22 @@ export default function WorkArea({
       {/* 头部 */}
       <div className="bg-white border-b border-gray-200 px-8 py-4">
         <h2 className="text-xl font-semibold text-gray-900">
-          {currentTask ? currentTask.theme : 'AI视频生成系统'}
+          {currentTask ? (currentTask.content || currentTask.theme || '任务详情') : 'AI视频生成系统'}
         </h2>
         {currentTask && (
-          <p className="text-sm text-gray-500 mt-1">
-            任务ID: {currentTask.task_id}
-          </p>
+          <div className="text-sm text-gray-500 mt-1 space-y-1">
+            <p>任务ID: {currentTask.task_id}</p>
+            {currentTask.mode && (
+              <p>模式: {
+                currentTask.mode === 'inspiration' ? '💡 灵感模式' :
+                currentTask.mode === 'theme' ? '🎯 主题模式' :
+                '📝 剧本模式'
+              }</p>
+            )}
+            {currentTask.current_stage && (
+              <p>当前阶段: {currentTask.current_stage}</p>
+            )}
+          </div>
         )}
       </div>
 
@@ -125,19 +149,49 @@ export default function WorkArea({
               <h3 className="text-lg font-semibold text-blue-900 mb-4">
                 📖 使用指南
               </h3>
-              <div className="space-y-3 text-blue-800">
-                <p>1. 输入你想要的视频主题，例如"一个程序员的一天"</p>
-                <p>2. 选择视觉风格（可选），例如"电影感、温暖色调"</p>
-                <p>3. 点击"开始生成"，系统将自动完成以下步骤：</p>
-                <ul className="ml-6 space-y-1 list-disc">
-                  <li>生成剧本</li>
-                  <li>创建情绪板</li>
-                  <li>设计分镜</li>
-                  <li>生成关键帧</li>
-                  <li>选择运镜</li>
-                  <li>合成最终视频</li>
-                </ul>
-                <p>4. 整个过程大约需要5-10分钟，请耐心等待</p>
+              <div className="space-y-4 text-blue-800">
+                <div>
+                  <h4 className="font-medium mb-2">💡 灵感模式 - 从想法到视频</h4>
+                  <p className="text-sm mb-2">适合：有模糊想法，需要系统帮助发展</p>
+                  <ul className="ml-4 space-y-1 list-disc text-sm">
+                    <li>Stage 1: 概念设计 - 将灵感发展为结构化概念</li>
+                    <li>Stage 3: 剧本撰写 - 基于概念生成完整剧本</li>
+                    <li>Stage 4-7: 视频制作 - 情绪板→角色→关键帧→视频</li>
+                  </ul>
+                </div>
+                
+                <div>
+                  <h4 className="font-medium mb-2">🎯 主题模式 - 快速生成</h4>
+                  <p className="text-sm mb-2">适合：主题明确，快速制作视频</p>
+                  <ul className="ml-4 space-y-1 list-disc text-sm">
+                    <li>直接从主题生成剧本</li>
+                    <li>自动创建情绪板和视觉风格</li>
+                    <li>生成关键帧并制作视频</li>
+                  </ul>
+                </div>
+                
+                <div>
+                  <h4 className="font-medium mb-2">📝 剧本模式 - 现有剧本</h4>
+                  <p className="text-sm mb-2">适合：已有剧本，直接制作视频</p>
+                  <ul className="ml-4 space-y-1 list-disc text-sm">
+                    <li>上传或粘贴现有剧本</li>
+                    <li>自动分析并生成视觉元素</li>
+                    <li>快速完成视频制作</li>
+                  </ul>
+                </div>
+                
+                <div className="border-t border-blue-200 pt-3 mt-4">
+                  <h4 className="font-medium mb-2">🚀 智能增强功能</h4>
+                  <ul className="ml-4 space-y-1 list-disc text-sm">
+                    <li><strong>RAG增强审核</strong>: 使用知识库提升质量</li>
+                    <li><strong>CRAG智能检索</strong>: 自动寻找相关参考案例</li>
+                    <li><strong>自动审核</strong>: 跳过人工审核，加速生成</li>
+                  </ul>
+                </div>
+                
+                <p className="text-sm border-t border-blue-200 pt-3 mt-4">
+                  💡 <strong>建议</strong>: 首次使用推荐选择"主题模式"，熟悉流程后可尝试"灵感模式"进行更深度的创作
+                </p>
               </div>
             </div>
           </div>
@@ -171,7 +225,14 @@ export default function WorkArea({
                   </h3>
                   <p className="text-red-700 mt-2">{currentTask.error}</p>
                   <button
-                    onClick={() => handleCreate(currentTask.theme, currentTask.style_prefix)}
+                    onClick={() => handleCreate({
+                      mode: currentTask.mode || 'theme',
+                      content: currentTask.content || currentTask.theme || '',
+                      stylePrefix: currentTask.style_prefix || 'cinematic, high quality, 4k',
+                      enableRAG: currentTask.enable_rag || true,
+                      enableCRAG: currentTask.enable_crag || true,
+                      autoApprove: currentTask.auto_approve || false
+                    })}
                     className="mt-4 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors"
                   >
                     重试

@@ -1,6 +1,6 @@
 """
 视频生成API客户端
-使用 veo 3.1 模型进行图生视频
+使用 veo3.1 模型进行图生视频
 根据第三方API文档重写
 """
 import os
@@ -14,7 +14,7 @@ from dotenv import load_dotenv
 
 
 class VideoGeneratorAPI:
-    """视频生成器 - 调用 veo 3.1 API"""
+    """视频生成器 - 调用 veo3.1 API"""
     
     def __init__(self, config_path: Optional[str] = None):
         load_dotenv()
@@ -31,7 +31,7 @@ class VideoGeneratorAPI:
         self.model = self.video_config.get('model', 'veo3.1')
         self.duration = self.video_config.get('duration_between_keyframes', 5)
         self.fps = self.video_config.get('fps', 24)
-        self.timeout = self.video_config.get('timeout', 900)
+        self.timeout = self.video_config.get('timeout', 1800)
         
         # 连接和读取超时
         self.connect_timeout = 60.0
@@ -94,14 +94,29 @@ class VideoGeneratorAPI:
         print(f"    调用 {self.model} 生成视频...")
         print(f"    请求URL: {self.base_url}/v2/videos/generations")
         
-        # 根据API文档构建请求
+        # 根据veo3.1 API文档构建请求
         payload = {
             "prompt": prompt,
             "model": self.model,
-            "enhance_prompt": False,  # 不优化提示词
             "images": [f"data:image/png;base64,{image_base64}"],
-            "aspect_ratio": "16:9"
+            "aspect_ratio": "16:9",
+            "watermark": self.video_config.get('watermark', False),
+            "private": self.video_config.get('private', True)
         }
+        
+        # veo3.1 支持的参数
+        if self.model == "veo3.1":
+            payload["hd"] = self.video_config.get('hd', False)
+            payload["duration"] = str(duration or self.video_config.get('duration', '15'))
+        # 保持对sora-2的兼容性
+        elif self.model == "sora-2-pro":
+            payload["hd"] = self.video_config.get('hd', False)
+            payload["duration"] = str(duration or self.video_config.get('duration', '10'))
+        
+        # 添加通知回调（如果配置了）
+        notify_hook = self.video_config.get('notify_hook')
+        if notify_hook:
+            payload["notify_hook"] = notify_hook
         
         headers = {
             "Authorization": f"Bearer {self.api_key}",
@@ -154,10 +169,13 @@ class VideoGeneratorAPI:
         self, 
         task_id: str, 
         output_path: str,
-        max_wait: int = 900,  # 15分钟
+        max_wait: Optional[int] = None,  # 改为可选参数
         poll_interval: int = 15  # 15秒轮询一次
     ) -> str:
         """轮询任务状态并下载结果"""
+        if max_wait is None:
+            max_wait = self.timeout  # 使用配置中的超时时间
+        
         start_time = time.time()
         
         headers = {"Authorization": f"Bearer {self.api_key}"}
@@ -184,7 +202,7 @@ class VideoGeneratorAPI:
                         continue
                 
                 if result is None:
-                    print(f"    等待任务完成... ({int(time.time() - start_time)}s)")
+                    print(f"    等待任务完成... ({int(time.time() - start_time)}s) - 状态: 无响应")
                     time.sleep(poll_interval)
                     continue
                 
@@ -210,9 +228,63 @@ class VideoGeneratorAPI:
                         print(f"    视频完成但未找到URL，完整响应: {result}")
                         raise ValueError(f"Video completed but no URL found: {result}")
                 
-                elif status in ['failed', 'error']:
-                    error_msg = result.get('error', result.get('message', 'Unknown error'))
+                elif status in ['failed', 'error', 'failure']:
+                    error_msg = result.get('error', result.get('message', result.get('error_message', 'Unknown error')))
+                    fail_reason = result.get('fail_reason', '')
+                    
+                    # veo3.1错误处理（更宽松的政策）
+                    if fail_reason == 'TECHNICAL_ERROR':
+                        error_msg = "技术错误，请稍后重试"
+                    elif fail_reason == 'QUOTA_EXCEEDED':
+                        error_msg = "API配额已用完，请检查账户余额"
+                    elif fail_reason == 'INVALID_INPUT':
+                        error_msg = "输入格式错误，请检查图像和提示词"
+                    elif fail_reason == 'TIMEOUT':
+                        error_msg = "生成超时，请稍后重试"
+                    elif fail_reason == 'CONTENT_VIOLATION':
+                        error_msg = "内容违规，请检查提示词和图像内容"
+                    elif fail_reason == 'COPYRIGHT_VIOLATION':
+                        error_msg = "版权违规，请避免使用受版权保护的内容"
+                    elif fail_reason == 'CELEBRITY_DETECTED':
+                        error_msg = "检测到名人内容，请避免使用活着的名人"
+                    elif fail_reason == 'PUBLIC_ERROR_AUDIO_FILTERED':
+                        error_msg = "音频内容被过滤，可能包含不合适的内容。请检查提示词中是否有敏感词汇。"
+                    elif fail_reason == 'PUBLIC_ERROR_CONTENT_FILTERED':
+                        error_msg = "内容被过滤，可能包含不合适的内容。请检查提示词和图像内容。"
+                    elif fail_reason == 'PUBLIC_ERROR_SAFETY_FILTERED':
+                        error_msg = "内容安全检查未通过，请修改提示词或图像内容。"
+                    elif fail_reason:
+                        error_msg = f"生成失败: {fail_reason} - {error_msg}"
+                    
+                    print(f"    视频生成失败: {error_msg}")
+                    print(f"    失败原因: {fail_reason}")
+                    print(f"    完整响应: {result}")
                     raise ValueError(f"Video generation failed: {error_msg}")
+                
+                elif status in ['cancelled', 'canceled']:
+                    raise ValueError(f"Video generation was cancelled")
+                
+                # 如果状态是failure但进度是100%，也应该失败
+                if progress == 100 and status not in ['completed', 'succeeded', 'success', 'finished']:
+                    fail_reason = result.get('fail_reason', '')
+                    error_msg = result.get('error', result.get('message', f'Task completed with status: {status}'))
+                    
+                    # veo3.1错误处理（更宽松的政策）
+                    if fail_reason == 'TECHNICAL_ERROR':
+                        error_msg = "技术错误，请稍后重试"
+                    elif fail_reason == 'QUOTA_EXCEEDED':
+                        error_msg = "API配额已用完，请检查账户余额"
+                    elif fail_reason == 'INVALID_INPUT':
+                        error_msg = "输入格式错误，请检查图像和提示词"
+                    elif fail_reason == 'TIMEOUT':
+                        error_msg = "生成超时，请稍后重试"
+                    elif fail_reason:
+                        error_msg = f"生成失败: {fail_reason} - {error_msg}"
+                    
+                    print(f"    任务完成但状态异常: {status}")
+                    print(f"    失败原因: {fail_reason}")
+                    print(f"    完整响应: {result}")
+                    raise ValueError(f"Video generation completed with error status: {status}, error: {error_msg}")
                 
                 time.sleep(poll_interval)
         

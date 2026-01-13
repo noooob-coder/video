@@ -103,7 +103,8 @@ web/frontend/
    ```
 
 3. **启动应用**
-   - 双击运行 `web/start.bat`
+
+   - 双击运行 `web/start.bat`或 在 web/frontend 目录运行：命令行”npm run dev“
    - 或手动启动后端和前端
 
 4. **测试功能**

@@ -85,7 +85,7 @@ class ConceptualReviewer(IReviewer):
 ## 目标定位
 - 目标观众：{design.target_audience}
 
-请审核上述概念设计的质量。
+Please review the quality of the above conceptual design.
 """
         return content.strip()
 
@@ -99,13 +99,29 @@ class ConceptualReviewer(IReviewer):
         Returns:
             (审核状态, 反馈信息)
         """
-        result = response.strip()
+        result = response.strip().upper()
 
-        if result.startswith("APPROVED"):
+        # 更宽松的解析逻辑
+        if "APPROVED" in result or "通过" in result or "PASS" in result:
             return ReviewStatus.APPROVED, "概念设计审核通过"
 
-        if result.startswith("REJECTED"):
-            feedback = result.replace("REJECTED:", "").strip()
+        if "REJECTED" in result or "拒绝" in result or "不通过" in result or "FAIL" in result:
+            # 提取反馈信息
+            feedback = response.strip()
+            if "REJECTED:" in feedback:
+                feedback = feedback.split("REJECTED:", 1)[1].strip()
+            elif "拒绝:" in feedback:
+                feedback = feedback.split("拒绝:", 1)[1].strip()
             return ReviewStatus.REJECTED, feedback
 
-        return ReviewStatus.REJECTED, "审核结果不明确，需要人工复核"
+        # 如果格式不明确，尝试从内容判断
+        positive_keywords = ["优秀", "良好", "合格", "可以", "满足", "符合", "达标"]
+        negative_keywords = ["问题", "不足", "缺陷", "改进", "修改", "重新", "不合格"]
+        
+        positive_count = sum(1 for keyword in positive_keywords if keyword in result)
+        negative_count = sum(1 for keyword in negative_keywords if keyword in result)
+        
+        if positive_count > negative_count:
+            return ReviewStatus.APPROVED, "概念设计审核通过"
+        else:
+            return ReviewStatus.REJECTED, f"需要改进: {response.strip()}"

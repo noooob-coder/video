@@ -146,22 +146,128 @@ class SmartScriptParser(IScriptParser):
                 return True
         return False
     
+    def parse_storyboard_script(self, content: str) -> List[str]:
+        """
+        解析分镜脚本，提取所有镜头描述
+        支持2段式（9+8=17镜头）和3段式（9+8+8=25镜头）
+        
+        Args:
+            content: 分镜脚本内容（包含markdown表格）
+            
+        Returns:
+            镜头描述列表（按顺序排列）
+            
+        Raises:
+            ValueError: 如果无法解析出足够的镜头
+        """
+        if not content or not content.strip():
+            raise ValueError("剧本内容为空")
+        
+        content = content.strip()
+        shots = []
+        
+        # 尝试解析markdown表格格式
+        shots = self._parse_markdown_tables(content)
+        if shots and len(shots) >= 15:  # 至少15个镜头（支持2段式17镜头）
+            print(f"      ✓ 表格解析成功，提取到{len(shots)}个镜头")
+            return shots
+        
+        # 如果表格解析失败，尝试按行解析
+        shots = self._parse_storyboard_by_lines(content)
+        if shots and len(shots) >= 15:
+            print(f"      ✓ 按行解析成功，提取到{len(shots)}个镜头")
+            return shots
+        
+        # 解析失败，抛出错误
+        error_msg = f"❌ 分镜脚本解析失败！只提取到{len(shots)}个镜头，需要至少15个镜头。"
+        error_msg += "\n请检查剧本生成器是否正确生成了2段式分镜脚本（9+8=17镜头）。"
+        error_msg += f"\n\n剧本内容预览:\n{content[:500]}..."
+        print(error_msg)
+        raise ValueError(error_msg)
+    
+    def _parse_markdown_tables(self, content: str) -> List[str]:
+        """解析markdown表格格式的分镜脚本"""
+        shots = []
+        
+        # 查找所有表格行（包含 | 分隔符的行）
+        lines = content.split('\n')
+        
+        for line in lines:
+            line = line.strip()
+            # 跳过表头分隔符和表头行
+            if '|' in line and not line.startswith('|---') and not ('No.' in line or 'Shot Type' in line or 'Visual Description' in line):
+                # 分割表格列
+                columns = [col.strip() for col in line.split('|')]
+                
+                # 过滤掉空列
+                columns = [col for col in columns if col]
+                
+                # 至少需要3列：No, Shot Type, Visual Description
+                if len(columns) >= 3:
+                    # 查找Visual Description列（通常是最长的那一列）
+                    visual_desc = None
+                    max_length = 0
+                    
+                    for col in columns:
+                        # 跳过编号列和技术术语列
+                        if col.isdigit() or len(col) < 15:
+                            continue
+                        if any(keyword in col for keyword in ['Close-up', 'Wide', 'Medium', 'Macro', 'Tracking', 'Pan', 'Tilt', 'Zoom', 'Static']):
+                            continue
+                        if any(keyword in col for keyword in ['seconds', 'sec', 's']):
+                            continue
+                        
+                        # 选择最长的描述性文本
+                        if len(col) > max_length:
+                            max_length = len(col)
+                            visual_desc = col
+                    
+                    if visual_desc and len(visual_desc) > 20:
+                        shots.append(visual_desc)
+        
+        return shots
+    
+    def _parse_storyboard_by_lines(self, content: str) -> List[str]:
+        """按行解析分镜脚本（适用于非表格格式）"""
+        lines = content.strip().split('\n')
+        shots = []
+        
+        for line in lines:
+            line = line.strip()
+            # 查找包含镜头描述的行
+            if line and len(line) > 30:  # 镜头描述通常比较长
+                # 跳过明显的标题和表头
+                if not any(keyword in line.lower() for keyword in ['section', 'shot type', 'camera', 'no.', '---']):
+                    # 清理可能的前缀
+                    cleaned = self._clean_storyboard_prefix(line)
+                    if cleaned and len(cleaned) > 20:
+                        shots.append(cleaned)
+        
+        return shots
+    
     def _clean_scene_prefix(self, text: str) -> str:
-        """清理场景描述前的编号前缀"""
-        # 移除各种前缀格式
-        prefixes = [
-            r'^场景\s*\d+\s*[：:]\s*',
-            r'^【场景[一二三四五六七八九十\d]+】\s*',
-            r'^第[一二三四五六七八九十\d]+场[：:]\s*',
-            r'^Scene\s*\d+\s*[：:]\s*',
-            r'^\d+\s*[\.）\)、]\s*',
-        ]
+        """清理场景描述前的编号和格式前缀"""
+        # 移除场景编号前缀
+        text = re.sub(r'^场景\s*\d+\s*[：:]\s*', '', text).strip()
+        text = re.sub(r'^【场景[一二三四五六七八九十\d]+】\s*', '', text).strip()
+        text = re.sub(r'^第[一二三四五六七八九十\d]+场[：:]\s*', '', text).strip()
+        text = re.sub(r'^Scene\s*\d+\s*[：:]\s*', '', text, flags=re.IGNORECASE).strip()
+        text = re.sub(r'^\d+\s*[\.）\)、]\s*', '', text).strip()
         
-        result = text
-        for prefix in prefixes:
-            result = re.sub(prefix, '', result, flags=re.IGNORECASE)
+        return text
+    
+    def _clean_storyboard_prefix(self, text: str) -> str:
+        """清理分镜描述前的编号和格式前缀"""
+        # 移除表格分隔符
+        text = re.sub(r'^\||\|$', '', text).strip()
         
-        return result.strip()
+        # 移除镜头编号
+        text = re.sub(r'^\d+\s*[\.|\|]\s*', '', text).strip()
+        
+        # 移除Shot Type等技术术语开头
+        text = re.sub(r'^(Close-up|Wide|Medium|Macro|Tracking|Pan|Tilt|Zoom)\s*[\.|\|]\s*', '', text, flags=re.IGNORECASE).strip()
+        
+        return text
 
 
 # 保持向后兼容的别名

@@ -26,16 +26,23 @@ api_sources:
 # 使用 gpt-5.1-thinking-all 进行文本生成和分析
 # ===========================================
 modules:
+  # 内容分段器
+  content_segmenter:
+    source: "openai"
+    model: "gpt-5.1-thinking-all"
+    temperature: 0.5
+    max_tokens: 2000
+
   # Stage 1: 概念设计
   conceptual_designer:
     source: "openai"
-    model: "gpt-5.2"
+    model: "gpt-5.1-thinking-all"
     temperature: 0.8
     max_tokens: 2000
 
   conceptual_reviewer:
     source: "openai"
-    model: "gpt-5.2"
+    model: "gpt-5.1-thinking-all"
     temperature: 0.3
     max_tokens: 1000
 
@@ -52,12 +59,13 @@ modules:
     temperature: 0.3
     max_tokens: 500
 
-  # 情绪板生成 - 文本分析部分
+  # 情绪板生成 - 完整模式（包含图片生成，用作九宫格参考）
   mood_board_generator:
     source: "openai"
     model: "gpt-5.1-thinking-all"
     temperature: 0.7
     max_tokens: 1500
+    # 注意：现在包含图片生成，为九宫格提供参考图片
 
   emotion_analyzer:
     source: "openai"
@@ -70,6 +78,19 @@ modules:
     model: "gpt-5.1-thinking-all"
     temperature: 0.7
     max_tokens: 1500
+
+  # 分镜生成
+  storyboard_generator:
+    source: "openai"
+    model: "gpt-5.1-thinking-all"
+    temperature: 0.7
+    max_tokens: 2000
+
+  storyboard_reviewer:
+    source: "openai"
+    model: "gpt-5.1-thinking-all"
+    temperature: 0.3
+    max_tokens: 1000
 
   # 关键帧生成 - 提示词生成部分
   keyframe_generator:
@@ -104,6 +125,51 @@ modules:
     temperature: 0.3
     max_tokens: 500
 
+  # RAG相关模块
+  query_rewriter:
+    source: "openai"
+    model: "gpt-5.1-thinking-all"
+    temperature: 0.7
+    max_tokens: 1000
+
+  rag_keyframe_reviewer:
+    source: "openai"
+    model: "gpt-5.1-thinking-all"
+    temperature: 0.3
+    max_tokens: 800
+
+  rag_camera_reviewer:
+    source: "openai"
+    model: "gpt-5.1-thinking-all"
+    temperature: 0.3
+    max_tokens: 600
+
+  rag_video_reviewer:
+    source: "google"
+    model: "gemini-3-flash-preview-thinking"
+    temperature: 0.3
+    max_tokens: 800
+
+  rag_script_reviewer:
+    source: "openai"
+    model: "gpt-5.1-thinking-all"
+    temperature: 0.3
+    max_tokens: 1000
+
+  # 智能内容审核器
+  content_reviewer:
+    source: "openai"
+    model: "gpt-5.1-thinking-all"
+    temperature: 0.2
+    max_tokens: 800
+
+  # CRAG系统相关模块
+  retrieval_evaluator:
+    source: "openai"
+    model: "gpt-5.1-thinking-all"
+    temperature: 0.3
+    max_tokens: 800
+
 # ===========================================
 # 图像生成配置 (文生图) - nanobanana
 # 用于: 三视图、情绪板图像、分镜图、关键帧
@@ -112,25 +178,38 @@ modules:
 image_generation:
   provider: "api"
   base_url: "https://ai.t8star.cn/v1"
-  api_key_env: "NANOBANANA_API_KEY"
+  api_key_env: "OPENAI_API_KEY"  # 使用统一的API密钥
   model: "nano-banana-2"
   image_size: [1024, 1024]
   quality: "hd"
   timeout: 600  # 10分钟超时，nano-banana-2 需要较长时间
 
 # ===========================================
-# 视频生成配置 (图生视频) - veo 3.1
-# 用于: 关键帧间的视频过渡生成
+# 视频生成配置 (图生视频) - veo3.1
+# 用于: 基于九宫格图片生成视频
 # ===========================================
 video_generation:
   provider: "api"
   base_url: "https://ai.t8star.cn"
-  api_key_env: "VEO_API_KEY"
-  model: "veo3.1"
+  api_key_env: "OPENAI_API_KEY"  # 使用统一的API密钥
+  model: "veo3.1"  # 更换为veo3.1
+  aspect_ratio: "16:9"  # 16:9 或 9:16
+  hd: false  # veo3.1支持高清
+  duration: "15"  # 默认15秒，veo3.1支持更灵活的时长
+  watermark: false
+  private: true
   fps: 24
   duration_between_keyframes: 5
   output_format: "mp4"
-  timeout: 900  # 15分钟超时，veo可能需要更长时间
+  timeout: 1800  # 30分钟超时，veo3.1生成时间可能较长
+
+# ===========================================
+# 剧本和分段配置
+# ===========================================
+script_generation:
+  target_duration: 45           # 目标视频总时长（秒）
+  segment_count: 3              # 分段数量
+  segment_duration: 15          # 每段时长（秒）
 
 # ===========================================
 # 输出路径配置
@@ -139,6 +218,7 @@ output:
   keyframes_dir: "outputs/keyframes"
   mood_board_dir: "outputs/mood_boards"
   character_views_dir: "outputs/character_views"
+  grids_dir: "outputs/grids"
   videos_dir: "outputs/videos"
   final_videos_dir: "outputs/final_videos"
 
@@ -158,7 +238,7 @@ camera_movements:
 # 审核配置
 # ===========================================
 review:
-  auto_approve: false
+  auto_approve: false          # 使用RAG审核器，应该能正常工作
   max_retry: 3
 
 # ===========================================
@@ -166,7 +246,7 @@ review:
 # ===========================================
 rag:
   enabled: false               # 默认关闭，按需启用
-  embedding_model: "openai"   # openai / huggingface / local
+  embedding_model: "openai"   # 重新使用openai，现在配置了正确的base_url
   vector_store: "chroma"      # chroma / faiss
   chunk_size: 1000
   chunk_overlap: 200
@@ -177,7 +257,7 @@ rag:
 # CRAG（纠正式RAG）配置
 # ===========================================
 crag:
-  enabled: true                # 是否启用CRAG
+  enabled: false               # 暂时禁用CRAG，简化新工作流
 
   # 查询重写
   query_rewrite:
@@ -210,6 +290,7 @@ embeddings:
   openai:
     model: "text-embedding-3-small"
     api_key_env: "OPENAI_API_KEY"
+    base_url: "https://ai.t8star.cn/v1"  # 使用和gpt-5.1-thinking-all相同的base_url
 
   huggingface:
     model: "sentence-transformers/all-MiniLM-L6-v2"

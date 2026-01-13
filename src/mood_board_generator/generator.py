@@ -1,6 +1,7 @@
 """
 情绪板生成器 (Step 1.5)
 基于剧本和角色三视图生成情绪板，为后续步骤提供视觉风格指导
+包含图片生成，为九宫格提供参考图片
 """
 from typing import Optional, List
 import yaml
@@ -55,7 +56,7 @@ class MoodBoardGenerator(IGenerator):
         user_style_preference: Optional[str] = None
     ) -> MoodBoard:
         """
-        基于剧本生成情绪板
+        基于剧本生成完整情绪板（包含图片，用作九宫格参考）
 
         Args:
             script: 审核通过的剧本
@@ -63,8 +64,10 @@ class MoodBoardGenerator(IGenerator):
             user_style_preference: 用户风格偏好（可选）
 
         Returns:
-            MoodBoard对象
+            MoodBoard对象（包含图片路径）
         """
+        print("开始生成完整情绪板（包含参考图片）...")
+        
         # Step 1: 情绪分析
         emotion_analysis = self._analyze_emotions(script)
         
@@ -76,10 +79,10 @@ class MoodBoardGenerator(IGenerator):
             user_style_preference
         )
         
-        # Step 3: 生成情绪板图像
+        # Step 3: 生成情绪板图片
         mood_images = self._generate_mood_images(style_guide, script)
         
-        # Step 4: 提取色彩方案和关键词
+        # Step 4: 提取风格元素
         color_palette, style_keywords = self._extract_style_elements(style_guide)
 
         mood_board = MoodBoard(
@@ -90,7 +93,12 @@ class MoodBoardGenerator(IGenerator):
             lighting_style=style_guide['lighting_style'],
             texture_style=style_guide['texture_style']
         )
-
+        
+        # 设置情绪板图片路径（用作九宫格参考）
+        if mood_images:
+            mood_board.mood_board_path = mood_images[0]
+        
+        print("✓ 完整情绪板生成完成（包含参考图片）")
         return mood_board
 
     def _analyze_emotions(self, script: Script) -> dict:

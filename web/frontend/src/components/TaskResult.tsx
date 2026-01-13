@@ -16,9 +16,17 @@ export default function TaskResult({ task }: TaskResultProps) {
           <div className="aspect-video bg-black rounded-lg overflow-hidden mb-4">
             <video
               controls
+              preload="metadata"
               className="w-full h-full"
               src={task.result.video_url}
+              onError={(e) => {
+                console.error('视频加载错误:', e)
+                console.log('视频URL:', task.result.video_url)
+              }}
+              onLoadStart={() => console.log('开始加载视频')}
+              onCanPlay={() => console.log('视频可以播放')}
             >
+              <source src={task.result.video_url} type="video/mp4" />
               您的浏览器不支持视频播放
             </video>
           </div>

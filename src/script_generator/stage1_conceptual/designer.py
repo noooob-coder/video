@@ -44,7 +44,34 @@ class ConceptualDesigner:
 
         messages = [
             SystemMessage(content=system_prompt),
-            HumanMessage(content=f"用户灵感/想法：\n{user_input}\n\n请分析并生成概念设计。")
+            HumanMessage(content=f"User inspiration/idea:\n{user_input}\n\nPlease analyze and generate conceptual design.")
+        ]
+
+        response = self._llm_provider.invoke(messages)
+        return self._parse_response(response, user_input)
+
+    def design_with_context(self, user_input: str, context: str) -> ConceptualDesign:
+        """
+        基于用户输入和CRAG上下文生成概念设计
+
+        Args:
+            user_input: 用户的灵感/想法描述
+            context: CRAG检索到的相关上下文
+
+        Returns:
+            ConceptualDesign对象
+        """
+        system_prompt = self._prompt_manager.get("conceptual_designer")
+
+        messages = [
+            SystemMessage(content=system_prompt),
+            HumanMessage(content=f"""用户灵感/想法：
+{user_input}
+
+参考资料：
+{context}
+
+Please combine reference materials to analyze and generate conceptual design.""")
         ]
 
         response = self._llm_provider.invoke(messages)
@@ -74,7 +101,7 @@ class ConceptualDesigner:
 
         # 第二轮：根据反馈改进
         response = self._llm_provider.chat(
-            HumanMessage(content=f"审核反馈：{feedback}\n\n请根据反馈优化概念设计。")
+            HumanMessage(content=f"Review feedback: {feedback}\n\nPlease optimize the conceptual design based on the feedback.")
         )
 
         # 清空历史

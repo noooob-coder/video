@@ -94,9 +94,9 @@ class RetrievalEvaluator:
         Returns:
             文档相关性等级
         """
-        prompt = f"""你是一个文档相关性评估专家。请判断以下文档与查询的相关性。
+        prompt = f"""You are a document relevance assessment expert. Please judge the relevance between the following document and query.
 
-查询: {query}
+Query: {query}
 
 文档内容:
 {document.page_content[:500]}...
@@ -176,9 +176,9 @@ class RetrievalEvaluator:
             for i, doc in enumerate(documents[:3])
         ])
 
-        prompt = f"""你是一个检索质量评估专家。请评估以下检索结果是否能够回答用户查询。
+        prompt = f"""You are a retrieval quality assessment expert. Please evaluate whether the following retrieval results can answer the user query.
 
-查询: {query}
+Query: {query}
 
 检索结果:
 {doc_summaries}

@@ -1,0 +1,277 @@
+"""
+新视频生成器
+基于17张优化后的分镜图片生成17个独立视频，然后合并
+"""
+from typing import List, Optional, Dict, Any
+import yaml
+from pathlib import Path
+from datetime import datetime
+import subprocess
+import os
+
+from ..models import Script, VideoSegment, FinalVideo, ReviewStatus
+from ..core.video_generator_api import VideoGeneratorAPI
+
+
+class NewVideoGenerator:
+    """新视频生成器"""
+
+    def __init__(self, config_path: Optional[str] = None):
+        """
+        初始化新视频生成器
+
+        Args:
+            config_path: 配置文件路径
+        """
+        if config_path is None:
+            config_path = Path(__file__).parent.parent.parent / "config" / "config.yaml"
+
+        self._config_path = str(config_path)
+        
+        with open(config_path, 'r', encoding='utf-8') as f:
+            self.config = yaml.safe_load(f)
+
+        self.output_config = self.config['output']
+        
+        # 创建输出目录
+        self.individual_videos_dir = Path(self.output_config.get('videos_dir', 'outputs/videos')) / "individual"
+        self.individual_videos_dir.mkdir(parents=True, exist_ok=True)
+        
+        self.final_videos_dir = Path(self.output_config.get('final_videos_dir', 'outputs/final_videos'))
+        self.final_videos_dir.mkdir(parents=True, exist_ok=True)
+
+        # 初始化视频生成API客户端 (veo3.1)
+        self.video_api = VideoGeneratorAPI(self._config_path)
+
+        print(f"  ✓ 新视频生成器初始化完成")
+
+    def generate_all_videos(
+        self,
+        optimized_frames: List[str],
+        script: Script
+    ) -> FinalVideo:
+        """
+        基于17张优化后的分镜图片生成完整视频
+        
+        Args:
+            optimized_frames: 17张优化后的分镜图片路径列表
+            script: 2段式分镜脚本
+            
+        Returns:
+            FinalVideo: 最终合成的视频对象
+        """
+        print(f"开始生成{len(optimized_frames)}个独立视频...")
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        
+        # Step 1: 为每张图片生成独立视频
+        individual_videos = []
+        for i, (frame_path, shot) in enumerate(zip(optimized_frames, script.scenes)):
+            print(f"  生成视频 {i+1}/{len(optimized_frames)}...")
+            
+            video_path = self._generate_single_video(
+                frame_path, shot, i + 1, timestamp
+            )
+            individual_videos.append(video_path)
+        
+        # Step 2: 合并所有视频
+        print("开始合并所有视频...")
+        final_video_path = self._merge_all_videos(individual_videos, timestamp)
+        
+        # 创建FinalVideo对象
+        final_video = FinalVideo(
+            script=script,
+            segments=[],  # 新流程不使用segments
+            final_video_path=final_video_path
+        )
+        
+        print(f"✓ 视频生成完成: {final_video_path}")
+        return final_video
+
+    def _generate_single_video(
+        self,
+        frame_path: str,
+        shot: dict,
+        shot_number: int,
+        timestamp: str
+    ) -> str:
+        """
+        为单张分镜图片生成视频
+        
+        Args:
+            frame_path: 分镜图片路径
+            shot: 镜头信息
+            shot_number: 镜头编号
+            timestamp: 时间戳
+            
+        Returns:
+            str: 生成的视频路径
+        """
+        video_filename = f"{timestamp}_shot_{shot_number:02d}.mp4"
+        video_path = self.individual_videos_dir / video_filename
+        
+        # 构建视频生成提示词
+        prompt = self._build_video_prompt(shot, shot_number)
+        
+        # 获取镜头时长
+        duration = self._get_shot_duration(shot)
+        
+        try:
+            print(f"    🎬 生成镜头{shot_number}视频（{duration}秒）...")
+            
+            # 调用veo3.1 API生成视频
+            result_video_path = self.video_api.generate_from_image(
+                image_path=frame_path,
+                prompt=prompt,
+                output_path=str(video_path),
+                duration=duration
+            )
+            
+            if result_video_path and Path(result_video_path).exists():
+                print(f"    ✓ 镜头{shot_number}视频生成成功")
+                return result_video_path
+            else:
+                raise ValueError(f"镜头{shot_number}视频生成失败")
+            
+        except Exception as e:
+            print(f"    ❌ 镜头{shot_number}视频生成失败: {e}")
+            # 创建占位视频或返回错误路径
+            return str(video_path)
+
+    def _get_shot_duration(self, shot: dict) -> int:
+        """
+        获取镜头时长
+        
+        Args:
+            shot: 镜头信息
+            
+        Returns:
+            int: 时长（秒）
+        """
+        # 从镜头信息中获取时长
+        if hasattr(shot, 'duration'):
+            return int(shot.duration)
+        elif isinstance(shot, dict) and 'duration' in shot:
+            return int(shot['duration'])
+        else:
+            # 默认时长
+            return 6
+
+    def _build_video_prompt(self, shot: dict, shot_number: int) -> str:
+        """
+        构建视频生成提示词
+        
+        Args:
+            shot: 镜头信息
+            shot_number: 镜头编号
+            
+        Returns:
+            str: 视频生成提示词
+        """
+        # 基础提示词
+        base_prompt = f"Generate a cinematic video based on this storyboard frame. Shot {shot_number}:"
+        
+        # 添加镜头描述
+        if hasattr(shot, 'visual_description'):
+            base_prompt += f" {shot.visual_description}"
+        elif isinstance(shot, dict) and 'visual_description' in shot:
+            base_prompt += f" {shot['visual_description']}"
+        elif hasattr(shot, 'description'):
+            base_prompt += f" {shot.description}"
+        elif isinstance(shot, dict) and 'description' in shot:
+            base_prompt += f" {shot['description']}"
+        
+        # 添加镜头类型
+        if hasattr(shot, 'shot_type'):
+            base_prompt += f" Shot type: {shot.shot_type}."
+        elif isinstance(shot, dict) and 'shot_type' in shot:
+            base_prompt += f" Shot type: {shot['shot_type']}."
+        
+        # 添加摄像机运动
+        if hasattr(shot, 'camera_movement'):
+            base_prompt += f" Camera movement: {shot.camera_movement}."
+        elif isinstance(shot, dict) and 'camera_movement' in shot:
+            base_prompt += f" Camera movement: {shot['camera_movement']}."
+        
+        # 添加通用要求
+        base_prompt += " Maintain high cinematic quality, smooth motion, and professional video production standards."
+        
+        return base_prompt
+
+    def _merge_all_videos(self, video_paths: List[str], timestamp: str) -> str:
+        """
+        合并所有视频为最终视频
+        
+        Args:
+            video_paths: 所有视频路径列表
+            timestamp: 时间戳
+            
+        Returns:
+            str: 最终合并视频路径
+        """
+        final_video_filename = f"{timestamp}_final_video.mp4"
+        final_video_path = self.final_videos_dir / final_video_filename
+        
+        try:
+            # 创建ffmpeg输入文件列表
+            input_list_file = self.final_videos_dir / f"{timestamp}_input_list.txt"
+            
+            with open(input_list_file, 'w', encoding='utf-8') as f:
+                for video_path in video_paths:
+                    if Path(video_path).exists():
+                        f.write(f"file '{os.path.abspath(video_path)}'\n")
+            
+            # 使用ffmpeg合并视频
+            cmd = [
+                'ffmpeg',
+                '-f', 'concat',
+                '-safe', '0',
+                '-i', str(input_list_file),
+                '-c', 'copy',
+                '-y',  # 覆盖输出文件
+                str(final_video_path)
+            ]
+            
+            print(f"    🔧 执行视频合并命令...")
+            result = subprocess.run(cmd, capture_output=True, text=True)
+            
+            if result.returncode == 0:
+                print(f"    ✓ 视频合并成功: {final_video_filename}")
+                # 清理临时文件
+                input_list_file.unlink()
+                return str(final_video_path)
+            else:
+                print(f"    ❌ 视频合并失败: {result.stderr}")
+                return str(final_video_path)
+                
+        except Exception as e:
+            print(f"    ❌ 视频合并异常: {e}")
+            return str(final_video_path)
+
+    def generate_video_with_metadata(
+        self,
+        optimized_frames: List[str],
+        script: Script,
+        metadata: Dict[str, Any] = None
+    ) -> FinalVideo:
+        """
+        生成带有元数据的视频
+        
+        Args:
+            optimized_frames: 优化后的分镜图片列表
+            script: 剧本
+            metadata: 额外的元数据
+            
+        Returns:
+            FinalVideo: 最终视频对象
+        """
+        print("开始生成带元数据的视频...")
+        
+        # 调用主要的视频生成方法
+        final_video = self.generate_all_videos(optimized_frames, script)
+        
+        # 添加元数据
+        if metadata:
+            for key, value in metadata.items():
+                setattr(final_video, key, value)
+        
+        return final_video

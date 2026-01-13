@@ -85,18 +85,18 @@ class RAGVideoReviewer(BaseRAGReviewer):
         system_prompt = prompt_manager.get("video_reviewer")
 
         # 准备审核内容
-        review_content = f"""视频片段信息：
+        review_content = f"""Video Segment Information:
 
-起始场景：{segment.from_keyframe.scene_description}
-目标场景：{segment.to_keyframe.scene_description}
+Starting Scene: {segment.start_frame.scene_description}
+Target Scene: {segment.end_frame.scene_description}
 
-运镜方式：{segment.camera_transition.camera_movement.name}
-运镜提示词：{segment.camera_transition.camera_movement.prompt}
+Camera Movement: {segment.camera_transition.camera_movement.name}
+Camera Movement Prompt: {segment.camera_transition.camera_movement.prompt}
 
-视频路径：{segment.video_path}
+Video Path: {segment.video_path}
 
-请审核此视频片段的质量。
-注意：由于当前是文本审核，主要基于运镜方式与场景的匹配度进行评估。
+Please review the quality of this video segment.
+Note: Since this is text review, evaluation is mainly based on the matching between camera movement and scenes.
 """
 
         from langchain_core.messages import SystemMessage, HumanMessage
@@ -120,29 +120,29 @@ class RAGVideoReviewer(BaseRAGReviewer):
             return ReviewStatus.REJECTED, "视频文件过小，可能生成失败"
 
         # 使用RAG进行基于运镜合理性的审核
-        system_prompt = """你是一位专业的视频质量审核员。请基于运镜方式与场景的匹配度进行审核。
+        system_prompt = """You are a professional video quality reviewer. Please review based on the matching between camera movements and scenes.
 
-审核标准：
-1. 运镜方式是否适合场景过渡
-2. 技术实现是否可行
-3. 视觉效果是否符合预期
+Review Standards:
+1. Whether camera movements are suitable for scene transitions
+2. Whether technical implementation is feasible
+3. Whether visual effects meet expectations
 
-请给出审核结果：
-- 如果通过，只回复"APPROVED"
-- 如果不通过，回复"REJECTED: [具体原因]"
+Please provide review results:
+- If approved, reply only "APPROVED"
+- If rejected, reply "REJECTED: [specific reason]"
 """
 
-        review_content = f"""视频片段信息：
+        review_content = f"""Video Segment Information:
 
-起始场景：{segment.from_keyframe.scene_description}
-目标场景：{segment.to_keyframe.scene_description}
+Starting Scene: {segment.start_frame.scene_description}
+Target Scene: {segment.end_frame.scene_description}
 
-运镜方式：{segment.camera_transition.camera_movement.name}
-运镜提示词：{segment.camera_transition.camera_movement.prompt}
+Camera Movement: {segment.camera_transition.camera_movement.name}
+Camera Movement Prompt: {segment.camera_transition.camera_movement.prompt}
 
-文件大小：{file_size} bytes
+File Size: {file_size} bytes
 
-请基于运镜合理性进行审核。"""
+Please review based on camera movement rationality."""
 
         from langchain_core.messages import SystemMessage, HumanMessage
         messages = [

@@ -11,7 +11,7 @@
 from .stage1_conceptual import ConceptualDesigner, ConceptualReviewer
 
 # Stage 3: 剧本撰写
-from .stage3_script import ScriptGenerator, ScriptReviewer, ChineseScriptParser
+from .stage3_script import ScriptGenerator, ChineseScriptParser
 
 __all__ = [
     # Stage 1
@@ -19,6 +19,5 @@ __all__ = [
     "ConceptualReviewer",
     # Stage 3
     "ScriptGenerator",
-    "ScriptReviewer",
     "ChineseScriptParser",
 ]

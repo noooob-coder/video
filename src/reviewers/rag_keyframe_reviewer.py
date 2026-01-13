@@ -69,14 +69,21 @@ class RAGKeyframeReviewer(BaseRAGReviewer):
         prompt_manager = PromptManager()
         system_prompt = prompt_manager.get("keyframe_reviewer")
 
-        # 准备审核内容
-        review_content = f"剧本主题：{sequence.script.theme}\n\n"
-        review_content += f"总场景数：{len(sequence.keyframes)}\n\n"
+        # 准备审核内容（适配新的数据结构）
+        storyboard_sequence = sequence.storyboard_sequence
+        script = storyboard_sequence.script
+        
+        # 基于新的分段工作流，直接使用keyframes列表
+        review_content = f"Script Theme: {script.theme}\n\n"
+        review_content += f"Total Keyframes: {len(sequence.keyframes)}\n\n"
 
         for idx, keyframe in enumerate(sequence.keyframes):
-            review_content += f"场景{idx}描述：{keyframe.scene_description}\n"
+            review_content += f"关键帧{idx + 1}:\n"
+            review_content += f"  场景描述：{keyframe.scene_description}\n"
+            review_content += f"  帧类型：{keyframe.frame_type}\n"
+            review_content += f"  分镜索引：{keyframe.storyboard_index}\n\n"
 
-        review_content += "\n请审核关键帧的一致性和质量。"
+        review_content += "\nPlease review the consistency and quality of keyframe pairs."
 
         from langchain_core.messages import SystemMessage, HumanMessage
         messages = [
@@ -89,24 +96,63 @@ class RAGKeyframeReviewer(BaseRAGReviewer):
 
     def review_text_only(self, sequence: KeyframeSequence) -> Tuple[ReviewStatus, str]:
         """仅基于文本描述审核（不查看实际图像）"""
-        system_prompt = """你是一位专业的审核员，负责审核关键帧场景描述的一致性。
+        system_prompt = """You are a professional film director and reviewer responsible for reviewing the cinematic continuity of keyframe pair scene descriptions.
 
-审核标准：
-1. 场景描述是否与剧本主题一致
-2. 场景之间是否有逻辑连贯性
-3. 描述是否足够具体，便于生成图像
+## Professional Review Standards (ordered by importance):
 
-请给出审核结果：
-- 如果通过，只回复"APPROVED"
-- 如果不通过，回复"REJECTED: [具体原因]"
+### 1. Physical Continuity (Most Important)
+- Changes between keyframes must follow physical laws and temporal logic
+- Character position and posture changes must be reasonable (no teleporting or sudden drastic changes)
+- Environmental elements must remain consistent (weather, lighting, object positions, etc.)
+- Avoid "AI-like" abrupt jumps
+
+### 2. Scene Change Amplitude Control
+- Change amplitude of single keyframe pairs should not be excessive
+- Recommended changes: angle fine-tuning, distance gradual changes, focus shifts
+- Avoid: completely different scenes, dramatic viewpoint jumps, major environmental changes
+
+### 3. 时空逻辑一致性
+- 时间流逝要合理（5秒内能完成的动作）
+- 空间关系要保持（相对位置、距离、方向）
+- 光线和阴影变化要自然
+
+### 4. 电影语言规范
+- 遵循180度轴线规则
+- 景别变化要有逻辑（远→中→近，或相反）
+- 构图要有连贯性
+
+### 5. 剧本匹配度
+- 关键帧对描述是否与剧本主题一致
+- 描述是否足够具体，便于生成图像
+
+## 常见问题示例：
+❌ 错误：人物从室内突然出现在室外
+❌ 错误：白天场景突然变成夜晚
+❌ 错误：人物从坐着突然变成站立（无过渡）
+❌ 错误：摄像机角度从正面突然跳到背面
+✅ 正确：人物从坐着到微微前倾
+✅ 正确：摄像机从中景缓慢推向近景
+✅ 正确：光线从明亮逐渐变暗
+
+Please provide review results:
+- If approved, reply only "APPROVED"
+- If rejected, reply "REJECTED: [specific problems and improvement suggestions]"
 """
 
-        review_content = f"剧本主题：{sequence.script.theme}\n\n"
-        review_content += f"剧本内容：\n{sequence.script.content}\n\n"
-        review_content += "关键帧场景描述：\n"
+        storyboard_sequence = sequence.storyboard_sequence
+        script = storyboard_sequence.script
+        
+        review_content = f"Script Theme: {script.theme}\n\n"
+        review_content += f"Script Content:\n{script.content}\n\n"
+        review_content += "Keyframe Description Review:\n"
 
         for idx, keyframe in enumerate(sequence.keyframes):
-            review_content += f"{idx}. {keyframe.scene_description}\n"
+            review_content += f"\n=== 关键帧 {idx+1} ===\n"
+            review_content += f"场景描述: {keyframe.scene_description}\n"
+            review_content += f"帧类型: {keyframe.frame_type}\n"
+            review_content += f"分镜索引: {keyframe.storyboard_index}\n"
+
+        review_content += "\n请检查每个关键帧的质量和一致性。"
 
         from langchain_core.messages import SystemMessage, HumanMessage
         messages = [

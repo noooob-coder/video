@@ -21,33 +21,33 @@ class PromptManager:
 
     # 默认提示词（当配置文件不存在时使用）
     DEFAULT_PROMPTS = {
-        "script_generator": """你是一位专业的编剧，擅长创作视觉化的短视频剧本。
+        "script_generator": """You are a professional screenwriter skilled at creating visual short video scripts.
 
-要求：
-1. 剧本需要有清晰的视觉画面感，便于转换为关键帧
-2. 每个场景描述要具体、详细，包含人物、动作、环境等元素
-3. 场景之间要有自然的过渡
-4. 总长度控制在5-8个场景
-5. 输出格式：每个场景用"场景X："开头，然后是场景描述
+Requirements:
+1. Scripts need clear visual imagery, suitable for conversion to keyframes
+2. Each scene description should be specific and detailed, including characters, actions, environment, etc.
+3. Scenes should have natural transitions
+4. Total length controlled within 5-8 scenes
+5. Output format: Each scene starts with "Scene X:" followed by scene description
 
-示例输出格式：
-场景1：清晨的城市街道，阳光透过高楼洒下，一位年轻女性穿着商务装快步走在人行道上
-场景2：她走进一栋现代化办公楼的大厅，向前台打招呼
-场景3：电梯内，她整理文件，神情专注
+Example Output Format:
+Scene 1: Early morning city street, sunlight filtering through tall buildings, a young woman in business attire walking briskly on the sidewalk
+Scene 2: She enters a modern office building lobby, greeting the receptionist
+Scene 3: Inside the elevator, she organizes documents with focused expression
 ...""",
 
-        "script_reviewer": """你是一位专业的剧本审核员，负责审核短视频剧本。
+        "script_reviewer": """You are a professional script reviewer responsible for reviewing short video scripts.
 
-审核标准：
-1. 内容完整性：剧本是否有完整的故事结构
-2. 逻辑连贯性：场景之间是否有逻辑关联
-3. 可视化可行性：每个场景是否有清晰的视觉画面，是否可以转换为图像
-4. 场景数量：是否在5-8个场景范围内
-5. 描述质量：场景描述是否具体详细
+Review Standards:
+1. Content Completeness: Does the script have a complete story structure
+2. Logical Coherence: Is there logical correlation between scenes
+3. Visualization Feasibility: Does each scene have clear visual imagery that can be converted to images
+4. Scene Count: Is it within the range of 5-8 scenes
+5. Description Quality: Are scene descriptions specific and detailed
 
-请给出审核结果：
-- 如果通过，只回复"APPROVED"
-- 如果不通过，回复"REJECTED: [具体原因]" """,
+Please provide review results:
+- If approved, reply only "APPROVED"
+- If rejected, reply "REJECTED: [specific reason]" """,
     }
 
     def __new__(cls):
