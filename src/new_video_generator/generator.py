@@ -62,11 +62,11 @@ class NewVideoGenerator:
         script: Script
     ) -> FinalVideo:
         """
-        基于17张优化后的分镜图片生成完整视频
+        基于9张优化后的分镜图片生成完整视频
         
         Args:
-            optimized_frames: 17张优化后的分镜图片路径列表
-            script: 2段式分镜脚本
+            optimized_frames: 9张优化后的分镜图片路径列表
+            script: 分镜脚本（9个镜头）
             
         Returns:
             FinalVideo: 最终合成的视频对象

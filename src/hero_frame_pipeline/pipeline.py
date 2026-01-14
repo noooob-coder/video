@@ -192,12 +192,13 @@ class HeroFramePipeline:
         if subject_analysis.has_main_subject:
             subject_description = self.subject_analyzer.generate_detailed_description(subject_analysis, script)
             
-            character_view = self.character_view_generator.generate_with_style(
-                subject_description, mood_board, subject_analysis
+            # 传递器材配置到三视图生成器
+            character_view = self.character_view_generator.generate_with_style_and_rig(
+                subject_description, mood_board, subject_analysis, script.camera_rig
             )
             
             script.has_main_character = True
-            logger.info("Stage 3完成：主体参考视图生成")
+            logger.info("Stage 3完成：主体参考视图生成（包含器材参数）")
         else:
             character_view = None
             script.has_main_character = False

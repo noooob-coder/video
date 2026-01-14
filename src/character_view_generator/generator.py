@@ -9,7 +9,7 @@ from pathlib import Path
 from datetime import datetime
 
 if TYPE_CHECKING:
-    from ..models import MoodBoard
+    from ..models import MoodBoard, CameraRigConfig
     from ..core.subject_analyzer import SubjectAnalysis
 
 from ..models import CharacterView
@@ -68,30 +68,33 @@ class CharacterViewGenerator(IGenerator):
 
         return character_view
 
-    def generate_with_style(
+    def generate_with_style_and_rig(
         self, 
         subject_description: str, 
         mood_board: 'MoodBoard',
-        subject_analysis: Optional['SubjectAnalysis'] = None
+        subject_analysis: Optional['SubjectAnalysis'] = None,
+        camera_rig: Optional['CameraRigConfig'] = None
     ) -> CharacterView:
         """
-        基于情绪板风格和智能分析生成主体参考视图
+        基于情绪板风格、智能分析和摄影器材生成主体参考视图
 
         Args:
             subject_description: 主体描述
             mood_board: 情绪板（提供风格指导）
             subject_analysis: 智能分析结果（可选）
+            camera_rig: 摄影器材配置（可选）
 
         Returns:
             CharacterView对象（实际可以是任何主体的参考视图）
         """
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         
-        # 生成包含多个视图的单张图像（融合情绪板风格和智能分析）
-        subject_view_path = self._generate_intelligent_subject_view_image(
+        # 生成包含多个视图的单张图像（融合情绪板风格、智能分析和器材参数）
+        subject_view_path = self._generate_intelligent_subject_view_with_rig(
             subject_description, 
             mood_board, 
             subject_analysis,
+            camera_rig,
             timestamp
         )
 
@@ -101,6 +104,27 @@ class CharacterViewGenerator(IGenerator):
         )
 
         return character_view
+
+    def generate_with_style(
+        self, 
+        subject_description: str, 
+        mood_board: 'MoodBoard',
+        subject_analysis: Optional['SubjectAnalysis'] = None
+    ) -> CharacterView:
+        """
+        基于情绪板风格和智能分析生成主体参考视图（向后兼容）
+
+        Args:
+            subject_description: 主体描述
+            mood_board: 情绪板（提供风格指导）
+            subject_analysis: 智能分析结果（可选）
+
+        Returns:
+            CharacterView对象（实际可以是任何主体的参考视图）
+        """
+        return self.generate_with_style_and_rig(
+            subject_description, mood_board, subject_analysis, None
+        )
 
     def _generate_three_view_image(self, character_description: str, timestamp: str) -> str:
         """
@@ -442,31 +466,35 @@ Technical Parameters:
 """
         
         return prompt.strip()
-    def _generate_intelligent_subject_view_image(
+    def _generate_intelligent_subject_view_with_rig(
         self, 
         subject_description: str, 
         mood_board: 'MoodBoard',
         subject_analysis: Optional['SubjectAnalysis'],
+        camera_rig: Optional['CameraRigConfig'],
         timestamp: str
     ) -> str:
         """
-        基于智能分析和情绪板图片生成主体参考视图（支持图生图）
+        基于智能分析、情绪板图片和摄影器材生成主体参考视图（支持图生图）
 
         Args:
             subject_description: 主体描述
             mood_board: 情绪板（包含图片路径）
             subject_analysis: 智能分析结果
+            camera_rig: 摄影器材配置
             timestamp: 时间戳
 
         Returns:
             图像文件路径
         """
-        image_filename = f"{timestamp}_intelligent_subject_views.png"
+        image_filename = f"{timestamp}_intelligent_subject_views_with_rig.png"
         image_path = self.character_views_dir / image_filename
         
-        # 构建基于智能分析的提示词
+        # 构建包含器材参数的提示词
         if subject_analysis:
-            prompt = self._build_intelligent_subject_prompt(subject_description, mood_board, subject_analysis)
+            prompt = self._build_intelligent_subject_prompt_with_rig(
+                subject_description, mood_board, subject_analysis, camera_rig
+            )
         else:
             # 回退到原有方法
             prompt = self._build_styled_subject_view_prompt(subject_description, mood_board)
@@ -477,7 +505,7 @@ Technical Parameters:
                 mood_board.mood_board_path and 
                 Path(mood_board.mood_board_path).exists()):
                 
-                print(f"    🎨 使用情绪板图片生成三视图（图生图）...")
+                print(f"    🎨 使用情绪板图片生成三视图（图生图 + 器材参数）...")
                 # 使用图生图功能，基于情绪板图片生成三视图
                 images = self._image_generator.generate_with_reference(
                     prompt=prompt,
@@ -488,12 +516,12 @@ Technical Parameters:
                 # 验证生成结果
                 if not images or len(images) == 0:
                     raise ValueError("智能主体参考视图生成失败，返回空结果")
-                print(f"    ✓ 基于情绪板图片生成智能主体参考视图: {image_filename}")
+                print(f"    ✓ 基于情绪板图片生成智能主体参考视图（包含器材参数）: {image_filename}")
             else:
-                print(f"    📝 情绪板图片不存在，使用纯文本生成三视图...")
+                print(f"    📝 情绪板图片不存在，使用纯文本生成三视图（包含器材参数）...")
                 # 回退到纯文本生成
                 self._image_generator.generate(prompt, str(image_path))
-                print(f"    ✓ 纯文本生成智能主体参考视图: {image_filename}")
+                print(f"    ✓ 纯文本生成智能主体参考视图（包含器材参数）: {image_filename}")
                 
         except Exception as e:
             print(f"    ❌ 生成智能主体参考视图失败: {e}")
@@ -501,6 +529,90 @@ Technical Parameters:
             image_path.touch()
         
         return str(image_path)
+    
+    def _build_intelligent_subject_prompt_with_rig(
+        self, 
+        subject_description: str, 
+        mood_board: 'MoodBoard',
+        subject_analysis: 'SubjectAnalysis',
+        camera_rig: Optional['CameraRigConfig']
+    ) -> str:
+        """
+        基于智能分析和摄影器材构建主体参考视图提示词
+
+        Args:
+            subject_description: 主体描述
+            mood_board: 情绪板
+            subject_analysis: 智能分析结果
+            camera_rig: 摄影器材配置
+
+        Returns:
+            结构化提示词（包含器材参数）
+        """
+        # 获取基础提示词
+        base_prompt = self._build_intelligent_subject_prompt(
+            subject_description, mood_board, subject_analysis
+        )
+        
+        # 如果有器材配置，添加器材参数
+        if camera_rig:
+            camera_rig_section = f"""
+
+[CAMERA RIG SPECIFICATIONS - MANDATORY]:
+This reference sheet must be shot with the following professional camera equipment:
+- Camera: {camera_rig.camera}
+- Lens: {', '.join(camera_rig.lens)}
+- Aspect Ratio: {camera_rig.aspect_ratio}
+"""
+            if camera_rig.film_stock:
+                camera_rig_section += f"- Film Stock: {camera_rig.film_stock}\n"
+            if camera_rig.focal_length:
+                camera_rig_section += f"- Focal Length: {camera_rig.focal_length}\n"
+            if camera_rig.aperture:
+                camera_rig_section += f"- Aperture: {camera_rig.aperture}\n"
+            if camera_rig.shutter:
+                camera_rig_section += f"- Shutter: {camera_rig.shutter}\n"
+            if camera_rig.texture:
+                camera_rig_section += f"- Texture: {', '.join(camera_rig.texture)}\n"
+            
+            camera_rig_section += f"""
+[CAMERA RIG ADHERENCE REQUIREMENTS]:
+- MUST simulate the exact optical characteristics of {camera_rig.camera}
+- Replicate the depth of field and bokeh of the specified lens
+- Match the film grain and color science of the camera system
+- Maintain the specified aspect ratio: {camera_rig.aspect_ratio}
+- Apply lens-appropriate distortion and perspective
+- Simulate the dynamic range and color response of the camera
+"""
+            
+            # 在技术要求之前插入器材参数
+            base_prompt = base_prompt.replace(
+                "[Technical Requirements]:",
+                camera_rig_section + "\n[Technical Requirements]:"
+            )
+            
+            # 更新技术参数标签
+            if "style_tags:" in base_prompt:
+                base_prompt = base_prompt.replace(
+                    "style_tags:",
+                    f"style_tags: shot with {camera_rig.camera}, {camera_rig.lens[0] if camera_rig.lens else 'professional lens'},"
+                )
+        
+        return base_prompt
+    
+    def _generate_intelligent_subject_view_image(
+        self, 
+        subject_description: str, 
+        mood_board: 'MoodBoard',
+        subject_analysis: Optional['SubjectAnalysis'],
+        timestamp: str
+    ) -> str:
+        """
+        基于智能分析和情绪板图片生成主体参考视图（向后兼容，不包含器材参数）
+        """
+        return self._generate_intelligent_subject_view_with_rig(
+            subject_description, mood_board, subject_analysis, None, timestamp
+        )
 
     def _build_intelligent_subject_prompt(
         self, 
