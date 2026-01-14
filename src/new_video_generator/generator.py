@@ -80,7 +80,7 @@ class NewVideoGenerator:
             print(f"  生成视频 {i+1}/{len(optimized_frames)}...")
             
             video_path = self._generate_single_video(
-                frame_path, shot, i + 1, timestamp
+                frame_path, shot, i + 1, timestamp, script
             )
             individual_videos.append(video_path)
         
@@ -103,7 +103,8 @@ class NewVideoGenerator:
         frame_path: str,
         shot: dict,
         shot_number: int,
-        timestamp: str
+        timestamp: str,
+        script: Script
     ) -> str:
         """
         为单张分镜图片生成视频
@@ -113,6 +114,7 @@ class NewVideoGenerator:
             shot: 镜头信息
             shot_number: 镜头编号
             timestamp: 时间戳
+            script: 剧本
             
         Returns:
             str: 生成的视频路径
@@ -120,8 +122,8 @@ class NewVideoGenerator:
         video_filename = f"{timestamp}_shot_{shot_number:02d}.mp4"
         video_path = self.individual_videos_dir / video_filename
         
-        # 构建视频生成提示词
-        prompt = self._build_video_prompt(shot, shot_number)
+        # 构建视频生成提示词（包含器材参数）
+        prompt = self._build_video_prompt(shot, shot_number, script)
         
         # 获取镜头时长
         duration = self._get_shot_duration(shot)
@@ -167,13 +169,14 @@ class NewVideoGenerator:
             # 默认时长
             return 6
 
-    def _build_video_prompt(self, shot: dict, shot_number: int) -> str:
+    def _build_video_prompt(self, shot: dict, shot_number: int, script: Script) -> str:
         """
         构建视频生成提示词
         
         Args:
             shot: 镜头信息
             shot_number: 镜头编号
+            script: 剧本
             
         Returns:
             str: 视频生成提示词
@@ -202,6 +205,19 @@ class NewVideoGenerator:
             base_prompt += f" Camera movement: {shot.camera_movement}."
         elif isinstance(shot, dict) and 'camera_movement' in shot:
             base_prompt += f" Camera movement: {shot['camera_movement']}."
+        
+        # 添加摄影器材参数
+        if script.camera_rig:
+            base_prompt += f" Shot with {script.camera_rig.camera}"
+            if script.camera_rig.lens:
+                base_prompt += f" using {script.camera_rig.lens[0]}"
+            if script.camera_rig.film_stock:
+                base_prompt += f", {script.camera_rig.film_stock} film stock"
+            if script.camera_rig.focal_length:
+                base_prompt += f", focal length {script.camera_rig.focal_length}"
+            if script.camera_rig.aperture:
+                base_prompt += f", aperture {script.camera_rig.aperture}"
+            base_prompt += "."
         
         # 添加通用要求
         base_prompt += " Maintain high cinematic quality, smooth motion, and professional video production standards."

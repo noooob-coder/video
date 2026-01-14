@@ -1,0 +1,119 @@
+# 专业虚拟摄影器材库配置
+
+virtual_camera_rigs:
+  hollywood_cinema:
+    name: "好莱坞电影级"
+    camera: "Arri Alexa 35"
+    lens:
+      - "Panavision Anamorphic"
+      - "Arri Master Prime"
+    film_stock: "Kodak Vision3 5219"
+    aspect_ratio: "2.39:1"
+    description: "专业电影制作标准，适合史诗级叙事和高预算制作"
+    use_cases:
+      - "史诗电影"
+      - "剧情片"
+      - "高预算商业片"
+    
+  indie_vintage:
+    name: "独立复古风"
+    camera: "Arriflex 16SR3"
+    lens:
+      - "Cooke Speed Panchro"
+      - "Angénieux Zoom"
+    film_stock: "16mm Film Grain"
+    aspect_ratio: "4:3"
+    description: "复古胶片质感，适合艺术片和怀旧风格"
+    use_cases:
+      - "独立电影"
+      - "艺术片"
+      - "怀旧题材"
+      - "纪录片"
+    
+  action_sport:
+    name: "动作运动级"
+    camera: "RED V-RAPTOR [X]"
+    lens:
+      - "70-200mm Telephoto"
+      - "GoPro Wide"
+    shutter: "Global Shutter"
+    aspect_ratio: "16:9"
+    description: "高速摄影，适合动作场景和运动拍摄"
+    use_cases:
+      - "动作片"
+      - "体育赛事"
+      - "极限运动"
+      - "快节奏场景"
+    
+  lofi_retro:
+    name: "复古低保真"
+    camera: "Sony Handycam CCD-TRV"
+    lens: "Built-in Zoom"
+    texture:
+      - "VHS Glitch"
+      - "Interlacing"
+    aspect_ratio: "4:3"
+    description: "VHS录像带质感，适合怀旧和实验性作品"
+    use_cases:
+      - "怀旧MV"
+      - "实验短片"
+      - "复古广告"
+      - "found footage风格"
+
+optical_parameters:
+  focal_lengths:
+    ultra_wide:
+      range: "12mm-16mm"
+      description: "超广角，适合大场景和空间感"
+      use_cases:
+        - "风景"
+        - "建筑"
+        - "大场景"
+    
+    wide:
+      range: "24mm-35mm"
+      description: "广角，适合环境叙事"
+      use_cases:
+        - "环境人像"
+        - "街拍"
+        - "室内场景"
+    
+    standard:
+      range: "50mm"
+      description: "标准焦距，接近人眼视角"
+      use_cases:
+        - "日常拍摄"
+        - "纪实"
+        - "自然视角"
+    
+    portrait:
+      range: "85mm"
+      description: "人像焦距，适合特写"
+      use_cases:
+        - "人像"
+        - "特写"
+        - "情感表达"
+    
+    telephoto:
+      range: "135mm-200mm"
+      description: "长焦，适合远距离拍摄"
+      use_cases:
+        - "野生动物"
+        - "体育"
+        - "压缩空间感"
+  
+  aperture:
+    shallow_dof:
+      range: "f/1.4 - f/2.8"
+      description: "浅景深，主体突出"
+      effect: "强烈虚化背景"
+    
+    medium_dof:
+      range: "f/4 - f/5.6"
+      description: "中等景深，平衡清晰度"
+      effect: "适度虚化"
+    
+    deep_focus:
+      range: "f/11 - f/16"
+      description: "深景深，全景清晰"
+      effect: "前后景都清晰"

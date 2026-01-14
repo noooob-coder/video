@@ -15,6 +15,7 @@ from ..hero_frame_generator import HeroFrameGenerator
 from ..new_video_generator import NewVideoGenerator
 from ..reviewers import RAGScriptReviewer
 from ..core.subject_analyzer import SubjectAnalyzer
+from ..camera_rig_selector import CameraRigSelector
 
 logger = logging.getLogger(__name__)
 
@@ -32,11 +33,12 @@ class HeroFramePipeline:
     
     工作流程：
     1. 剧本生成（9个镜头）
-    2. 情绪板生成
-    3. 角色三视图生成（可选）
-    4. 直接为每个镜头生成英雄帧（基于情绪板+三视图+单个镜头剧本）
-    5. 9个视频生成（每张英雄帧对应一个视频）
-    6. 视频合并（使用 moviepy）
+    2. 摄影器材选择
+    3. 情绪板生成
+    4. 角色三视图生成（可选）
+    5. 直接为每个镜头生成英雄帧（基于情绪板+三视图+单个镜头剧本+器材参数）
+    6. 9个视频生成（每张英雄帧对应一个视频）
+    7. 视频合并（使用 moviepy）
     """
     
     def __init__(self, config: Optional[HeroFramePipelineConfig] = None):
@@ -45,6 +47,7 @@ class HeroFramePipeline:
         # 初始化各个组件
         self.script_generator = ScriptGenerator()
         self.script_reviewer = RAGScriptReviewer()
+        self.camera_rig_selector = CameraRigSelector()
         self.mood_board_generator = MoodBoardGenerator()
         self.character_view_generator = CharacterViewGenerator()
         self.hero_frame_generator = HeroFrameGenerator()
@@ -159,6 +162,12 @@ class HeroFramePipeline:
             script.scenes = script.scenes[:9]
             script.total_shots = 9
         
+        # Stage 1.5: 选择摄影器材
+        logger.info("Stage 1.5: 选择摄影器材")
+        camera_rig = self.camera_rig_selector.select_rig_for_script(script)
+        script.camera_rig = camera_rig
+        logger.info("Stage 1.5完成：摄影器材选择")
+        
         # Stage 2: 生成情绪板
         logger.info("Stage 2: 生成情绪板")
         user_style_preference = None
@@ -194,14 +203,14 @@ class HeroFramePipeline:
             script.has_main_character = False
             logger.info("Stage 3跳过：无需生成主体参考视图")
         
-        # Stage 4: 直接生成英雄帧
-        logger.info("Stage 4: 直接生成英雄帧")
+        # Stage 4: 直接生成英雄帧（包含器材参数）
+        logger.info("Stage 4: 直接生成英雄帧（包含器材参数）")
         hero_frames = self.hero_frame_generator.generate_hero_frames(
             script, mood_board, character_view
         )
         logger.info("Stage 4完成：英雄帧生成")
         
-        # Stage 5-6: 视频生成和合并
+        # Stage 5-6: 视频生成和合并（包含器材参数）
         logger.info("Stage 5-6: 视频生成和合并")
         final_video = self.video_generator.generate_all_videos(
             hero_frames, script

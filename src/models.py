@@ -34,13 +34,30 @@ class MoodBoard(BaseModel):
     mood_board_path: Optional[str] = Field(default=None, description="主要情绪板图片路径（用作参考图片）")
 
 
+class CameraRigConfig(BaseModel):
+    """摄影器材配置"""
+    rig_type: str = Field(..., description="器材类型")
+    name: str = Field(..., description="器材名称")
+    camera: str = Field(..., description="摄影机型号")
+    lens: List[str] = Field(default_factory=list, description="镜头列表")
+    film_stock: Optional[str] = Field(default=None, description="胶片类型")
+    shutter: Optional[str] = Field(default=None, description="快门类型")
+    texture: Optional[List[str]] = Field(default=None, description="质感效果")
+    aspect_ratio: str = Field(..., description="画幅比例")
+    description: str = Field(..., description="器材描述")
+    focal_length: Optional[str] = Field(default=None, description="焦距")
+    aperture: Optional[str] = Field(default=None, description="光圈")
+
+
 class Script(BaseModel):
     """剧本模型"""
     theme: str = Field(..., description="主题")
+    style: Optional[str] = Field(default="", description="风格")
     content: str = Field(..., description="剧本内容（45秒左右，连贯叙述）")
     scenes: List[str] = Field(default_factory=list, description="解析出的场景列表")
     has_main_character: bool = Field(default=False, description="是否包含主体角色")
     character_views: Optional[CharacterView] = Field(default=None, description="角色三视图")
+    camera_rig: Optional[CameraRigConfig] = Field(default=None, description="摄影器材配置")
     review_status: ReviewStatus = Field(default=ReviewStatus.PENDING, description="审核状态")
     review_feedback: Optional[str] = Field(default=None, description="审核反馈")
     # 新增字段支持3段式分镜脚本

@@ -173,8 +173,26 @@ class HeroFrameGenerator:
             if prev_desc:
                 previous_context = f"\nPREVIOUS SHOT CONTEXT (for continuity):\n{prev_desc[:200]}"
         
+        # 构建摄影器材参数
+        camera_rig_text = ""
+        if script.camera_rig:
+            camera_rig_text = f"\n\nCAMERA RIG SPECIFICATIONS:\n"
+            camera_rig_text += f"- Camera: {script.camera_rig.camera}\n"
+            camera_rig_text += f"- Lens: {', '.join(script.camera_rig.lens)}\n"
+            if script.camera_rig.film_stock:
+                camera_rig_text += f"- Film Stock: {script.camera_rig.film_stock}\n"
+            if script.camera_rig.focal_length:
+                camera_rig_text += f"- Focal Length: {script.camera_rig.focal_length}\n"
+            if script.camera_rig.aperture:
+                camera_rig_text += f"- Aperture: {script.camera_rig.aperture}\n"
+            camera_rig_text += f"- Aspect Ratio: {script.camera_rig.aspect_ratio}\n"
+            if script.camera_rig.shutter:
+                camera_rig_text += f"- Shutter: {script.camera_rig.shutter}\n"
+            if script.camera_rig.texture:
+                camera_rig_text += f"- Texture: {', '.join(script.camera_rig.texture)}\n"
+        
         prompt = f"""
-Create a professional, cinema-quality 16:9 hero frame for Shot {shot_number} of 9.
+Create a professional, cinema-quality hero frame for Shot {shot_number} of 9.
 
 STORY THEME: {script.theme}
 
@@ -184,41 +202,49 @@ CURRENT SHOT DETAILS:
 - Camera Movement: {camera_movement}
 - Visual Description: {shot_description}
 {previous_context}
+{camera_rig_text}
 
 CRITICAL REQUIREMENTS:
 
-1. ASPECT RATIO & QUALITY:
-   - Must be 16:9 aspect ratio (1920x1080 or higher)
-   - Cinema-quality, high definition
-   - Professional color grading
-   - Sharp focus and clarity
+1. CAMERA RIG ADHERENCE:
+   - MUST simulate the exact camera and lens characteristics specified above
+   - Replicate the optical properties, depth of field, and image quality of the specified equipment
+   - Match the film stock grain, color science, and texture if specified
+   - Maintain the specified aspect ratio precisely
 
-2. VISUAL CONSISTENCY:
+2. ASPECT RATIO & QUALITY:
+   - Aspect ratio as specified in camera rig (or 16:9 if not specified)
+   - Cinema-quality, high definition
+   - Professional color grading matching the camera system
+   - Sharp focus and clarity appropriate for the lens
+
+3. VISUAL CONSISTENCY:
    - Follow the visual style from the reference images (mood board and character views)
    - Maintain consistent color palette throughout
    - Character appearance must match the character reference exactly (if provided)
    - Lighting style should be consistent with the mood board
 
-3. PHYSICAL REALISM:
+4. PHYSICAL REALISM:
    - Respect laws of physics (gravity, lighting, shadows)
    - Realistic proportions and spatial relationships
    - Believable character poses and expressions
    - Natural lighting direction and shadow casting
+   - Lens-appropriate depth of field and bokeh
 
-4. CONTINUITY (if not first shot):
+5. CONTINUITY (if not first shot):
    - Maintain visual continuity with previous shots
    - Character clothing, hairstyle, and features remain identical
    - Environment and setting stay consistent unless script indicates change
    - Lighting conditions progress naturally
 
-5. COMPOSITION:
+6. COMPOSITION:
    - Frame composition appropriate for {shot_type}
    - Consider camera angle and perspective for {camera_movement}
    - Professional cinematography principles
    - Clear focal point and visual hierarchy
-   - Appropriate depth of field
+   - Depth of field appropriate for the specified aperture and focal length
 
-6. STORYTELLING:
+7. STORYTELLING:
    - Capture the key moment described in the visual description
    - Convey the emotion and atmosphere of this specific shot
    - Support the narrative progression (shot {shot_number} of 9)
@@ -228,9 +254,10 @@ REFERENCE GUIDANCE:
 - Use the mood board reference to establish overall visual style, color palette, and atmosphere
 - Use the character view reference to ensure character consistency and accurate appearance
 - Blend both references seamlessly into this specific shot
+- Apply the camera rig specifications to achieve the authentic look of the specified equipment
 
 OUTPUT:
-Generate a single, professional 16:9 hero frame that perfectly captures this moment in the story, maintaining visual consistency with references while telling this specific part of the narrative.
+Generate a single, professional hero frame that perfectly captures this moment in the story, maintaining visual consistency with references while authentically simulating the specified camera equipment and telling this specific part of the narrative.
 """
         
         return prompt.strip()
