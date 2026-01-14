@@ -29,24 +29,58 @@
 
 ## 核心改进
 
-### 1. 剧本生成优化
+### 1. 剧本生成优化（结构化JSON提示词）
 - **原有**: 生成17个镜头，然后截取前9个
 - **简化**: 直接生成9个镜头的完整故事
+- **提示词**: 使用结构化JSON格式，包含角色、任务、约束等
 - **优势**: 
   - 提示词明确要求9个镜头
-  - 故事结构更完整（开头-中间-结尾）
+  - 纪录片风格的专业要求
+  - 故事结构更完整（准备-强度-释放）
   - 避免截取导致的故事不完整
   - 减少不必要的API调用
 
+**结构化提示词示例**：
+```json
+{
+  "meta": {
+    "role": "Documentary Filmmaker & Observational Storyteller",
+    "experience_level": "Expert in Cinema Verité (Realistic Style)",
+    "specialty": ["Naturalistic Lighting", "Subtle Micro-expressions", "Authentic Continuity"]
+  },
+  "task": {
+    "description": "Generate a single, realistic 9-shot storyboard script",
+    "target_structure": {
+      "single_section": {
+        "shot_count": 9,
+        "narrative_logic": "Preparation & Focus (1-3) -> Intensity & Engagement (4-6) -> Release & Conclusion (7-9)"
+      }
+    }
+  },
+  "constraints": {
+    "tone": "Grounded, Realistic, Professional",
+    "internal_cohesion": "Seamless visual flow like live broadcast",
+    "visual_anchor_system": "1 subtle element that changes naturally",
+    "pacing_rule": "Realistic durations (4s, 6s, or 8s)",
+    "rhythm_requirement": "Standard cinematic angles"
+  },
+  "user_input": {
+    "topic": "用户主题",
+    "style": "纪录片风格",
+    "special_requests": "特殊要求"
+  }
+}
+```
+
 **新增方法**：
 ```python
-# 专门用于简化版的单段式剧本生成
+# 专门用于简化版的单段式剧本生成（使用结构化提示词）
 script = script_generator.generate_single_section(
     theme="主题",
     style="风格",
     special_requests="特殊要求"
 )
-# 返回：9个镜头的完整故事
+# 返回：9个镜头的纪录片风格完整故事
 ```
 
 ### 2. 九宫图生成简化

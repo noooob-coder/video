@@ -90,7 +90,7 @@ Ensure each table has exactly the specified number of rows (9 for Section 1, 8 f
     def generate_single_section(self, theme: str, style: str = "", special_requests: str = "") -> Script:
         """
         基于用户主题生成单段式分镜脚本（只生成9个镜头）
-        专门用于简化版工作流
+        专门用于简化版工作流，使用结构化JSON提示词
         
         Args:
             theme: 用户输入的主题
@@ -102,33 +102,57 @@ Ensure each table has exactly the specified number of rows (9 for Section 1, 8 f
         """
         system_prompt = self._prompt_manager.get("script_generator")
 
-        # 构建单段式分镜脚本提示词
-        user_message = f"""Create a single-section storyboard script based on the following:
+        # 构建结构化的JSON提示词
+        user_message = f"""Generate a realistic, professional 9-shot storyboard script using the following structured prompt:
 
-**Topic**: {theme}
-**Style**: {style if style else "Cinematic"}
-**Special Requests**: {special_requests if special_requests else "None"}
+{{
+  "meta": {{
+    "role": "Documentary Filmmaker & Observational Storyteller",
+    "experience_level": "Expert in Cinema Verité (Realistic Style)",
+    "specialty": ["Naturalistic Lighting", "Subtle Micro-expressions", "Authentic Continuity"]
+  }},
+  "task": {{
+    "description": "Generate a single, realistic 9-shot storyboard script. Focus on professional authenticity rather than dramatic effect.",
+    "target_structure": {{
+      "single_section": {{
+        "shot_count": 9,
+        "narrative_logic": "Process Flow: Preparation & Focus (Shots 1-3) -> Intensity & Engagement (Shots 4-6) -> Release & Conclusion (Shots 7-9)"
+      }}
+    }}
+  }},
+  "constraints": {{
+    "tone": "Grounded, Realistic, Professional. Avoid Hollywood-style exaggeration, slow-motion clichés, or surreal visual effects.",
+    "internal_cohesion": "Ensure a seamless visual flow. The transition between shots should feel like a live broadcast or a high-end documentary.",
+    "visual_anchor_system": "Identify 1 subtle visual element that changes naturally throughout the sequence (e.g., lighting shift, posture change, environmental detail).",
+    "pacing_rule": "Assign realistic durations (4s, 6s, or 8s). The rhythm should follow natural action flow.",
+    "rhythm_requirement": "Use standard cinematic camera angles and movements that feel authentic and unobtrusive."
+  }},
+  "user_input": {{
+    "topic": "{theme}",
+    "style": "{style if style else 'Authentic, Observational, Documentary style'}",
+    "special_requests": "{special_requests if special_requests else 'Focus on realistic action and natural progression'}"
+  }},
+  "output_format": {{
+    "format_type": "Markdown Table",
+    "sections_count": 1,
+    "columns": ["No.", "Duration (Seconds)", "Shot Type (Standard)", "Camera Movement", "Visual Description (Realistic Action)", "Sound Design (Diegetic/Ambient)", "Director's Note (Focus on Reality)"]
+  }}
+}}
 
-**CRITICAL REQUIREMENT**: Generate exactly 9 unique shots total:
-- This is a complete story in 9 shots
-- Beginning (shots 1-3): Establish setting, character, and situation
-- Middle (shots 4-6): Develop conflict or main action
-- End (shots 7-9): Resolution or conclusion
+**CRITICAL REQUIREMENTS**:
+1. Generate EXACTLY 9 shots (no more, no less)
+2. Each shot must have a realistic duration: 4s, 6s, or 8s only
+3. Total duration should be approximately 45-60 seconds
+4. Focus on authentic, documentary-style storytelling
+5. Avoid dramatic clichés or unrealistic effects
+6. Ensure smooth visual continuity between shots
+7. Include 1 subtle visual anchor element that evolves naturally
 
-Each shot must be unique and contribute to the story. Do not skip or combine shots.
-Assign specific durations (4s, 6s, or 8s only) to each shot for precise timing.
-Vary shot types and durations dynamically for optimal pacing.
-Total duration should be approximately 45-60 seconds.
+**Output Format**:
+Generate a single markdown table with these exact columns:
+| No. | Duration | Shot Type | Camera Movement | Visual Description | Sound Design | Director's Note |
 
-Output as 1 markdown table with all required columns including Duration.
-Ensure the table has exactly 9 rows (one for each shot).
-
-Example format:
-| Shot | Duration | Shot Type | Visual Description | Camera Movement | Audio/Dialogue |
-|------|----------|-----------|-------------------|-----------------|----------------|
-| 1    | 6s       | Wide Shot | ...               | Static          | ...            |
-| ...  | ...      | ...       | ...               | ...             | ...            |
-| 9    | 6s       | Close-up  | ...               | Zoom In         | ...            |"""
+Ensure the table has exactly 9 rows (shots 1-9)."""
 
         messages = [
             SystemMessage(content=system_prompt),
@@ -150,6 +174,7 @@ Example format:
     def regenerate_single_section_with_feedback(self, script: Script, feedback: str) -> Script:
         """
         根据审核反馈重新生成单段式分镜脚本（9个镜头）
+        使用结构化JSON提示词
         
         Args:
             script: 当前脚本
@@ -163,20 +188,28 @@ Example format:
         # 使用多轮对话API
         self._llm_provider.set_system_message(SystemMessage(content=system_prompt))
 
-        # 第一轮：原始请求
+        # 第一轮：原始请求（使用结构化提示词）
         self._llm_provider.chat(
-            HumanMessage(content=f"""Create a single-section storyboard script based on this theme: "{script.theme}"
+            HumanMessage(content=f"""Generate a realistic, professional 9-shot storyboard script for: "{script.theme}"
 
-**CRITICAL REQUIREMENT**: Generate exactly 9 unique shots total:
-- This is a complete story in 9 shots
-- Beginning (shots 1-3): Establish setting, character, and situation
-- Middle (shots 4-6): Develop conflict or main action
-- End (shots 7-9): Resolution or conclusion
+Using structured prompt approach:
+- Role: Documentary Filmmaker & Observational Storyteller
+- Style: Cinema Verité (Realistic Style)
+- Focus: Professional authenticity, not dramatic effect
 
-Each shot must be unique and contribute to the story. Do not skip or combine shots.
-Assign specific durations (4s, 6s, or 8s only) to each shot for precise timing.
-Output as 1 markdown table with all required columns including Duration.
-Ensure the table has exactly 9 rows.""")
+Structure:
+- Shots 1-3: Preparation & Focus
+- Shots 4-6: Intensity & Engagement  
+- Shots 7-9: Release & Conclusion
+
+Constraints:
+- Tone: Grounded, Realistic, Professional
+- Avoid: Hollywood exaggeration, slow-motion clichés, surreal effects
+- Visual Flow: Seamless, like live broadcast or high-end documentary
+- Visual Anchor: 1 subtle element that changes naturally
+- Durations: 4s, 6s, or 8s only (total ~45-60s)
+
+Output: 1 markdown table with 9 rows exactly.""")
         )
 
         # 第二轮：提供之前的脚本
@@ -188,15 +221,27 @@ Ensure the table has exactly 9 rows.""")
         script_content = self._llm_provider.chat(
             HumanMessage(content=f"""Review feedback: {feedback}
 
-Please improve the storyboard script based on this feedback. Focus on:
-- **CRITICAL**: Maintaining exactly 9 unique shots total
-- Assigning proper durations to each shot (4s, 6s, or 8s only, total ≈ 45-60 seconds)
-- Improving visual continuity between shots
-- Ensuring proper shot type variety
-- Strengthening narrative flow and pacing
-- Making each shot cinematically precise and achievable
+Please improve the storyboard script based on this feedback. Maintain the structured approach:
 
-Generate the improved single-section storyboard script with exactly 9 shots in 1 markdown table.""")
+**Focus on**:
+- CRITICAL: Exactly 9 unique shots total
+- Realistic durations (4s, 6s, or 8s only, total ≈ 45-60 seconds)
+- Documentary-style authenticity (avoid dramatic clichés)
+- Seamless visual continuity between shots
+- Natural progression of the visual anchor element
+- Professional, grounded tone throughout
+- Proper shot type variety for documentary feel
+- Realistic camera movements (no impossible angles)
+
+**Avoid**:
+- Hollywood-style exaggeration
+- Slow-motion clichés
+- Surreal visual effects
+- Unrealistic action sequences
+- Breaking the fourth wall unnecessarily
+
+Generate the improved single-section storyboard script with exactly 9 shots in 1 markdown table.
+Ensure it feels like a high-end documentary or live broadcast.""")
         )
 
         # 清空历史，为下次调用准备
