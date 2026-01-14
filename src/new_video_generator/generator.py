@@ -212,13 +212,44 @@ class NewVideoGenerator:
         final_video_path = self.final_videos_dir / final_video_filename
         
         try:
+            # 检查FFmpeg是否可用
+            try:
+                ffmpeg_check = subprocess.run(['ffmpeg', '-version'], 
+                                             capture_output=True, 
+                                             text=True,
+                                             timeout=5)
+                if ffmpeg_check.returncode != 0:
+                    raise FileNotFoundError("FFmpeg不可用")
+            except (FileNotFoundError, subprocess.TimeoutExpired) as e:
+                print(f"    ⚠️ FFmpeg未安装或不在PATH中")
+                print(f"    💡 请安装FFmpeg: https://ffmpeg.org/download.html")
+                print(f"    📝 跳过视频合并，17个独立视频已生成")
+                # 返回第一个视频路径作为占位
+                if video_paths:
+                    return video_paths[0]
+                return str(final_video_path)
+            
             # 创建ffmpeg输入文件列表
             input_list_file = self.final_videos_dir / f"{timestamp}_input_list.txt"
             
+            valid_videos = []
+            for video_path in video_paths:
+                if Path(video_path).exists():
+                    valid_videos.append(video_path)
+                else:
+                    print(f"    ⚠️ 视频文件不存在: {video_path}")
+            
+            if not valid_videos:
+                print(f"    ❌ 没有有效的视频文件可以合并")
+                return str(final_video_path)
+            
+            print(f"    📊 找到{len(valid_videos)}个有效视频文件")
+            
             with open(input_list_file, 'w', encoding='utf-8') as f:
-                for video_path in video_paths:
-                    if Path(video_path).exists():
-                        f.write(f"file '{os.path.abspath(video_path)}'\n")
+                for video_path in valid_videos:
+                    # 使用绝对路径并转换为正斜杠（FFmpeg兼容性更好）
+                    abs_path = os.path.abspath(video_path).replace('\\', '/')
+                    f.write(f"file '{abs_path}'\n")
             
             # 使用ffmpeg合并视频
             cmd = [
@@ -232,19 +263,28 @@ class NewVideoGenerator:
             ]
             
             print(f"    🔧 执行视频合并命令...")
-            result = subprocess.run(cmd, capture_output=True, text=True)
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
             
             if result.returncode == 0:
                 print(f"    ✓ 视频合并成功: {final_video_filename}")
                 # 清理临时文件
-                input_list_file.unlink()
+                try:
+                    input_list_file.unlink()
+                except:
+                    pass
                 return str(final_video_path)
             else:
                 print(f"    ❌ 视频合并失败: {result.stderr}")
+                print(f"    💡 17个独立视频已生成在: {self.individual_videos_dir}")
                 return str(final_video_path)
                 
+        except subprocess.TimeoutExpired:
+            print(f"    ❌ 视频合并超时（超过5分钟）")
+            print(f"    💡 17个独立视频已生成在: {self.individual_videos_dir}")
+            return str(final_video_path)
         except Exception as e:
             print(f"    ❌ 视频合并异常: {e}")
+            print(f"    💡 17个独立视频已生成在: {self.individual_videos_dir}")
             return str(final_video_path)
 
     def generate_video_with_metadata(

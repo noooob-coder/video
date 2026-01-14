@@ -128,11 +128,46 @@ video_generate/
 conda create -n video_generate python=3.10
 conda activate video_generate
 
-# 安装依赖
+# 安装Python依赖
 pip install -r requirements.txt
 ```
 
-### 2. 配置环境变量
+### 2. 安装FFmpeg（必需）
+
+FFmpeg用于合并17个视频片段为最终视频。
+
+**Windows:**
+```powershell
+# 使用Chocolatey
+choco install ffmpeg
+
+# 或手动下载安装
+# 访问: https://ffmpeg.org/download.html
+# 下载后添加到系统PATH
+```
+
+**Linux:**
+```bash
+# Ubuntu/Debian
+sudo apt install ffmpeg
+
+# CentOS/RHEL
+sudo yum install ffmpeg
+```
+
+**macOS:**
+```bash
+brew install ffmpeg
+```
+
+验证安装：
+```bash
+ffmpeg -version
+```
+
+详细安装指南请参考：[docs/ffmpeg_installation.md](docs/ffmpeg_installation.md)
+
+### 3. 配置环境变量
 
 复制 `.env.example` 为 `.env` 并填入API密钥：
 
@@ -146,7 +181,7 @@ OPENAI_API_KEY=your_api_key_here
 GOOGLE_API_KEY=your_api_key_here
 ```
 
-### 3. 运行程序
+### 4. 运行程序
 
 #### 命令行模式
 ```bash
@@ -334,12 +369,14 @@ asyncio.run(main())
 
 ## 注意事项
 
-1. **API费用**: 使用多个AI模型API会产生费用，建议合理控制使用量
-2. **存储空间**: 生成的图像和视频会占用较大空间，建议定期清理
-3. **网络要求**: 需要稳定的网络连接以访问各种AI模型API
-4. **质量控制**: 建议开启审核机制以确保生成内容质量
-5. **视觉连贯性**: 系统通过双九宫格设计自动确保17个镜头之间的视觉连贯性
-6. **时长设置**: 每个镜头的时长可以在剧本中单独设置，支持4s/6s/8s等不同时长
+1. **FFmpeg必需**: 视频合并功能需要FFmpeg，请确保已正确安装并添加到PATH
+2. **API费用**: 使用多个AI模型API会产生费用，建议合理控制使用量
+3. **存储空间**: 生成的图像和视频会占用较大空间，建议定期清理
+4. **网络要求**: 需要稳定的网络连接以访问各种AI模型API
+5. **质量控制**: 建议开启审核机制以确保生成内容质量
+6. **视觉连贯性**: 系统通过双九宫格设计自动确保17个镜头之间的视觉连贯性
+7. **时长设置**: 每个镜头的时长可以在剧本中单独设置，支持4s/6s/8s等不同时长
+8. **独立视频**: 即使FFmpeg不可用，17个独立视频仍会生成在`outputs/videos/individual/`目录
 
 ## 相关文档
 
