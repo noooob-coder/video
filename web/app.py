@@ -22,10 +22,10 @@ project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 os.chdir(project_root)
 
-from src.new_pipeline import (
-    generate_video_from_theme_new, 
-    generate_video_from_script_new,
-    NewPipelineConfig
+from src.simplified_pipeline import (
+    generate_video_from_theme_simplified, 
+    generate_video_from_script_simplified,
+    SimplifiedPipelineConfig
 )
 from src.models import ReviewStatus, Script
 from auth import auth_manager, User
@@ -520,8 +520,8 @@ async def execute_new_video_generation(task_id: str, request: NewVideoGeneration
         tasks_db[task_id]["progress"] = 5
         await send_progress_update(task_id, tasks_db[task_id])
         
-        # 创建新工作流配置
-        config = NewPipelineConfig(
+        # 创建简化版工作流配置
+        config = SimplifiedPipelineConfig(
             enable_rag=request.enable_rag,
             auto_approve=request.auto_approve,
             max_retry=request.max_retry
@@ -529,9 +529,9 @@ async def execute_new_video_generation(task_id: str, request: NewVideoGeneration
         
         # 根据模式执行不同的流程
         if request.mode == 'theme':
-            await execute_theme_mode_new(task_id, config, request)
+            await execute_theme_mode_simplified(task_id, config, request)
         elif request.mode == 'script':
-            await execute_script_mode_new(task_id, config, request)
+            await execute_script_mode_simplified(task_id, config, request)
         
     except Exception as e:
         # 错误处理
@@ -539,17 +539,17 @@ async def execute_new_video_generation(task_id: str, request: NewVideoGeneration
         tasks_db[task_id]["error"] = str(e)
         tasks_db[task_id]["updated_at"] = datetime.now().isoformat()
         await send_progress_update(task_id, tasks_db[task_id])
-        print(f"新工作流任务执行失败: {e}")
+        print(f"简化版工作流任务执行失败: {e}")
         import traceback
         traceback.print_exc()
 
 
-async def execute_theme_mode_new(task_id: str, config: NewPipelineConfig, request: NewVideoGenerationRequest):
-    """执行新工作流的主题模式视频生成"""
+async def execute_theme_mode_simplified(task_id: str, config: SimplifiedPipelineConfig, request: NewVideoGenerationRequest):
+    """执行简化版工作流的主题模式视频生成"""
     try:
         # 更新任务状态
-        tasks_db[task_id]["current_step"] = "开始新工作流主题模式生成"
-        tasks_db[task_id]["current_stage"] = "theme_to_video_new"
+        tasks_db[task_id]["current_step"] = "开始简化版工作流主题模式生成"
+        tasks_db[task_id]["current_stage"] = "theme_to_video_simplified"
         tasks_db[task_id]["progress"] = 10
         await send_progress_update(task_id, tasks_db[task_id])
         
@@ -558,10 +558,10 @@ async def execute_theme_mode_new(task_id: str, config: NewPipelineConfig, reques
             "style_prefix": request.style_prefix
         } if request.style_prefix else None
         
-        print(f"    🚀 开始新工作流主题生成流程...")
+        print(f"    🚀 开始简化版工作流主题生成流程...")
         
-        # 调用新工作流
-        final_video = await generate_video_from_theme_new(
+        # 调用简化版工作流
+        final_video = await generate_video_from_theme_simplified(
             theme=request.content,
             style=request.style,
             special_requests=request.special_requests,
@@ -569,12 +569,12 @@ async def execute_theme_mode_new(task_id: str, config: NewPipelineConfig, reques
             config=config
         )
         
-        print(f"    ✅ 新工作流主题生成流程完成")
+        print(f"    ✅ 简化版工作流主题生成流程完成")
         
         # 更新任务结果
         tasks_db[task_id]["status"] = "completed"
         tasks_db[task_id]["progress"] = 100
-        tasks_db[task_id]["current_step"] = "新工作流视频生成完成"
+        tasks_db[task_id]["current_step"] = "简化版工作流视频生成完成"
         tasks_db[task_id]["final_video_path"] = final_video.final_video_path
         tasks_db[task_id]["updated_at"] = datetime.now().isoformat()
         
@@ -597,20 +597,20 @@ async def execute_theme_mode_new(task_id: str, config: NewPipelineConfig, reques
         
     except Exception as e:
         tasks_db[task_id]["status"] = "failed"
-        tasks_db[task_id]["error"] = f"新工作流主题模式失败: {str(e)}"
+        tasks_db[task_id]["error"] = f"简化版工作流主题模式失败: {str(e)}"
         tasks_db[task_id]["updated_at"] = datetime.now().isoformat()
         await send_progress_update(task_id, tasks_db[task_id])
-        print(f"新工作流主题模式执行失败: {e}")
+        print(f"简化版工作流主题模式执行失败: {e}")
         import traceback
         traceback.print_exc()
 
 
-async def execute_script_mode_new(task_id: str, config: NewPipelineConfig, request: NewVideoGenerationRequest):
-    """执行新工作流的剧本模式视频生成"""
+async def execute_script_mode_simplified(task_id: str, config: SimplifiedPipelineConfig, request: NewVideoGenerationRequest):
+    """执行简化版工作流的剧本模式视频生成"""
     try:
         # 更新任务状态
-        tasks_db[task_id]["current_step"] = "开始新工作流剧本模式生成"
-        tasks_db[task_id]["current_stage"] = "script_to_video_new"
+        tasks_db[task_id]["current_step"] = "开始简化版工作流剧本模式生成"
+        tasks_db[task_id]["current_stage"] = "script_to_video_simplified"
         tasks_db[task_id]["progress"] = 10
         await send_progress_update(task_id, tasks_db[task_id])
         
@@ -626,21 +626,21 @@ async def execute_script_mode_new(task_id: str, config: NewPipelineConfig, reque
             "style_prefix": request.style_prefix
         } if request.style_prefix else None
         
-        print(f"    🚀 开始新工作流剧本生成流程...")
+        print(f"    🚀 开始简化版工作流剧本生成流程...")
         
-        # 调用新工作流
-        final_video = await generate_video_from_script_new(
+        # 调用简化版工作流
+        final_video = await generate_video_from_script_simplified(
             script=script,
             style_preferences=style_preferences,
             config=config
         )
         
-        print(f"    ✅ 新工作流剧本生成流程完成")
+        print(f"    ✅ 简化版工作流剧本生成流程完成")
         
         # 更新任务结果
         tasks_db[task_id]["status"] = "completed"
         tasks_db[task_id]["progress"] = 100
-        tasks_db[task_id]["current_step"] = "新工作流视频生成完成"
+        tasks_db[task_id]["current_step"] = "简化版工作流视频生成完成"
         tasks_db[task_id]["final_video_path"] = final_video.final_video_path
         tasks_db[task_id]["updated_at"] = datetime.now().isoformat()
         
@@ -663,10 +663,10 @@ async def execute_script_mode_new(task_id: str, config: NewPipelineConfig, reque
         
     except Exception as e:
         tasks_db[task_id]["status"] = "failed"
-        tasks_db[task_id]["error"] = f"新工作流剧本模式失败: {str(e)}"
+        tasks_db[task_id]["error"] = f"简化版工作流剧本模式失败: {str(e)}"
         tasks_db[task_id]["updated_at"] = datetime.now().isoformat()
         await send_progress_update(task_id, tasks_db[task_id])
-        print(f"新工作流剧本模式执行失败: {e}")
+        print(f"简化版工作流剧本模式执行失败: {e}")
         import traceback
         traceback.print_exc()
 

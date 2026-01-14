@@ -1,5 +1,5 @@
 """
-主程序入口 - 使用全新的精确控制工作流
+主程序入口 - 使用简化版工作流
 """
 import sys
 import asyncio
@@ -12,17 +12,17 @@ load_dotenv()
 # 添加src目录到路径
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 
-from src.new_pipeline import generate_video_from_theme_new, NewPipelineConfig
+from src.simplified_pipeline import generate_video_from_theme_simplified, SimplifiedPipelineConfig
 
 
 async def main():
     """主函数"""
-    print("AI视频生成系统 v3.0 (全新精确控制工作流)")
+    print("AI视频生成系统 v3.1 (简化版工作流)")
     print("=" * 60)
-    print("🚀 新特性:")
-    print("- 17个镜头精确控制")
-    print("- 双九宫格设计")
-    print("- 高清图片优化")
+    print("🚀 简化版特性:")
+    print("- 9个镜头精准控制")
+    print("- 单张九宫图设计")
+    print("- nanobanana高清提取")
     print("- 视觉连贯性保证")
     print("=" * 60)
 
@@ -49,8 +49,8 @@ async def main():
     else:
         style_prefix = "warm cinematic, high quality"
 
-    # 创建新流程配置
-    config = NewPipelineConfig(
+    # 创建简化流程配置
+    config = SimplifiedPipelineConfig(
         enable_rag=True,
         auto_approve=False,
         max_retry=3
@@ -70,8 +70,8 @@ async def main():
     print("\n" + "=" * 60)
 
     try:
-        # 执行新工作流程
-        final_video = await generate_video_from_theme_new(
+        # 执行简化工作流程
+        final_video = await generate_video_from_theme_simplified(
             theme=theme,
             style=style,
             special_requests=special_requests,
@@ -89,10 +89,10 @@ async def main():
         if final_video.character_view:
             print(f"👤 角色三视图: {final_video.character_view.character_view_path}")
         
-        print("\n✨ 新工作流程特点:")
-        print("- 17个镜头，每个都有独立的高清视频")
-        print("- 双九宫格设计确保视觉连贯性")
-        print("- 每张分镜图片都经过AI优化")
+        print("\n✨ 简化工作流程特点:")
+        print("- 9个镜头，每个都有独立的高清视频")
+        print("- 单张九宫图设计确保视觉连贯性")
+        print("- nanobanana直接提取高清图片")
         print("- 支持灵活的镜头时长设置")
         print("=" * 60)
 

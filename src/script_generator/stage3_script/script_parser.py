@@ -149,7 +149,7 @@ class SmartScriptParser(IScriptParser):
     def parse_storyboard_script(self, content: str) -> List[str]:
         """
         解析分镜脚本，提取所有镜头描述
-        支持2段式（9+8=17镜头）和3段式（9+8+8=25镜头）
+        支持单段式（9镜头）
         
         Args:
             content: 分镜脚本内容（包含markdown表格）
@@ -168,19 +168,19 @@ class SmartScriptParser(IScriptParser):
         
         # 尝试解析markdown表格格式
         shots = self._parse_markdown_tables(content)
-        if shots and len(shots) >= 15:  # 至少15个镜头（支持2段式17镜头）
+        if shots and len(shots) >= 7:  # 至少7个镜头（简化版支持9镜头）
             print(f"      ✓ 表格解析成功，提取到{len(shots)}个镜头")
             return shots
         
         # 如果表格解析失败，尝试按行解析
         shots = self._parse_storyboard_by_lines(content)
-        if shots and len(shots) >= 15:
+        if shots and len(shots) >= 7:
             print(f"      ✓ 按行解析成功，提取到{len(shots)}个镜头")
             return shots
         
         # 解析失败，抛出错误
-        error_msg = f"❌ 分镜脚本解析失败！只提取到{len(shots)}个镜头，需要至少15个镜头。"
-        error_msg += "\n请检查剧本生成器是否正确生成了2段式分镜脚本（9+8=17镜头）。"
+        error_msg = f"❌ 分镜脚本解析失败！只提取到{len(shots)}个镜头，需要至少7个镜头。"
+        error_msg += "\n请检查剧本生成器是否正确生成了单段式分镜脚本（9镜头）。"
         error_msg += f"\n\n剧本内容预览:\n{content[:500]}..."
         print(error_msg)
         raise ValueError(error_msg)

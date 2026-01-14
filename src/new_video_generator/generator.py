@@ -1,6 +1,7 @@
 """
 新视频生成器
-基于17张优化后的分镜图片生成17个独立视频，然后合并
+基于优化后的分镜图片生成独立视频，然后合并
+支持 ffmpeg 和 moviepy 两种合并方式
 """
 from typing import List, Optional, Dict, Any
 import yaml
@@ -11,6 +12,7 @@ import os
 
 from ..models import Script, VideoSegment, FinalVideo, ReviewStatus
 from ..core.video_generator_api import VideoGeneratorAPI
+from ..utils.video_merger import VideoMerger
 
 
 class NewVideoGenerator:
@@ -42,6 +44,15 @@ class NewVideoGenerator:
 
         # 初始化视频生成API客户端 (veo3.1)
         self.video_api = VideoGeneratorAPI(self._config_path)
+        
+        # 初始化视频合并器（moviepy）
+        try:
+            self.video_merger = VideoMerger()
+            self.use_moviepy = True
+        except ImportError:
+            self.video_merger = None
+            self.use_moviepy = False
+            print("  ⚠️ moviepy 未安装，将使用 ffmpeg 合并视频")
 
         print(f"  ✓ 新视频生成器初始化完成")
 
@@ -200,6 +211,7 @@ class NewVideoGenerator:
     def _merge_all_videos(self, video_paths: List[str], timestamp: str) -> str:
         """
         合并所有视频为最终视频
+        优先使用 moviepy，如果不可用则回退到 ffmpeg
         
         Args:
             video_paths: 所有视频路径列表
@@ -211,6 +223,49 @@ class NewVideoGenerator:
         final_video_filename = f"{timestamp}_final_video.mp4"
         final_video_path = self.final_videos_dir / final_video_filename
         
+        # 验证视频文件
+        valid_videos = []
+        for video_path in video_paths:
+            if Path(video_path).exists():
+                valid_videos.append(video_path)
+            else:
+                print(f"    ⚠️ 视频文件不存在: {video_path}")
+        
+        if not valid_videos:
+            print(f"    ❌ 没有有效的视频文件可以合并")
+            return str(final_video_path)
+        
+        print(f"    📊 找到{len(valid_videos)}个有效视频文件")
+        
+        # 优先使用 moviepy
+        if self.use_moviepy and self.video_merger:
+            try:
+                print(f"    🎬 使用 moviepy 合并视频...")
+                result_path = self.video_merger.merge_videos(
+                    valid_videos, 
+                    str(final_video_path),
+                    method="compose"
+                )
+                return result_path
+            except Exception as e:
+                print(f"    ⚠️ moviepy 合并失败: {e}")
+                print(f"    🔄 回退到 ffmpeg...")
+        
+        # 回退到 ffmpeg
+        return self._merge_with_ffmpeg(valid_videos, final_video_path, timestamp)
+    
+    def _merge_with_ffmpeg(self, video_paths: List[str], output_path: Path, timestamp: str) -> str:
+        """
+        使用 ffmpeg 合并视频（备用方法）
+        
+        Args:
+            video_paths: 视频路径列表
+            output_path: 输出路径
+            timestamp: 时间戳
+            
+        Returns:
+            str: 输出路径
+        """
         try:
             # 检查FFmpeg是否可用
             try:
@@ -223,30 +278,17 @@ class NewVideoGenerator:
             except (FileNotFoundError, subprocess.TimeoutExpired) as e:
                 print(f"    ⚠️ FFmpeg未安装或不在PATH中")
                 print(f"    💡 请安装FFmpeg: https://ffmpeg.org/download.html")
-                print(f"    📝 跳过视频合并，17个独立视频已生成")
+                print(f"    📝 跳过视频合并，独立视频已生成")
                 # 返回第一个视频路径作为占位
                 if video_paths:
                     return video_paths[0]
-                return str(final_video_path)
+                return str(output_path)
             
             # 创建ffmpeg输入文件列表
             input_list_file = self.final_videos_dir / f"{timestamp}_input_list.txt"
             
-            valid_videos = []
-            for video_path in video_paths:
-                if Path(video_path).exists():
-                    valid_videos.append(video_path)
-                else:
-                    print(f"    ⚠️ 视频文件不存在: {video_path}")
-            
-            if not valid_videos:
-                print(f"    ❌ 没有有效的视频文件可以合并")
-                return str(final_video_path)
-            
-            print(f"    📊 找到{len(valid_videos)}个有效视频文件")
-            
             with open(input_list_file, 'w', encoding='utf-8') as f:
-                for video_path in valid_videos:
+                for video_path in video_paths:
                     # 使用绝对路径并转换为正斜杠（FFmpeg兼容性更好）
                     abs_path = os.path.abspath(video_path).replace('\\', '/')
                     f.write(f"file '{abs_path}'\n")
@@ -259,33 +301,33 @@ class NewVideoGenerator:
                 '-i', str(input_list_file),
                 '-c', 'copy',
                 '-y',  # 覆盖输出文件
-                str(final_video_path)
+                str(output_path)
             ]
             
-            print(f"    🔧 执行视频合并命令...")
+            print(f"    🔧 执行 ffmpeg 视频合并...")
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
             
             if result.returncode == 0:
-                print(f"    ✓ 视频合并成功: {final_video_filename}")
+                print(f"    ✓ 视频合并成功: {output_path.name}")
                 # 清理临时文件
                 try:
                     input_list_file.unlink()
                 except:
                     pass
-                return str(final_video_path)
+                return str(output_path)
             else:
                 print(f"    ❌ 视频合并失败: {result.stderr}")
-                print(f"    💡 17个独立视频已生成在: {self.individual_videos_dir}")
-                return str(final_video_path)
+                print(f"    💡 独立视频已生成在: {self.individual_videos_dir}")
+                return str(output_path)
                 
         except subprocess.TimeoutExpired:
             print(f"    ❌ 视频合并超时（超过5分钟）")
-            print(f"    💡 17个独立视频已生成在: {self.individual_videos_dir}")
-            return str(final_video_path)
+            print(f"    💡 独立视频已生成在: {self.individual_videos_dir}")
+            return str(output_path)
         except Exception as e:
             print(f"    ❌ 视频合并异常: {e}")
-            print(f"    💡 17个独立视频已生成在: {self.individual_videos_dir}")
-            return str(final_video_path)
+            print(f"    💡 独立视频已生成在: {self.individual_videos_dir}")
+            return str(output_path)
 
     def generate_video_with_metadata(
         self,

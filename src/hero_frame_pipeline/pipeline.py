@@ -1,6 +1,6 @@
 """
-新统一流水线
-基于全新的工作流程：首帧 → 九宫格 → 拆分优化 → 17个视频 → 合并
+英雄帧流水线
+直接生成英雄帧的简化工作流程
 """
 from typing import Optional, Dict, Any
 from pydantic import BaseModel
@@ -11,7 +11,7 @@ from ..models import Script, MoodBoard, CharacterView, FinalVideo, ReviewStatus
 from ..script_generator.stage3_script import ScriptGenerator
 from ..mood_board_generator import MoodBoardGenerator
 from ..character_view_generator import CharacterViewGenerator
-from ..new_grid_generator import NewGridGenerator
+from ..hero_frame_generator import HeroFrameGenerator
 from ..new_video_generator import NewVideoGenerator
 from ..reviewers import RAGScriptReviewer
 from ..core.subject_analyzer import SubjectAnalyzer
@@ -19,43 +19,39 @@ from ..core.subject_analyzer import SubjectAnalyzer
 logger = logging.getLogger(__name__)
 
 
-class NewPipelineConfig(BaseModel):
-    """新流水线配置"""
+class HeroFramePipelineConfig(BaseModel):
+    """英雄帧流水线配置"""
     enable_rag: bool = True
     auto_approve: bool = False
     max_retry: int = 3
     
 
-class NewPipeline:
+class HeroFramePipeline:
     """
-    新AI视频生成流水线
+    英雄帧AI视频生成流水线
     
     工作流程：
-    1. 剧本生成（2段式分镜脚本，17个镜头）
+    1. 剧本生成（9个镜头）
     2. 情绪板生成
     3. 角色三视图生成（可选）
-    4. 首帧生成（基于情绪板+三视图）
-    5. 第一个九宫格生成（基于首帧+第一段剧本）
-    6. 拆分并优化第一个九宫格（9张图片）
-    7. 第二个九宫格生成（基于最后一张图片+第二段剧本）
-    8. 拆分并优化第二个九宫格（8张图片，跳过第一张）
-    9. 17个视频生成（每张图片对应一个视频）
-    10. 视频合并
+    4. 直接为每个镜头生成英雄帧（基于情绪板+三视图+单个镜头剧本）
+    5. 9个视频生成（每张英雄帧对应一个视频）
+    6. 视频合并（使用 moviepy）
     """
     
-    def __init__(self, config: Optional[NewPipelineConfig] = None):
-        self.config = config or NewPipelineConfig()
+    def __init__(self, config: Optional[HeroFramePipelineConfig] = None):
+        self.config = config or HeroFramePipelineConfig()
         
         # 初始化各个组件
         self.script_generator = ScriptGenerator()
         self.script_reviewer = RAGScriptReviewer()
         self.mood_board_generator = MoodBoardGenerator()
         self.character_view_generator = CharacterViewGenerator()
-        self.new_grid_generator = NewGridGenerator()
-        self.new_video_generator = NewVideoGenerator()
+        self.hero_frame_generator = HeroFrameGenerator()
+        self.video_generator = NewVideoGenerator()
         self.subject_analyzer = SubjectAnalyzer()
         
-        print("✓ 新流水线初始化完成")
+        print("✓ 英雄帧流水线初始化完成")
     
     async def generate_video_from_theme(
         self, 
@@ -65,7 +61,7 @@ class NewPipeline:
         style_preferences: Optional[Dict[str, Any]] = None
     ) -> FinalVideo:
         """
-        从主题开始的完整新视频生成流程
+        从主题开始的完整英雄帧视频生成流程
         
         Args:
             theme: 主题
@@ -76,13 +72,13 @@ class NewPipeline:
         Returns:
             FinalVideo: 最终生成的视频
         """
-        logger.info("开始新视频生成流程")
+        logger.info("开始英雄帧视频生成流程")
         
-        # Stage 1: 生成2段式分镜脚本
-        script = await self._generate_storyboard_script(theme, style, special_requests)
+        # Stage 1: 生成剧本（9个镜头）
+        script = await self._generate_script(theme, style, special_requests)
         
-        # Stage 2-10: 完整的新视频生成流程
-        final_video = await self._execute_new_workflow(script, style_preferences)
+        # Stage 2-6: 完整的英雄帧视频生成流程
+        final_video = await self._execute_hero_frame_workflow(script, style_preferences)
         
         return final_video
     
@@ -92,28 +88,35 @@ class NewPipeline:
         style_preferences: Optional[Dict[str, Any]] = None
     ) -> FinalVideo:
         """
-        从现有剧本开始的新视频生成流程
+        从现有剧本开始的英雄帧视频生成流程
         
         Args:
-            script: 2段式分镜脚本
+            script: 剧本（只使用前9个镜头）
             style_preferences: 风格偏好设置
             
         Returns:
-            FinalVideo: 最终生成的视频
+            FinalVideo: 最终视频对象
         """
-        logger.info("从现有剧本开始新视频生成流程")
+        logger.info("从现有剧本开始英雄帧视频生成流程")
         
-        # 直接执行新工作流程
-        final_video = await self._execute_new_workflow(script, style_preferences)
+        # 直接执行英雄帧工作流程
+        final_video = await self._execute_hero_frame_workflow(script, style_preferences)
         
         return final_video
     
-    async def _generate_storyboard_script(self, theme: str, style: str, special_requests: str) -> Script:
-        """生成2段式分镜脚本"""
-        logger.info("Stage 1: 生成2段式分镜脚本")
+    async def _generate_script(self, theme: str, style: str, special_requests: str) -> Script:
+        """生成单段式剧本（9个镜头）"""
+        logger.info("Stage 1: 生成单段式剧本（9个镜头）")
         
-        # 生成剧本
-        script = self.script_generator.generate(theme, style, special_requests)
+        # 使用专门的单段式生成方法
+        script = self.script_generator.generate_single_section(theme, style, special_requests)
+        
+        # 验证镜头数量
+        if len(script.scenes) != 9:
+            logger.warning(f"生成的镜头数量不是9个，实际为{len(script.scenes)}个，将截取或填充")
+            if len(script.scenes) > 9:
+                script.scenes = script.scenes[:9]
+            script.total_shots = 9
         
         # 审核剧本
         for attempt in range(self.config.max_retry):
@@ -125,28 +128,36 @@ class NewPipeline:
                 return script
             elif attempt < self.config.max_retry - 1:
                 logger.info(f"剧本被拒绝，第{attempt + 1}次重试: {feedback}")
-                script = self.script_generator.regenerate_with_feedback(script, feedback)
+                script = self.script_generator.regenerate_single_section_with_feedback(script, feedback)
+                if len(script.scenes) > 9:
+                    script.scenes = script.scenes[:9]
+                    script.total_shots = 9
             else:
                 raise Exception(f"剧本审核失败，已重试{self.config.max_retry}次")
         
         return script
     
-    async def _execute_new_workflow(
+    async def _execute_hero_frame_workflow(
         self, 
         script: Script,
         style_preferences: Optional[Dict[str, Any]] = None
     ) -> FinalVideo:
         """
-        执行新的完整工作流程
+        执行英雄帧完整工作流程
         
         Args:
-            script: 2段式分镜脚本
+            script: 剧本（只使用前9个镜头）
             style_preferences: 风格偏好设置
             
         Returns:
             FinalVideo: 最终视频
         """
-        logger.info("开始执行新工作流程")
+        logger.info("开始执行英雄帧工作流程")
+        
+        # 确保只使用前9个镜头
+        if len(script.scenes) > 9:
+            script.scenes = script.scenes[:9]
+            script.total_shots = 9
         
         # Stage 2: 生成情绪板
         logger.info("Stage 2: 生成情绪板")
@@ -183,47 +194,47 @@ class NewPipeline:
             script.has_main_character = False
             logger.info("Stage 3跳过：无需生成主体参考视图")
         
-        # Stage 4-8: 新九宫格工作流程
-        logger.info("Stage 4-8: 执行新九宫格工作流程")
-        optimized_frames = self.new_grid_generator.generate_complete_workflow(
+        # Stage 4: 直接生成英雄帧
+        logger.info("Stage 4: 直接生成英雄帧")
+        hero_frames = self.hero_frame_generator.generate_hero_frames(
             script, mood_board, character_view
         )
-        logger.info("Stage 4-8完成：新九宫格工作流程")
+        logger.info("Stage 4完成：英雄帧生成")
         
-        # Stage 9-10: 视频生成和合并
-        logger.info("Stage 9-10: 视频生成和合并")
-        final_video = self.new_video_generator.generate_all_videos(
-            optimized_frames, script
+        # Stage 5-6: 视频生成和合并
+        logger.info("Stage 5-6: 视频生成和合并")
+        final_video = self.video_generator.generate_all_videos(
+            hero_frames, script
         )
         
         # 添加情绪板和角色视图信息到最终视频对象中
         final_video.mood_board = mood_board
         final_video.character_view = character_view
         
-        logger.info("Stage 9-10完成：视频生成和合并")
-        logger.info("新工作流程全部完成")
+        logger.info("Stage 5-6完成：视频生成和合并")
+        logger.info("英雄帧工作流程全部完成")
         
         return final_video
 
 
 # 便捷函数
-async def generate_video_from_theme_new(
+async def generate_video_with_hero_frames(
     theme: str,
     style: str = "",
     special_requests: str = "",
     style_preferences: Optional[Dict[str, Any]] = None,
-    config: Optional[NewPipelineConfig] = None
+    config: Optional[HeroFramePipelineConfig] = None
 ) -> FinalVideo:
-    """便捷函数：使用新流程从主题生成视频"""
-    pipeline = NewPipeline(config)
+    """便捷函数：使用英雄帧流程从主题生成视频"""
+    pipeline = HeroFramePipeline(config)
     return await pipeline.generate_video_from_theme(theme, style, special_requests, style_preferences)
 
 
-async def generate_video_from_script_new(
+async def generate_video_from_script_with_hero_frames(
     script: Script,
     style_preferences: Optional[Dict[str, Any]] = None,
-    config: Optional[NewPipelineConfig] = None
+    config: Optional[HeroFramePipelineConfig] = None
 ) -> FinalVideo:
-    """便捷函数：使用新流程从剧本生成视频"""
-    pipeline = NewPipeline(config)
+    """便捷函数：使用英雄帧流程从剧本生成视频"""
+    pipeline = HeroFramePipeline(config)
     return await pipeline.generate_video_from_script(script, style_preferences)
