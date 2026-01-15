@@ -35,9 +35,7 @@ async def main():
         return
 
     # 可选：输入风格
-    style = input("请输入视觉风格 (默认: cinematic): ").strip()
-    if not style:
-        style = "cinematic"
+    style = input("请输入视觉风格: ").strip()
 
     # 可选：特殊要求
     special_requests = input("请输入特殊要求 (可选): ").strip()
