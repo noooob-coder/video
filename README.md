@@ -45,6 +45,11 @@
   - 环境包含5个关键组件：位置类型、位置名称、环境氛围、环境细节、环境演变
   - 定义主体-环境关系：空间关系、尺度关系、交互方式、连贯性
   - 参考文档：[v3.5 提示词结构](docs/script_generation_prompt_v3.5.md)
+- **完整数据流** ✨ (v3 新增)
+  - 生成 12 列的完整 Markdown 表格（Subject、Environment、Duration 等）
+  - 所有字段都被解析并保存到 ShotData 对象
+  - 完整的数据流从剧本生成到英雄帧生成
+  - 参考文档：[英雄帧 v3 完整集成](docs/hero_frame_v3_complete_integration.md)
 - **三轴运动支持**: 每个镜头包含专业的三轴叠加摄像机运动
   - 支持最多3种同时进行的摄像机运动（如：推焦 + 右摇 + 俯仰）
   - 模拟真实的物理摇臂或滑轨效果
@@ -82,6 +87,11 @@
   - **灵活调整**: 可以单独重新生成某个镜头
   - **连续性优化**: 包含前一个镜头的上下文信息
   - **参考图片**: 基于情绪板+三视图生成
+  - **完整数据流** ✨ (v3 新增)
+    - 使用完整的镜头元数据（Subject、Environment、Duration 等）
+    - 支持 v3.5 Subject & Environment First 架构
+    - 所有 12 个关键字段都被传递到英雄帧生成提示词
+    - 参考文档：[英雄帧 v3 完整集成](docs/hero_frame_v3_complete_integration.md)
 
 ### 4. 简化版九宫格生成模块 🎨 (v3.1)
 - **SimplifiedGridGenerator**: 
@@ -503,6 +513,14 @@ MIT License
   - 所有其他参数基于主体-环境基础
   - 支持下游系统（生图、视频生成）直接使用 Subject 和 Environment
   - 参考文档：[v3.5 提示词结构](docs/script_generation_prompt_v3.5.md)
+
+- **v3 (完整数据流集成)**：英雄帧生成完整数据流
+  - 实现从剧本生成到英雄帧生成的完整数据流
+  - 所有 12 个关键字段都被传递和使用
+  - 新增 ShotData 数据模型支持结构化镜头数据
+  - 改进剧本解析器以提取所有表格列
+  - 改进英雄帧生成器以使用完整的镜头元数据
+  - 参考文档：[英雄帧 v3 完整集成](docs/hero_frame_v3_complete_integration.md)
 
 - **v3.4**：结束帧意图精准控制
   - 添加结束帧意图库（10种预设类型）
