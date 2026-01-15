@@ -49,12 +49,30 @@ class CameraRigConfig(BaseModel):
     aperture: Optional[str] = Field(default=None, description="光圈")
 
 
+class ShotData(BaseModel):
+    """结构化镜头数据 - v3.5 Subject & Environment First"""
+    shot_number: int = Field(..., description="镜头编号")
+    subject: str = Field(..., description="主体定义（类型、状态、位置、外观）")
+    environment: str = Field(..., description="环境定义（位置类型、名称、氛围、细节、演变）")
+    subject_environment_relationship: str = Field(..., description="主体-环境关系（空间、尺度、交互、连贯性）")
+    duration: int = Field(..., description="镜头时长（秒）：4、6 或 8")
+    shot_type: str = Field(..., description="景别类型（Close-up, Medium, Wide 等）")
+    tri_axis_movement: str = Field(..., description="三轴运动（Z轴+X轴+Y轴）")
+    narrative_intent: str = Field(..., description="叙事意图（Character Follow, Emotional Intensify 等）")
+    visual_description: str = Field(..., description="视觉描述")
+    end_frame_intention: str = Field(..., description="结束帧意图（主体状态、环境状态、焦点、构图、景深）")
+    sound_design: str = Field(..., description="音效设计")
+    director_note: str = Field(..., description="导演备注")
+
+
 class Script(BaseModel):
     """剧本模型"""
     theme: str = Field(..., description="主题")
     style: Optional[str] = Field(default="", description="风格")
+    visual_style: Optional[str] = Field(default="", description="视觉风格（用户指定的风格）")
     content: str = Field(..., description="剧本内容（45秒左右，连贯叙述）")
     scenes: List[str] = Field(default_factory=list, description="解析出的场景列表")
+    shots: List[ShotData] = Field(default_factory=list, description="结构化镜头数据（v3.5 新增）")
     has_main_character: bool = Field(default=False, description="是否包含主体角色")
     character_views: Optional[CharacterView] = Field(default=None, description="角色三视图")
     camera_rig: Optional[CameraRigConfig] = Field(default=None, description="摄影器材配置")

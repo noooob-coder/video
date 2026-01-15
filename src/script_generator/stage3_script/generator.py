@@ -213,8 +213,8 @@ Ensure each table has exactly the specified number of rows (9 for Section 1, 8 f
   }},
   "user_input": {{
     "topic": "{theme}",
-    "style": "{style if style else 'Cinematic, Grounded, Authentic'}",
-    "special_requests": "{special_requests if special_requests else 'Capture genuine moments with professional cinematography'}"
+    "style": "{style}",
+    "special_requests": "{special_requests}"
   }},
   "output_format": {{
     "format_type": "Markdown Table",
@@ -286,11 +286,20 @@ Ensure smooth transitions between shots and maintain a consistent visual style t
 
         script_content = self._llm_provider.invoke(messages)
         scenes = self._script_parser.parse_storyboard_script(script_content)
+        
+        # 尝试解析结构化镜头数据（v3.5 Subject & Environment First）
+        shots = []
+        try:
+            shots = self._script_parser.parse_structured_shots(script_content)
+        except Exception as e:
+            print(f"    ⚠️  结构化镜头解析失败，使用文本描述: {e}")
 
         return Script(
             theme=theme,
+            visual_style=style,  # 保存用户指定的视觉风格
             content=script_content,
             scenes=scenes,
+            shots=shots,  # 保存结构化镜头数据
             review_status=ReviewStatus.PENDING,
             script_type="storyboard_single_section",  # 单段式
             total_shots=9  # 9个镜头
@@ -439,8 +448,8 @@ Remember: Subject and Environment are the FOUNDATION of each shot. All other par
         user_message = f"""Create a 2-section storyboard script based on the following:
 
 **Topic**: {theme}
-**Style**: {style if style else "Cinematic"}
-**Special Requests**: {special_requests if special_requests else "None"}
+**Style**: {style}
+**Special Requests**: {special_requests}
 
 **Reference Materials** (use for inspiration and guidance):
 {context}

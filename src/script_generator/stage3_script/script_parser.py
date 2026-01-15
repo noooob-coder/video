@@ -186,7 +186,7 @@ class SmartScriptParser(IScriptParser):
         raise ValueError(error_msg)
     
     def _parse_markdown_tables(self, content: str) -> List[str]:
-        """解析markdown表格格式的分镜脚本"""
+        """解析markdown表格格式的分镜脚本，返回Visual Description列表"""
         shots = []
         
         # 查找所有表格行（包含 | 分隔符的行）
@@ -224,6 +224,81 @@ class SmartScriptParser(IScriptParser):
                     
                     if visual_desc and len(visual_desc) > 20:
                         shots.append(visual_desc)
+        
+        return shots
+    
+    def parse_structured_shots(self, content: str) -> List:
+        """
+        解析分镜脚本，提取结构化的镜头数据（v3.5 Subject & Environment First）
+        
+        Args:
+            content: 分镜脚本内容（包含markdown表格）
+            
+        Returns:
+            ShotData 对象列表
+            
+        Raises:
+            ValueError: 如果无法解析出足够的镜头
+        """
+        from ...models import ShotData
+        
+        if not content or not content.strip():
+            raise ValueError("剧本内容为空")
+        
+        content = content.strip()
+        shots = []
+        
+        # 尝试解析markdown表格格式
+        shots = self._parse_markdown_tables_structured(content)
+        if shots and len(shots) >= 7:  # 至少7个镜头
+            print(f"      ✓ 结构化表格解析成功，提取到{len(shots)}个镜头")
+            return shots
+        
+        # 解析失败，抛出错误
+        error_msg = f"❌ 结构化分镜脚本解析失败！只提取到{len(shots)}个镜头，需要至少7个镜头。"
+        error_msg += "\n请检查剧本生成器是否正确生成了包含所有列的分镜脚本。"
+        error_msg += f"\n\n剧本内容预览:\n{content[:500]}..."
+        print(error_msg)
+        raise ValueError(error_msg)
+    
+    def _parse_markdown_tables_structured(self, content: str) -> List:
+        """解析markdown表格格式，返回结构化的ShotData对象列表"""
+        from ...models import ShotData
+        
+        shots = []
+        lines = content.split('\n')
+        
+        for line in lines:
+            line = line.strip()
+            # 跳过表头分隔符和表头行
+            if '|' in line and not line.startswith('|---') and not ('No.' in line or 'Subject' in line):
+                # 分割表格列
+                columns = [col.strip() for col in line.split('|')]
+                
+                # 过滤掉空列
+                columns = [col for col in columns if col]
+                
+                # 需要至少12列（v3.5 Subject & Environment First 格式）
+                if len(columns) >= 12:
+                    try:
+                        shot = ShotData(
+                            shot_number=int(columns[0]),
+                            subject=columns[1],
+                            environment=columns[2],
+                            subject_environment_relationship=columns[3],
+                            duration=int(columns[4]),
+                            shot_type=columns[5],
+                            tri_axis_movement=columns[6],
+                            narrative_intent=columns[7],
+                            visual_description=columns[8],
+                            end_frame_intention=columns[9],
+                            sound_design=columns[10],
+                            director_note=columns[11]
+                        )
+                        shots.append(shot)
+                    except (ValueError, IndexError) as e:
+                        # 跳过无法解析的行
+                        continue
         
         return shots
     

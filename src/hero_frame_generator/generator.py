@@ -53,6 +53,8 @@ class HeroFrameGenerator:
         - 第一张：使用三视图+情绪板（如果有三视图）或情绪板+第一分镜剧本（如果没有三视图）
         - 后续镜头：使用前一张英雄帧+当前分镜剧本
         
+        使用完整的镜头元数据（Subject、Environment、Duration 等）
+        
         Args:
             script: 剧本（9个镜头）
             mood_board: 情绪板
@@ -64,9 +66,14 @@ class HeroFrameGenerator:
         print("开始生成英雄帧...")
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         
-        # 只使用前9个镜头
-        shots = script.scenes[:9]
-        print(f"📊 为{len(shots)}个镜头生成英雄帧")
+        # 优先使用结构化镜头数据，fallback 到文本描述
+        if script.shots and len(script.shots) >= 9:
+            shots = script.shots[:9]
+            print(f"📊 使用结构化镜头数据为{len(shots)}个镜头生成英雄帧")
+        else:
+            # Fallback：使用文本描述创建简单的镜头对象
+            shots = script.scenes[:9]
+            print(f"📊 使用文本描述为{len(shots)}个镜头生成英雄帧")
         
         hero_frames = []
         
@@ -166,12 +173,14 @@ class HeroFrameGenerator:
         """
         构建第一张英雄帧的提示词
         
+        使用完整的镜头元数据（Subject、Environment、Duration 等）
+        
         逻辑：
         - 如果有三视图：根据三视图+情绪板+剧本生成第一张英雄帧
         - 如果没有三视图：根据情绪板+第一分镜剧本生成
         
         Args:
-            shot: 第一个镜头信息
+            shot: 第一个镜头信息（ShotData 或 dict）
             script: 完整剧本
             mood_board: 情绪板
             character_views: 角色三视图（可选）
@@ -179,35 +188,17 @@ class HeroFrameGenerator:
         Returns:
             str: 英文提示词
         """
-        # 提取镜头描述
-        shot_description = ""
-        if hasattr(shot, 'visual_description'):
-            shot_description = shot.visual_description
-        elif hasattr(shot, 'description'):
-            shot_description = shot.description
-        elif isinstance(shot, dict):
-            shot_description = shot.get('visual_description', shot.get('description', ''))
-        
-        # 提取镜头类型
+        # 提取镜头数据（支持 ShotData 对象和 dict）
+        subject = getattr(shot, 'subject', shot.get('subject', '')) if isinstance(shot, dict) else getattr(shot, 'subject', '')
+        environment = getattr(shot, 'environment', shot.get('environment', '')) if isinstance(shot, dict) else getattr(shot, 'environment', '')
+        subject_env_relationship = getattr(shot, 'subject_environment_relationship', shot.get('subject_environment_relationship', '')) if isinstance(shot, dict) else getattr(shot, 'subject_environment_relationship', '')
+        duration = getattr(shot, 'duration', shot.get('duration', 6)) if isinstance(shot, dict) else getattr(shot, 'duration', 6)
         shot_type = getattr(shot, 'shot_type', shot.get('shot_type', 'Medium Shot')) if isinstance(shot, dict) else getattr(shot, 'shot_type', 'Medium Shot')
-        
-        # 提取三轴运动
-        tri_axis_movement = ""
-        if hasattr(shot, 'tri_axis_movement'):
-            tri_axis_movement = shot.tri_axis_movement
-        elif isinstance(shot, dict) and 'tri_axis_movement' in shot:
-            tri_axis_movement = shot['tri_axis_movement']
-        
-        camera_movement = tri_axis_movement if tri_axis_movement else (
-            getattr(shot, 'camera_movement', shot.get('camera_movement', 'Static')) if isinstance(shot, dict) else getattr(shot, 'camera_movement', 'Static')
-        )
-        
-        # 提取运动意图
-        narrative_intent = ""
-        if hasattr(shot, 'narrative_intent'):
-            narrative_intent = shot.narrative_intent
-        elif isinstance(shot, dict) and 'narrative_intent' in shot:
-            narrative_intent = shot['narrative_intent']
+        tri_axis_movement = getattr(shot, 'tri_axis_movement', shot.get('tri_axis_movement', '')) if isinstance(shot, dict) else getattr(shot, 'tri_axis_movement', '')
+        narrative_intent = getattr(shot, 'narrative_intent', shot.get('narrative_intent', '')) if isinstance(shot, dict) else getattr(shot, 'narrative_intent', '')
+        visual_description = getattr(shot, 'visual_description', shot.get('visual_description', '')) if isinstance(shot, dict) else getattr(shot, 'visual_description', '')
+        end_frame_intention = getattr(shot, 'end_frame_intention', shot.get('end_frame_intention', '')) if isinstance(shot, dict) else getattr(shot, 'end_frame_intention', '')
+        director_note = getattr(shot, 'director_note', shot.get('director_note', '')) if isinstance(shot, dict) else getattr(shot, 'director_note', '')
         
         # 构建摄影器材参数
         camera_rig_text = ""
@@ -247,17 +238,39 @@ class HeroFrameGenerator:
             character_text += "- CRITICAL: Character appearance MUST match the character reference exactly\n"
             character_text += "- Do NOT modify any aspect of the character's appearance\n"
         
+        # 构建视觉风格信息
+        visual_style_text = ""
+        if script.visual_style:
+            visual_style_text = f"\n\nVISUAL STYLE:\n- Style: {script.visual_style}\n"
+        
         prompt = f"""
 Create the FIRST professional, cinema-quality hero frame for Shot 1 of 9.
 
 STORY THEME: {script.theme}
+{visual_style_text}
 
-FIRST SHOT DETAILS:
-- Shot Number: 1/9 (FIRST FRAME - ESTABLISHES THE STORY)
+SUBJECT DEFINITION (PRIMARY FOCUS):
+{subject}
+
+ENVIRONMENT DEFINITION (SPATIAL CONTEXT):
+{environment}
+
+SUBJECT-ENVIRONMENT RELATIONSHIP:
+{subject_env_relationship}
+
+SHOT SPECIFICATIONS:
+- Duration: {duration} seconds
 - Shot Type: {shot_type}
-- Tri-Axis Camera Movement: {camera_movement}
-{f"- Narrative Intent: {narrative_intent}" if narrative_intent else ""}
-- Visual Description: {shot_description}
+- Tri-Axis Camera Movement: {tri_axis_movement}
+- Narrative Intent: {narrative_intent}
+
+VISUAL DESCRIPTION:
+{visual_description}
+
+END FRAME INTENTION (SHOT ENDING STATE):
+{end_frame_intention}
+
+{f"DIRECTOR'S NOTE:{chr(10)}{director_note}" if director_note else ""}
 {mood_board_text}
 {character_text}
 {camera_rig_text}
@@ -271,46 +284,70 @@ CRITICAL REQUIREMENTS FOR FIRST FRAME:
    - Set the visual foundation for all subsequent shots
    - Create a strong, memorable opening image
 
-2. CHARACTER CONSISTENCY (IF CHARACTER PRESENT):
+2. SUBJECT DEFINITION ADHERENCE:
+   - Subject Type: {subject.split(chr(10))[0] if subject else 'Unknown'}
+   - Position the subject exactly as specified in the Subject Definition
+   - Match all visual characteristics (appearance, state, position)
+   - Ensure the subject is the clear focal point of the frame
+
+3. ENVIRONMENT DEFINITION ADHERENCE:
+   - Create the exact environment specified in the Environment Definition
+   - Match the location type, name, mood, and details
+   - Ensure environmental elements support the subject
+   - Apply the specified lighting and atmospheric conditions
+
+4. SUBJECT-ENVIRONMENT RELATIONSHIP:
+   - Position the subject relative to the environment as specified
+   - Maintain the correct spatial and scale relationships
+   - Show how the subject interacts with environmental elements
+   - Ensure the relationship supports the narrative intent
+
+5. CHARACTER CONSISTENCY (IF CHARACTER PRESENT):
    - Character appearance MUST match the character reference exactly
    - Every detail (face, hair, clothing, accessories) MUST be identical to reference
    - Do NOT modify or interpret the character's appearance
    - Use the character reference as the exact template
 
-3. VISUAL STYLE ADHERENCE:
+6. VISUAL STYLE ADHERENCE:
+   - Follow the specified visual style: {script.visual_style if script.visual_style else 'Professional cinematography'}
    - Follow the mood board visual style, color palette, and atmosphere
    - Establish consistent lighting approach
    - Set the emotional tone for the entire sequence
    - Apply the specified camera rig characteristics
 
-4. TRI-AXIS CAMERA MOVEMENT INTERPRETATION:
-   - Frame the hero image to support the specified camera movement
+7. TRI-AXIS CAMERA MOVEMENT INTERPRETATION:
+   - Frame the hero image to support the specified camera movement: {tri_axis_movement}
    - Ensure composition allows for smooth, coordinated motion across all axes
    - Position key elements to guide the camera path naturally
 
-5. SINGLE, UNIFIED IMAGE:
-   - Generate ONLY ONE image
-   - Do NOT create multiple perspectives, reflections, or time moments
-   - Do NOT generate split-screen or multi-panel layouts
-   - Show the scene from ONE camera angle only
-
-6. PHYSICAL REALISM:
-   - Respect laws of physics (gravity, lighting, shadows)
-   - Realistic proportions and spatial relationships
-   - Believable character poses and expressions
-   - Natural lighting direction and shadow casting
-
-7. CINEMATOGRAPHY QUALITY:
-   - Cinema-quality, high definition
-   - Professional color grading matching the camera system
-   - Sharp focus and clarity appropriate for the lens
-   - Aspect ratio as specified in camera rig (or 16:9 if not specified)
-
-8. STORYTELLING:
+8. NARRATIVE INTENT SUPPORT:
+   - Implement the narrative intent: {narrative_intent}
    - Capture the key moment described in the visual description
    - Convey the emotion and atmosphere of this opening shot
    - Visual elements should establish the narrative
-   - Create a compelling visual entry point to the story
+
+9. END FRAME INTENTION:
+   - Position the subject and environment to match the end frame intention
+   - Ensure smooth transition to the next shot
+   - Maintain the specified framing and depth of field
+
+10. SINGLE, UNIFIED IMAGE:
+    - Generate ONLY ONE image
+    - Do NOT create multiple perspectives, reflections, or time moments
+    - Do NOT generate split-screen or multi-panel layouts
+    - Show the scene from ONE camera angle only
+
+11. PHYSICAL REALISM:
+    - Respect laws of physics (gravity, lighting, shadows)
+    - Realistic proportions and spatial relationships
+    - Believable character poses and expressions
+    - Natural lighting direction and shadow casting
+
+12. CINEMATOGRAPHY QUALITY:
+    - Cinema-quality, high definition
+    - Professional color grading matching the camera system
+    - Sharp focus and clarity appropriate for the lens
+    - Aspect ratio as specified in camera rig (or 16:9 if not specified)
 
 REFERENCE GUIDANCE:
 - Use the character reference to ensure character consistency and accurate appearance
@@ -319,7 +356,7 @@ REFERENCE GUIDANCE:
 - Apply the camera rig specifications to achieve the authentic look of the specified equipment
 
 OUTPUT:
-Generate a single, professional hero frame that perfectly establishes this story, maintaining visual consistency with references while authentically simulating the specified camera equipment.
+Generate a single, professional hero frame that perfectly establishes this story, maintaining visual consistency with references while authentically simulating the specified camera equipment. The frame must embody the Subject, Environment, and their relationship as specified, supporting the narrative intent and visual style.
 """
         
         return prompt.strip()
@@ -335,10 +372,12 @@ Generate a single, professional hero frame that perfectly establishes this story
         """
         构建后续英雄帧的提示词
         
+        使用完整的镜头元数据（Subject、Environment、Duration 等）
+        
         逻辑：根据前一张英雄帧+本分镜剧本生成当前英雄帧
         
         Args:
-            shot: 当前镜头信息
+            shot: 当前镜头信息（ShotData 或 dict）
             shot_number: 镜头编号
             script: 完整剧本
             all_shots: 所有镜头列表
@@ -347,45 +386,23 @@ Generate a single, professional hero frame that perfectly establishes this story
         Returns:
             str: 英文提示词
         """
-        # 提取镜头描述
-        shot_description = ""
-        if hasattr(shot, 'visual_description'):
-            shot_description = shot.visual_description
-        elif hasattr(shot, 'description'):
-            shot_description = shot.description
-        elif isinstance(shot, dict):
-            shot_description = shot.get('visual_description', shot.get('description', ''))
-        
-        # 提取镜头类型
+        # 提取镜头数据（支持 ShotData 对象和 dict）
+        subject = getattr(shot, 'subject', shot.get('subject', '')) if isinstance(shot, dict) else getattr(shot, 'subject', '')
+        environment = getattr(shot, 'environment', shot.get('environment', '')) if isinstance(shot, dict) else getattr(shot, 'environment', '')
+        subject_env_relationship = getattr(shot, 'subject_environment_relationship', shot.get('subject_environment_relationship', '')) if isinstance(shot, dict) else getattr(shot, 'subject_environment_relationship', '')
+        duration = getattr(shot, 'duration', shot.get('duration', 6)) if isinstance(shot, dict) else getattr(shot, 'duration', 6)
         shot_type = getattr(shot, 'shot_type', shot.get('shot_type', 'Medium Shot')) if isinstance(shot, dict) else getattr(shot, 'shot_type', 'Medium Shot')
-        
-        # 提取三轴运动
-        tri_axis_movement = ""
-        if hasattr(shot, 'tri_axis_movement'):
-            tri_axis_movement = shot.tri_axis_movement
-        elif isinstance(shot, dict) and 'tri_axis_movement' in shot:
-            tri_axis_movement = shot['tri_axis_movement']
-        
-        camera_movement = tri_axis_movement if tri_axis_movement else (
-            getattr(shot, 'camera_movement', shot.get('camera_movement', 'Static')) if isinstance(shot, dict) else getattr(shot, 'camera_movement', 'Static')
-        )
-        
-        # 提取运动意图
-        narrative_intent = ""
-        if hasattr(shot, 'narrative_intent'):
-            narrative_intent = shot.narrative_intent
-        elif isinstance(shot, dict) and 'narrative_intent' in shot:
-            narrative_intent = shot['narrative_intent']
+        tri_axis_movement = getattr(shot, 'tri_axis_movement', shot.get('tri_axis_movement', '')) if isinstance(shot, dict) else getattr(shot, 'tri_axis_movement', '')
+        narrative_intent = getattr(shot, 'narrative_intent', shot.get('narrative_intent', '')) if isinstance(shot, dict) else getattr(shot, 'narrative_intent', '')
+        visual_description = getattr(shot, 'visual_description', shot.get('visual_description', '')) if isinstance(shot, dict) else getattr(shot, 'visual_description', '')
+        end_frame_intention = getattr(shot, 'end_frame_intention', shot.get('end_frame_intention', '')) if isinstance(shot, dict) else getattr(shot, 'end_frame_intention', '')
+        director_note = getattr(shot, 'director_note', shot.get('director_note', '')) if isinstance(shot, dict) else getattr(shot, 'director_note', '')
         
         # 获取前一个镜头的信息（用于连续性）
         prev_shot = all_shots[shot_number - 2]
-        prev_desc = ""
-        if hasattr(prev_shot, 'visual_description'):
-            prev_desc = prev_shot.visual_description
-        elif hasattr(prev_shot, 'description'):
-            prev_desc = prev_shot.description
-        elif isinstance(prev_shot, dict):
-            prev_desc = prev_shot.get('visual_description', prev_shot.get('description', ''))
+        prev_subject = getattr(prev_shot, 'subject', prev_shot.get('subject', '')) if isinstance(prev_shot, dict) else getattr(prev_shot, 'subject', '')
+        prev_environment = getattr(prev_shot, 'environment', prev_shot.get('environment', '')) if isinstance(prev_shot, dict) else getattr(prev_shot, 'environment', '')
+        prev_visual_desc = getattr(prev_shot, 'visual_description', prev_shot.get('visual_description', '')) if isinstance(prev_shot, dict) else getattr(prev_shot, 'visual_description', '')
         
         # 构建摄影器材参数
         camera_rig_text = ""
@@ -405,76 +422,126 @@ Generate a single, professional hero frame that perfectly establishes this story
             if script.camera_rig.texture:
                 camera_rig_text += f"- Texture: {', '.join(script.camera_rig.texture)}\n"
         
+        # 构建视觉风格信息
+        visual_style_text = ""
+        if script.visual_style:
+            visual_style_text = f"\n\nVISUAL STYLE:\n- Style: {script.visual_style}\n"
+        
         prompt = f"""
 Create the NEXT professional, cinema-quality hero frame for Shot {shot_number} of 9.
 
 STORY THEME: {script.theme}
+{visual_style_text}
 
-CURRENT SHOT DETAILS:
-- Shot Number: {shot_number}/9
+SUBJECT DEFINITION (PRIMARY FOCUS):
+{subject}
+
+ENVIRONMENT DEFINITION (SPATIAL CONTEXT):
+{environment}
+
+SUBJECT-ENVIRONMENT RELATIONSHIP:
+{subject_env_relationship}
+
+SHOT SPECIFICATIONS:
+- Duration: {duration} seconds
 - Shot Type: {shot_type}
-- Tri-Axis Camera Movement: {camera_movement}
-{f"- Narrative Intent: {narrative_intent}" if narrative_intent else ""}
-- Visual Description: {shot_description}
+- Tri-Axis Camera Movement: {tri_axis_movement}
+- Narrative Intent: {narrative_intent}
+
+VISUAL DESCRIPTION:
+{visual_description}
+
+END FRAME INTENTION (SHOT ENDING STATE):
+{end_frame_intention}
+
+{f"DIRECTOR'S NOTE:{chr(10)}{director_note}" if director_note else ""}
 {camera_rig_text}
 
 PREVIOUS SHOT CONTEXT (FOR CONTINUITY):
-- Previous Shot Description: {prev_desc}
+- Previous Subject: {prev_subject}
+- Previous Environment: {prev_environment}
+- Previous Visual Description: {prev_visual_desc}
 - Previous Hero Frame: Provided as reference image
 - CRITICAL: Maintain visual continuity with the previous frame
 
 CRITICAL REQUIREMENTS FOR SEQUENTIAL FRAME:
 
-1. VISUAL CONTINUITY WITH PREVIOUS FRAME:
+1. SUBJECT DEFINITION ADHERENCE:
+   - Subject Type: {subject.split(chr(10))[0] if subject else 'Unknown'}
+   - Position the subject exactly as specified in the Subject Definition
+   - Match all visual characteristics (appearance, state, position)
+   - Ensure the subject is the clear focal point of the frame
+   - Maintain character consistency with the previous frame
+
+2. ENVIRONMENT DEFINITION ADHERENCE:
+   - Create the exact environment specified in the Environment Definition
+   - Match the location type, name, mood, and details
+   - Ensure environmental elements support the subject
+   - Apply the specified lighting and atmospheric conditions
+   - Maintain environment consistency unless script indicates change
+
+3. SUBJECT-ENVIRONMENT RELATIONSHIP:
+   - Position the subject relative to the environment as specified
+   - Maintain the correct spatial and scale relationships
+   - Show how the subject interacts with environmental elements
+   - Ensure the relationship supports the narrative intent
+   - Maintain continuity with the previous shot's relationship
+
+4. VISUAL CONTINUITY WITH PREVIOUS FRAME:
    - Use the previous hero frame as the visual foundation
    - Maintain character appearance exactly as shown in previous frame
    - Preserve environment consistency unless script indicates change
    - Ensure smooth visual progression from previous shot
    - Character clothing, hairstyle, and features MUST remain identical
 
-2. CHARACTER CONSISTENCY:
+5. CHARACTER CONSISTENCY:
    - Character appearance MUST match the previous frame exactly
    - Do NOT modify any aspect of the character's appearance
    - Maintain the same facial features, hair, clothing, and accessories
    - Preserve the character's physical state and condition
 
-3. NARRATIVE PROGRESSION:
+6. VISUAL STYLE ADHERENCE:
+   - Follow the specified visual style: {script.visual_style if script.visual_style else 'Professional cinematography'}
+   - Maintain the visual style, color palette, and atmosphere established in previous frames
+   - Ensure character consistency with the previous frame
+   - Apply the specified camera rig specifications
+
+7. NARRATIVE PROGRESSION:
    - Advance the story from the previous shot
    - Implement the visual description for this specific shot
-   - Support the narrative intent of this moment
+   - Support the narrative intent of this moment: {narrative_intent}
    - Create smooth visual storytelling progression
 
-4. TRI-AXIS CAMERA MOVEMENT INTERPRETATION:
-   - Frame the hero image to support the specified camera movement
+8. TRI-AXIS CAMERA MOVEMENT INTERPRETATION:
+   - Frame the hero image to support the specified camera movement: {tri_axis_movement}
    - Ensure composition allows for smooth, coordinated motion across all axes
    - Position key elements to guide the camera path naturally
    - Consider how this movement flows from the previous shot
 
-5. SINGLE, UNIFIED IMAGE:
-   - Generate ONLY ONE image
-   - Do NOT create multiple perspectives, reflections, or time moments
-   - Do NOT generate split-screen or multi-panel layouts
-   - Show the scene from ONE camera angle only
+9. END FRAME INTENTION:
+   - Position the subject and environment to match the end frame intention
+   - Ensure smooth transition to the next shot
+   - Maintain the specified framing and depth of field
 
-6. PHYSICAL REALISM:
-   - Respect laws of physics (gravity, lighting, shadows)
-   - Realistic proportions and spatial relationships
-   - Believable character poses and expressions
-   - Natural lighting direction and shadow casting
-   - Maintain consistent lighting from previous frame
+10. SINGLE, UNIFIED IMAGE:
+    - Generate ONLY ONE image
+    - Do NOT create multiple perspectives, reflections, or time moments
+    - Do NOT generate split-screen or multi-panel layouts
+    - Show the scene from ONE camera angle only
 
-7. CINEMATOGRAPHY QUALITY:
-   - Cinema-quality, high definition
-   - Professional color grading matching the camera system
-   - Sharp focus and clarity appropriate for the lens
-   - Aspect ratio as specified in camera rig (or 16:9 if not specified)
-   - Maintain visual style consistency with previous frame
+11. PHYSICAL REALISM:
+    - Respect laws of physics (gravity, lighting, shadows)
+    - Realistic proportions and spatial relationships
+    - Believable character poses and expressions
+    - Natural lighting direction and shadow casting
+    - Maintain consistent lighting from previous frame
 
-8. STORYTELLING:
-   - Capture the key moment described in the visual description
-   - Convey the emotion and atmosphere of this specific shot
-   - Support the narrative progression (shot {shot_number} of 9)
-   - Visual elements should advance the story
+12. CINEMATOGRAPHY QUALITY:
+    - Cinema-quality, high definition
+    - Professional color grading matching the camera system
+    - Sharp focus and clarity appropriate for the lens
+    - Aspect ratio as specified in camera rig (or 16:9 if not specified)
+    - Maintain visual style consistency with previous frame
 
 REFERENCE GUIDANCE:
 - Use the previous hero frame as the primary reference for visual continuity
@@ -483,7 +550,7 @@ REFERENCE GUIDANCE:
 - Apply the camera rig specifications to achieve the authentic look of the specified equipment
 
 OUTPUT:
-Generate a single, professional hero frame that continues the story seamlessly from the previous frame, maintaining visual consistency while advancing the narrative and implementing the specified camera movement.
+Generate a single, professional hero frame that continues the story seamlessly from the previous frame, maintaining visual consistency while advancing the narrative and implementing the specified camera movement. The frame must embody the Subject, Environment, and their relationship as specified, supporting the narrative intent and visual style.
 """
         
         return prompt.strip()
