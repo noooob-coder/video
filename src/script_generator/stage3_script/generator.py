@@ -213,8 +213,8 @@ Ensure each table has exactly the specified number of rows (9 for Section 1, 8 f
   }},
   "user_input": {{
     "topic": "{theme}",
-    "style": "{style}",
-    "special_requests": "{special_requests}"
+    "style": "{style if style else 'Cinematic, Grounded, Authentic'}",
+    "special_requests": "{special_requests if special_requests else 'Capture genuine moments with professional cinematography'}"
   }},
   "output_format": {{
     "format_type": "Markdown Table",
@@ -439,8 +439,8 @@ Remember: Subject and Environment are the FOUNDATION of each shot. All other par
         user_message = f"""Create a 2-section storyboard script based on the following:
 
 **Topic**: {theme}
-**Style**: {style}
-**Special Requests**: {special_requests}
+**Style**: {style if style else "Cinematic"}
+**Special Requests**: {special_requests if special_requests else "None"}
 
 **Reference Materials** (use for inspiration and guidance):
 {context}
