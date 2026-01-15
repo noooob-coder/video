@@ -171,111 +171,174 @@ class NewVideoGenerator:
 
     def _build_video_prompt(self, shot: dict, shot_number: int, script: Script) -> str:
         """
-        构建视频生成提示词（包含三轴运动、运动意图和结束帧意图）
+        构建视频生成提示词（使用剧本的所有字段）
         
         Args:
-            shot: 镜头信息
+            shot: 镜头信息（ShotData 对象或 dict）
             shot_number: 镜头编号
             script: 剧本
             
         Returns:
             str: 视频生成提示词
         """
-        # 基础提示词
-        base_prompt = f"Generate a cinematic video for Shot {shot_number}/9 based on this storyboard frame."
+        prompt = f"Generate a professional cinematic video for Shot {shot_number}/9.\n"
         
-        # 提取镜头描述
-        visual_description = ""
-        if hasattr(shot, 'visual_description'):
-            visual_description = shot.visual_description
-        elif isinstance(shot, dict) and 'visual_description' in shot:
-            visual_description = shot['visual_description']
-        elif hasattr(shot, 'description'):
-            visual_description = shot.description
-        elif isinstance(shot, dict) and 'description' in shot:
-            visual_description = shot['description']
+        # 1. 主题和视觉风格
+        prompt += f"\nSTORY THEME: {script.theme}"
+        if script.visual_style:
+            prompt += f"\nVISUAL STYLE: {script.visual_style}"
         
-        if visual_description:
-            base_prompt += f"\n\nVISUAL DESCRIPTION: {visual_description}"
+        # 2. Subject & Environment（基础）
+        prompt += self._add_subject_environment_section(shot)
         
-        # 提取镜头类型
-        shot_type = ""
-        if hasattr(shot, 'shot_type'):
-            shot_type = shot.shot_type
-        elif isinstance(shot, dict) and 'shot_type' in shot:
-            shot_type = shot['shot_type']
+        # 3. 视觉内容
+        prompt += self._add_visual_content_section(shot)
         
+        # 4. 摄像机运动和叙事意图
+        prompt += self._add_camera_movement_section(shot)
+        
+        # 5. 结束帧意图
+        prompt += self._add_end_frame_section(shot)
+        
+        # 6. 导演备注
+        prompt += self._add_director_note_section(shot)
+        
+        # 7. 摄影器材
+        prompt += self._add_camera_rig_section(script)
+        
+        # 8. 质量要求
+        prompt += self._add_quality_requirements()
+        
+        return prompt
+
+    def _extract_field(self, shot: dict, field_name: str) -> str:
+        """
+        提取字段值（支持 ShotData 对象和 dict）
+        
+        Args:
+            shot: 镜头信息
+            field_name: 字段名
+            
+        Returns:
+            str: 字段值
+        """
+        if hasattr(shot, field_name):
+            value = getattr(shot, field_name, "")
+            return str(value) if value else ""
+        elif isinstance(shot, dict) and field_name in shot:
+            value = shot[field_name]
+            return str(value) if value else ""
+        return ""
+
+    def _add_subject_environment_section(self, shot: dict) -> str:
+        """添加 Subject & Environment 部分"""
+        section = ""
+        
+        subject = self._extract_field(shot, 'subject')
+        if subject:
+            section += f"\n\nSUBJECT DEFINITION:\n{subject}"
+        
+        environment = self._extract_field(shot, 'environment')
+        if environment:
+            section += f"\n\nENVIRONMENT DEFINITION:\n{environment}"
+        
+        relationship = self._extract_field(shot, 'subject_environment_relationship')
+        if relationship:
+            section += f"\n\nSUBJECT-ENVIRONMENT RELATIONSHIP:\n{relationship}"
+        
+        return section
+
+    def _add_visual_content_section(self, shot: dict) -> str:
+        """添加视觉内容部分"""
+        section = ""
+        
+        visual_desc = self._extract_field(shot, 'visual_description') or self._extract_field(shot, 'description')
+        if visual_desc:
+            section += f"\n\nVISUAL DESCRIPTION:\n{visual_desc}"
+        
+        shot_type = self._extract_field(shot, 'shot_type')
         if shot_type:
-            base_prompt += f"\nSHOT TYPE: {shot_type}"
+            section += f"\n\nSHOT TYPE: {shot_type}"
         
-        # 提取三轴运动（新增）
-        tri_axis_movement = ""
-        if hasattr(shot, 'tri_axis_movement'):
-            tri_axis_movement = shot.tri_axis_movement
-        elif isinstance(shot, dict) and 'tri_axis_movement' in shot:
-            tri_axis_movement = shot['tri_axis_movement']
-        elif hasattr(shot, 'camera_movement'):
-            tri_axis_movement = shot.camera_movement
-        elif isinstance(shot, dict) and 'camera_movement' in shot:
-            tri_axis_movement = shot['camera_movement']
+        return section
+
+    def _add_camera_movement_section(self, shot: dict) -> str:
+        """添加摄像机运动部分"""
+        section = ""
         
-        if tri_axis_movement:
-            base_prompt += f"\n\nTRI-AXIS CAMERA MOVEMENT:\n{tri_axis_movement}"
-            base_prompt += "\n\nIMPLEMENT THE CAMERA MOVEMENT AS FOLLOWS:"
-            base_prompt += "\n- Identify the primary, secondary, and tertiary axes from the movement description"
-            base_prompt += "\n- Simulate realistic camera rig operation (dolly, crane, pan-tilt head)"
-            base_prompt += "\n- Ensure smooth, coordinated motion across all axes"
-            base_prompt += "\n- Match movement speed and intensity to the narrative intent"
+        tri_axis = self._extract_field(shot, 'tri_axis_movement') or self._extract_field(shot, 'camera_movement')
+        if tri_axis:
+            section += f"\n\nTRI-AXIS CAMERA MOVEMENT:\n{tri_axis}"
+            section += "\n\nIMPLEMENT THE CAMERA MOVEMENT:"
+            section += "\n- Identify all axes involved in the movement"
+            section += "\n- Simulate realistic camera rig operation (dolly, crane, pan-tilt head)"
+            section += "\n- Ensure smooth, coordinated motion across all axes"
+            section += "\n- Match movement speed and intensity to the narrative intent"
         
-        # 提取运动意图（新增）
-        narrative_intent = ""
-        if hasattr(shot, 'narrative_intent'):
-            narrative_intent = shot.narrative_intent
-        elif isinstance(shot, dict) and 'narrative_intent' in shot:
-            narrative_intent = shot['narrative_intent']
-        
+        narrative_intent = self._extract_field(shot, 'narrative_intent')
         if narrative_intent:
-            base_prompt += f"\n\nNARRATIVE INTENT: {narrative_intent}"
-            base_prompt += "\n\nEnsure the camera movement supports and reinforces this narrative intent."
+            section += f"\n\nNARRATIVE INTENT: {narrative_intent}"
+            section += "\n- Ensure the camera movement supports and reinforces this narrative intent"
         
-        # 提取结束帧意图（仅在视频生成时使用）
-        end_frame_intention = ""
-        if hasattr(shot, 'end_frame_intention'):
-            end_frame_intention = shot.end_frame_intention
-        elif isinstance(shot, dict) and 'end_frame_intention' in shot:
-            end_frame_intention = shot['end_frame_intention']
+        return section
+
+    def _add_end_frame_section(self, shot: dict) -> str:
+        """添加结束帧意图部分"""
+        section = ""
         
-        if end_frame_intention:
-            base_prompt += f"\n\nEND FRAME INTENTION (Critical for smooth tweening):\n{end_frame_intention}"
-            base_prompt += "\n\nPRECISE END FRAME CONTROL:"
-            base_prompt += "\n- The video must conclude with the exact end frame state specified above"
-            base_prompt += "\n- Use AI tweening technology to create smooth transitions from hero frame to end frame"
-            base_prompt += "\n- Ensure no visual artifacts or hallucinations during the transition"
-            base_prompt += "\n- The end frame should be ready for seamless transition to the next shot"
+        end_frame = self._extract_field(shot, 'end_frame_intention')
+        if end_frame:
+            section += f"\n\nEND FRAME INTENTION (Critical for smooth tweening):\n{end_frame}"
+            section += "\n\nPRECISE END FRAME CONTROL:"
+            section += "\n- The video must conclude with the exact end frame state specified above"
+            section += "\n- Use AI tweening technology to create smooth transitions from hero frame to end frame"
+            section += "\n- Ensure no visual artifacts or hallucinations during the transition"
+            section += "\n- The end frame should be ready for seamless transition to the next shot"
         
-        # 添加摄影器材参数
+        return section
+
+    def _add_director_note_section(self, shot: dict) -> str:
+        """添加导演备注部分"""
+        section = ""
+        
+        director_note = self._extract_field(shot, 'director_note')
+        if director_note:
+            section += f"\n\nDIRECTOR'S NOTE:\n{director_note}"
+        
+        return section
+
+    def _add_camera_rig_section(self, script: Script) -> str:
+        """添加摄影器材部分"""
+        section = ""
+        
         if script.camera_rig:
-            base_prompt += f"\n\nCAMERA RIG SPECIFICATIONS:"
-            base_prompt += f"\n- Camera: {script.camera_rig.camera}"
+            section += "\n\nCAMERA RIG SPECIFICATIONS:"
+            section += f"\n- Camera: {script.camera_rig.camera}"
             if script.camera_rig.lens:
-                base_prompt += f"\n- Lens: {script.camera_rig.lens[0]}"
+                section += f"\n- Lens: {', '.join(script.camera_rig.lens)}"
             if script.camera_rig.film_stock:
-                base_prompt += f"\n- Film Stock: {script.camera_rig.film_stock}"
+                section += f"\n- Film Stock: {script.camera_rig.film_stock}"
             if script.camera_rig.focal_length:
-                base_prompt += f"\n- Focal Length: {script.camera_rig.focal_length}"
+                section += f"\n- Focal Length: {script.camera_rig.focal_length}"
             if script.camera_rig.aperture:
-                base_prompt += f"\n- Aperture: {script.camera_rig.aperture}"
-            base_prompt += f"\n- Aspect Ratio: {script.camera_rig.aspect_ratio}"
+                section += f"\n- Aperture: {script.camera_rig.aperture}"
+            section += f"\n- Aspect Ratio: {script.camera_rig.aspect_ratio}"
+            if script.camera_rig.shutter:
+                section += f"\n- Shutter: {script.camera_rig.shutter}"
+            if script.camera_rig.texture:
+                section += f"\n- Texture: {', '.join(script.camera_rig.texture)}"
         
-        # 添加通用要求
-        base_prompt += "\n\nQUALITY REQUIREMENTS:"
-        base_prompt += "\n- Maintain high cinematic quality and smooth motion"
-        base_prompt += "\n- Ensure professional video production standards"
-        base_prompt += "\n- Coordinate all camera axes for natural, realistic movement"
-        base_prompt += "\n- Preserve visual continuity with adjacent shots"
-        base_prompt += "\n- Execute precise end frame intention for seamless tweening"
-        
-        return base_prompt
+        return section
+
+    def _add_quality_requirements(self) -> str:
+        """添加质量要求部分"""
+        section = "\n\nQUALITY REQUIREMENTS:"
+        section += "\n- Maintain high cinematic quality and smooth motion"
+        section += "\n- Ensure professional video production standards"
+        section += "\n- Coordinate all camera axes for natural, realistic movement"
+        section += "\n- Preserve visual continuity with adjacent shots"
+        section += "\n- Execute precise end frame intention for seamless tweening"
+        return section
 
     def _merge_all_videos(self, video_paths: List[str], timestamp: str) -> str:
         """

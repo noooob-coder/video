@@ -89,7 +89,8 @@ class HeroFrameGenerator:
             else:
                 # 后续镜头：使用前一张英雄帧+当前分镜剧本
                 prev_hero_frame_path = hero_frames[i - 2]
-                prompt = self._build_sequential_hero_frame_prompt(shot, i, script, shots, prev_hero_frame_path)
+                prev_shot = shots[i - 2]  # 获取前一个镜头
+                prompt = self._build_sequential_hero_frame_prompt(shot, i, script, prev_shot, prev_hero_frame_path)
                 reference_image_paths = [prev_hero_frame_path]
             
             # 输出文件名
@@ -189,16 +190,14 @@ class HeroFrameGenerator:
             str: 英文提示词
         """
         # 提取镜头数据（支持 ShotData 对象和 dict）
+        # 注意：Duration、End Frame Intention、Sound Design、Director's Note 不用于英雄帧生成，仅用于视频生成
         subject = getattr(shot, 'subject', shot.get('subject', '')) if isinstance(shot, dict) else getattr(shot, 'subject', '')
         environment = getattr(shot, 'environment', shot.get('environment', '')) if isinstance(shot, dict) else getattr(shot, 'environment', '')
         subject_env_relationship = getattr(shot, 'subject_environment_relationship', shot.get('subject_environment_relationship', '')) if isinstance(shot, dict) else getattr(shot, 'subject_environment_relationship', '')
-        duration = getattr(shot, 'duration', shot.get('duration', 6)) if isinstance(shot, dict) else getattr(shot, 'duration', 6)
         shot_type = getattr(shot, 'shot_type', shot.get('shot_type', 'Medium Shot')) if isinstance(shot, dict) else getattr(shot, 'shot_type', 'Medium Shot')
         tri_axis_movement = getattr(shot, 'tri_axis_movement', shot.get('tri_axis_movement', '')) if isinstance(shot, dict) else getattr(shot, 'tri_axis_movement', '')
         narrative_intent = getattr(shot, 'narrative_intent', shot.get('narrative_intent', '')) if isinstance(shot, dict) else getattr(shot, 'narrative_intent', '')
         visual_description = getattr(shot, 'visual_description', shot.get('visual_description', '')) if isinstance(shot, dict) else getattr(shot, 'visual_description', '')
-        end_frame_intention = getattr(shot, 'end_frame_intention', shot.get('end_frame_intention', '')) if isinstance(shot, dict) else getattr(shot, 'end_frame_intention', '')
-        director_note = getattr(shot, 'director_note', shot.get('director_note', '')) if isinstance(shot, dict) else getattr(shot, 'director_note', '')
         
         # 构建摄影器材参数
         camera_rig_text = ""
@@ -241,13 +240,12 @@ class HeroFrameGenerator:
         # 构建视觉风格信息
         visual_style_text = ""
         if script.visual_style:
-            visual_style_text = f"\n\nVISUAL STYLE:\n- Style: {script.visual_style}\n"
+            visual_style_text = f"\nVISUAL STYLE: {script.visual_style}"
         
         prompt = f"""
 Create the FIRST professional, cinema-quality hero frame for Shot 1 of 9.
 
-STORY THEME: {script.theme}
-{visual_style_text}
+STORY THEME: {script.theme}{visual_style_text}
 
 SUBJECT DEFINITION (PRIMARY FOCUS):
 {subject}
@@ -259,7 +257,6 @@ SUBJECT-ENVIRONMENT RELATIONSHIP:
 {subject_env_relationship}
 
 SHOT SPECIFICATIONS:
-- Duration: {duration} seconds
 - Shot Type: {shot_type}
 - Tri-Axis Camera Movement: {tri_axis_movement}
 - Narrative Intent: {narrative_intent}
@@ -267,10 +264,6 @@ SHOT SPECIFICATIONS:
 VISUAL DESCRIPTION:
 {visual_description}
 
-END FRAME INTENTION (SHOT ENDING STATE):
-{end_frame_intention}
-
-{f"DIRECTOR'S NOTE:{chr(10)}{director_note}" if director_note else ""}
 {mood_board_text}
 {character_text}
 {camera_rig_text}
@@ -326,24 +319,19 @@ CRITICAL REQUIREMENTS FOR FIRST FRAME:
    - Convey the emotion and atmosphere of this opening shot
    - Visual elements should establish the narrative
 
-9. END FRAME INTENTION:
-   - Position the subject and environment to match the end frame intention
-   - Ensure smooth transition to the next shot
-   - Maintain the specified framing and depth of field
-
-10. SINGLE, UNIFIED IMAGE:
+9. SINGLE, UNIFIED IMAGE:
     - Generate ONLY ONE image
     - Do NOT create multiple perspectives, reflections, or time moments
     - Do NOT generate split-screen or multi-panel layouts
     - Show the scene from ONE camera angle only
 
-11. PHYSICAL REALISM:
+10. PHYSICAL REALISM:
     - Respect laws of physics (gravity, lighting, shadows)
     - Realistic proportions and spatial relationships
     - Believable character poses and expressions
     - Natural lighting direction and shadow casting
 
-12. CINEMATOGRAPHY QUALITY:
+11. CINEMATOGRAPHY QUALITY:
     - Cinema-quality, high definition
     - Professional color grading matching the camera system
     - Sharp focus and clarity appropriate for the lens
@@ -366,7 +354,7 @@ Generate a single, professional hero frame that perfectly establishes this story
         shot: dict,
         shot_number: int,
         script: Script,
-        all_shots: List,
+        prev_shot: dict,
         prev_hero_frame_path: str
     ) -> str:
         """
@@ -380,26 +368,23 @@ Generate a single, professional hero frame that perfectly establishes this story
             shot: 当前镜头信息（ShotData 或 dict）
             shot_number: 镜头编号
             script: 完整剧本
-            all_shots: 所有镜头列表
+            prev_shot: 前一个镜头信息（ShotData 或 dict）
             prev_hero_frame_path: 前一张英雄帧的路径
             
         Returns:
             str: 英文提示词
         """
-        # 提取镜头数据（支持 ShotData 对象和 dict）
+        # 提取当前镜头数据（支持 ShotData 对象和 dict）
+        # 注意：Duration、End Frame Intention、Sound Design、Director's Note 不用于英雄帧生成，仅用于视频生成
         subject = getattr(shot, 'subject', shot.get('subject', '')) if isinstance(shot, dict) else getattr(shot, 'subject', '')
         environment = getattr(shot, 'environment', shot.get('environment', '')) if isinstance(shot, dict) else getattr(shot, 'environment', '')
         subject_env_relationship = getattr(shot, 'subject_environment_relationship', shot.get('subject_environment_relationship', '')) if isinstance(shot, dict) else getattr(shot, 'subject_environment_relationship', '')
-        duration = getattr(shot, 'duration', shot.get('duration', 6)) if isinstance(shot, dict) else getattr(shot, 'duration', 6)
         shot_type = getattr(shot, 'shot_type', shot.get('shot_type', 'Medium Shot')) if isinstance(shot, dict) else getattr(shot, 'shot_type', 'Medium Shot')
         tri_axis_movement = getattr(shot, 'tri_axis_movement', shot.get('tri_axis_movement', '')) if isinstance(shot, dict) else getattr(shot, 'tri_axis_movement', '')
         narrative_intent = getattr(shot, 'narrative_intent', shot.get('narrative_intent', '')) if isinstance(shot, dict) else getattr(shot, 'narrative_intent', '')
         visual_description = getattr(shot, 'visual_description', shot.get('visual_description', '')) if isinstance(shot, dict) else getattr(shot, 'visual_description', '')
-        end_frame_intention = getattr(shot, 'end_frame_intention', shot.get('end_frame_intention', '')) if isinstance(shot, dict) else getattr(shot, 'end_frame_intention', '')
-        director_note = getattr(shot, 'director_note', shot.get('director_note', '')) if isinstance(shot, dict) else getattr(shot, 'director_note', '')
         
         # 获取前一个镜头的信息（用于连续性）
-        prev_shot = all_shots[shot_number - 2]
         prev_subject = getattr(prev_shot, 'subject', prev_shot.get('subject', '')) if isinstance(prev_shot, dict) else getattr(prev_shot, 'subject', '')
         prev_environment = getattr(prev_shot, 'environment', prev_shot.get('environment', '')) if isinstance(prev_shot, dict) else getattr(prev_shot, 'environment', '')
         prev_visual_desc = getattr(prev_shot, 'visual_description', prev_shot.get('visual_description', '')) if isinstance(prev_shot, dict) else getattr(prev_shot, 'visual_description', '')
@@ -443,7 +428,6 @@ SUBJECT-ENVIRONMENT RELATIONSHIP:
 {subject_env_relationship}
 
 SHOT SPECIFICATIONS:
-- Duration: {duration} seconds
 - Shot Type: {shot_type}
 - Tri-Axis Camera Movement: {tri_axis_movement}
 - Narrative Intent: {narrative_intent}
@@ -451,10 +435,6 @@ SHOT SPECIFICATIONS:
 VISUAL DESCRIPTION:
 {visual_description}
 
-END FRAME INTENTION (SHOT ENDING STATE):
-{end_frame_intention}
-
-{f"DIRECTOR'S NOTE:{chr(10)}{director_note}" if director_note else ""}
 {camera_rig_text}
 
 PREVIOUS SHOT CONTEXT (FOR CONTINUITY):
@@ -505,6 +485,7 @@ CRITICAL REQUIREMENTS FOR SEQUENTIAL FRAME:
    - Maintain the visual style, color palette, and atmosphere established in previous frames
    - Ensure character consistency with the previous frame
    - Apply the specified camera rig specifications
+   - Preserve the visual language and aesthetic from Shot 1
 
 7. NARRATIVE PROGRESSION:
    - Advance the story from the previous shot
@@ -518,25 +499,20 @@ CRITICAL REQUIREMENTS FOR SEQUENTIAL FRAME:
    - Position key elements to guide the camera path naturally
    - Consider how this movement flows from the previous shot
 
-9. END FRAME INTENTION:
-   - Position the subject and environment to match the end frame intention
-   - Ensure smooth transition to the next shot
-   - Maintain the specified framing and depth of field
-
-10. SINGLE, UNIFIED IMAGE:
+9. SINGLE, UNIFIED IMAGE:
     - Generate ONLY ONE image
     - Do NOT create multiple perspectives, reflections, or time moments
     - Do NOT generate split-screen or multi-panel layouts
     - Show the scene from ONE camera angle only
 
-11. PHYSICAL REALISM:
+10. PHYSICAL REALISM:
     - Respect laws of physics (gravity, lighting, shadows)
     - Realistic proportions and spatial relationships
     - Believable character poses and expressions
     - Natural lighting direction and shadow casting
     - Maintain consistent lighting from previous frame
 
-12. CINEMATOGRAPHY QUALITY:
+11. CINEMATOGRAPHY QUALITY:
     - Cinema-quality, high definition
     - Professional color grading matching the camera system
     - Sharp focus and clarity appropriate for the lens

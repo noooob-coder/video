@@ -38,32 +38,23 @@
 
 ### 1. 剧本生成模块 ✨ (v3.5 - Subject & Environment First)
 - **ScriptGenerator**: 生成单段式剧本（9个镜头）(gpt-5.1-thinking-all)
-- **Subject & Environment 优先架构** ✨ (v3.5 新增)
+  - **单段式设计**：生成完整的 9 个镜头，无需分段
+  - 使用 v3.5 Subject & Environment First 架构
   - 每个镜头首先定义明确的主体（Subject）和环境（Environment）
-  - 主体和环境是每个镜头的基础，所有其他参数都基于此
-  - 支持4种主体类型：角色、物体、现象、群体
-  - 环境包含5个关键组件：位置类型、位置名称、环境氛围、环境细节、环境演变
-  - 定义主体-环境关系：空间关系、尺度关系、交互方式、连贯性
-  - 参考文档：[v3.5 提示词结构](docs/script_generation_prompt_v3.5.md)
+  - 所有其他参数都基于主体-环境基础
 - **完整数据流** ✨ (v3 新增)
   - 生成 12 列的完整 Markdown 表格（Subject、Environment、Duration 等）
   - 所有字段都被解析并保存到 ShotData 对象
-  - 完整的数据流从剧本生成到英雄帧生成
-  - 参考文档：[英雄帧 v3 完整集成](docs/hero_frame_v3_complete_integration.md)
+  - 完整的数据流从剧本生成到英雄帧生成到视频生成
 - **三轴运动支持**: 每个镜头包含专业的三轴叠加摄像机运动
   - 支持最多3种同时进行的摄像机运动（如：推焦 + 右摇 + 俯仰）
   - 模拟真实的物理摇臂或滑轨效果
   - 12种预设三轴运动组合（Follow Push、Orbit Ascend、Focus Intensify 等）
+  - 参考文档：[三轴运动库](docs/tri_axis_camera_movements.md)
 - **运动意图明确**: 每个镜头指定明确的叙事意图
   - 使用专业术语（如"Character Follow"、"360 Orbit"、"Emotional Intensify"）
   - 避免模糊的动词描述
   - 支持10+种叙事意图类型
-- **结束帧意图精准控制** (v3.4 新增，v3.5 增强)
-  - 为每个镜头定义精准的结束帧状态
-  - 支持 AI 补帧（Tweens）技术实现平滑过渡
-  - 10种预设结束帧意图类型（facial_close_up_landing、full_body_pose_lock 等）
-  - 仅在视频生成阶段使用，不在英雄帧生成阶段使用
-  - 参考文档：[结束帧意图库](docs/end_frame_intentions.md)
 - **JSON格式提示词**: 使用结构化JSON提示词，强调纪录片导演风格
 - **ScriptReviewer**: 审核剧本的镜头结构和时长设置
 - **智能结构**: 自动生成9镜头结构，符合叙事规律
@@ -88,10 +79,10 @@
   - **连续性优化**: 包含前一个镜头的上下文信息
   - **参考图片**: 基于情绪板+三视图生成
   - **完整数据流** ✨ (v3 新增)
-    - 使用完整的镜头元数据（Subject、Environment、Duration 等）
+    - 使用完整的镜头元数据（Subject、Environment、Shot Type 等）
     - 支持 v3.5 Subject & Environment First 架构
-    - 所有 12 个关键字段都被传递到英雄帧生成提示词
-    - 参考文档：[英雄帧 v3 完整集成](docs/hero_frame_v3_complete_integration.md)
+    - 使用 8 个关键字段：Subject、Environment、Subject-Environment Relationship、Shot Type、Tri-Axis Movement、Narrative Intent、Visual Description、Visual Style
+    - **不使用的字段**（仅用于视频生成）：Duration、End Frame Intention、Sound Design、Director's Note
 
 ### 4. 简化版九宫格生成模块 🎨 (v3.1)
 - **SimplifiedGridGenerator**: 
@@ -347,11 +338,31 @@ python test_code/test_simplified_workflow.py
 - 基于情绪板+三视图+单个镜头剧本
 - 每个镜头包含前一个镜头的上下文信息
 - 无需九宫格中间步骤
+- **使用的字段**（8个）：
+  - Subject（主体定义）
+  - Environment（环境定义）
+  - Subject-Environment Relationship（主体-环境关系）
+  - Shot Type（景别类型）
+  - Tri-Axis Movement（三轴运动）
+  - Narrative Intent（叙事意图）
+  - Visual Description（视觉描述）
+  - Visual Style（视觉风格）
+- **不使用的字段**（仅用于视频生成）：
+  - Duration（时长）
+  - End Frame Intention（结束帧意图）
+  - Sound Design（音效设计）
+  - Director's Note（导演备注）
 
 #### Stage 5-6: 视频生成和合并
 - 为每张英雄帧生成独立视频
 - 使用moviepy（Python库）合并视频
 - 自动回退到ffmpeg（如果moviepy不可用）
+- **使用所有 12 个字段**：
+  - 前 8 个字段（Subject、Environment 等）用于视觉连贯性
+  - Duration（时长）：控制视频长度
+  - End Frame Intention（结束帧意图）：精准控制结束帧状态，支持 AI 补帧
+  - Sound Design（音效设计）：指导音效生成
+  - Director's Note（导演备注）：提供额外的创意指导
 
 ### 简化版工作流（v3.1）
 
