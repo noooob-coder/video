@@ -1,5 +1,5 @@
 """
-主程序入口 - 使用简化版工作流
+主程序入口 - 使用英雄帧工作流（v3.2）
 """
 import sys
 import asyncio
@@ -12,18 +12,19 @@ load_dotenv()
 # 添加src目录到路径
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 
-from src.simplified_pipeline import generate_video_from_theme_simplified, SimplifiedPipelineConfig
+from src.hero_frame_pipeline import generate_video_with_hero_frames, HeroFramePipelineConfig
 
 
 async def main():
     """主函数"""
-    print("AI视频生成系统 v3.1 (简化版工作流)")
+    print("AI视频生成系统 v3.2 (英雄帧工作流)")
     print("=" * 60)
-    print("🚀 简化版特性:")
+    print("🚀 英雄帧工作流特性:")
     print("- 9个镜头精准控制")
-    print("- 单张九宫图设计")
-    print("- nanobanana高清提取")
-    print("- 视觉连贯性保证")
+    print("- 直接生成英雄帧（无需九宫格）")
+    print("- 每个镜头独立生成高清16:9图片")
+    print("- 质量更可控，灵活调整单个镜头")
+    print("- moviepy Python库合并视频")
     print("=" * 60)
 
     # 获取用户输入
@@ -41,41 +42,26 @@ async def main():
     # 可选：特殊要求
     special_requests = input("请输入特殊要求 (可选): ").strip()
 
-    # 可选：风格前缀
-    use_default_style = input("使用默认风格前缀 (warm cinematic, high quality)? (Y/n): ").strip().lower()
-
-    if use_default_style == 'n':
-        style_prefix = input("请输入风格前缀: ").strip()
-    else:
-        style_prefix = "warm cinematic, high quality"
-
-    # 创建简化流程配置
-    config = SimplifiedPipelineConfig(
+    # 创建英雄帧流程配置
+    config = HeroFramePipelineConfig(
         enable_rag=True,
         auto_approve=False,
         max_retry=3
     )
-
-    # 设置风格偏好
-    style_preferences = {
-        "style_prefix": style_prefix
-    }
 
     print(f"\n开始生成视频...")
     print(f"主题: {theme}")
     print(f"风格: {style}")
     if special_requests:
         print(f"特殊要求: {special_requests}")
-    print(f"风格前缀: {style_prefix}")
     print("\n" + "=" * 60)
 
     try:
-        # 执行简化工作流程
-        final_video = await generate_video_from_theme_simplified(
+        # 执行英雄帧工作流程
+        final_video = await generate_video_with_hero_frames(
             theme=theme,
             style=style,
             special_requests=special_requests,
-            style_preferences=style_preferences,
             config=config
         )
 
@@ -89,11 +75,12 @@ async def main():
         if final_video.character_view:
             print(f"👤 角色三视图: {final_video.character_view.character_view_path}")
         
-        print("\n✨ 简化工作流程特点:")
+        print("\n✨ 英雄帧工作流程特点:")
         print("- 9个镜头，每个都有独立的高清视频")
-        print("- 单张九宫图设计确保视觉连贯性")
-        print("- nanobanana直接提取高清图片")
-        print("- 支持灵活的镜头时长设置")
+        print("- 直接生成英雄帧，无需九宫格中间步骤")
+        print("- 每个镜头独立生成，质量更可控")
+        print("- 可以单独调整某个镜头，无需重新生成整体")
+        print("- 使用moviepy Python库合并视频")
         print("=" * 60)
 
     except Exception as e:

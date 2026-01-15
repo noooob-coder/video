@@ -36,8 +36,29 @@
 
 ## 核心功能
 
-### 1. 剧本生成模块
+### 1. 剧本生成模块 ✨ (v3.5 - Subject & Environment First)
 - **ScriptGenerator**: 生成单段式剧本（9个镜头）(gpt-5.1-thinking-all)
+- **Subject & Environment 优先架构** ✨ (v3.5 新增)
+  - 每个镜头首先定义明确的主体（Subject）和环境（Environment）
+  - 主体和环境是每个镜头的基础，所有其他参数都基于此
+  - 支持4种主体类型：角色、物体、现象、群体
+  - 环境包含5个关键组件：位置类型、位置名称、环境氛围、环境细节、环境演变
+  - 定义主体-环境关系：空间关系、尺度关系、交互方式、连贯性
+  - 参考文档：[v3.5 提示词结构](docs/script_generation_prompt_v3.5.md)
+- **三轴运动支持**: 每个镜头包含专业的三轴叠加摄像机运动
+  - 支持最多3种同时进行的摄像机运动（如：推焦 + 右摇 + 俯仰）
+  - 模拟真实的物理摇臂或滑轨效果
+  - 12种预设三轴运动组合（Follow Push、Orbit Ascend、Focus Intensify 等）
+- **运动意图明确**: 每个镜头指定明确的叙事意图
+  - 使用专业术语（如"Character Follow"、"360 Orbit"、"Emotional Intensify"）
+  - 避免模糊的动词描述
+  - 支持10+种叙事意图类型
+- **结束帧意图精准控制** (v3.4 新增，v3.5 增强)
+  - 为每个镜头定义精准的结束帧状态
+  - 支持 AI 补帧（Tweens）技术实现平滑过渡
+  - 10种预设结束帧意图类型（facial_close_up_landing、full_body_pose_lock 等）
+  - 仅在视频生成阶段使用，不在英雄帧生成阶段使用
+  - 参考文档：[结束帧意图库](docs/end_frame_intentions.md)
 - **JSON格式提示词**: 使用结构化JSON提示词，强调纪录片导演风格
 - **ScriptReviewer**: 审核剧本的镜头结构和时长设置
 - **智能结构**: 自动生成9镜头结构，符合叙事规律
@@ -114,6 +135,9 @@ video_generate/
 │   └── config.yaml                # 配置文件
 ├── docs/
 │   ├── hero_frame_workflow.md     # 英雄帧工作流详解（v3.2）
+│   ├── script_generation_prompt_v3.5.md # v3.5 Subject & Environment First 提示词结构（v3.5 新增）
+│   ├── tri_axis_camera_movements.md # 三轴运动库（v3.3 新增）
+│   ├── end_frame_intentions.md    # 结束帧意图库（v3.4 新增）
 │   ├── simplified_workflow.md     # 简化版工作流详解（v3.1）
 │   └── camera_movements.md        # 运镜方式库
 ├── src/
@@ -275,10 +299,27 @@ python test_code/test_simplified_workflow.py
 
 ### 英雄帧工作流（v3.2 - 推荐）
 
-#### Stage 1: 剧本生成
+#### Stage 1: 剧本生成 ✨ (v3.5 Subject & Environment First)
 - 使用JSON格式提示词
 - 强调纪录片导演风格和真实性
 - 生成9个镜头的单段式剧本
+- **Subject & Environment 优先** ✨ (v3.5 新增)
+  - 每个镜头首先定义主体（Subject）和环境（Environment）
+  - 主体定义：类型、状态、位置、外观
+  - 环境定义：位置类型、位置名称、氛围、细节、演变
+  - 主体-环境关系：空间关系、尺度关系、交互、连贯性
+  - 所有其他参数（摄像机运动、叙事意图等）都基于主体-环境基础
+  - 参考文档：[v3.5 提示词结构](docs/script_generation_prompt_v3.5.md)
+- **三轴运动**: 每个镜头包含三轴运动和运动意图
+  - 三轴运动：最多3种同时进行的摄像机运动
+  - 运动意图：明确的叙事目的（如"Character Follow"、"Emotional Intensify"）
+  - 参考文档：[三轴运动库](docs/tri_axis_camera_movements.md)
+- **结束帧意图** (v3.4 新增，v3.5 增强)
+  - 为每个镜头定义精准的结束帧状态
+  - 支持 AI 补帧（Tweens）技术实现平滑过渡
+  - 10种预设结束帧意图类型
+  - 仅在视频生成阶段使用
+  - 参考文档：[结束帧意图库](docs/end_frame_intentions.md)
 
 #### Stage 2: 情绪板生成
 - 基于剧本主题生成视觉风格指导
@@ -450,3 +491,30 @@ MIT License
 ## 联系方式
 
 项目地址：https://github.com/noooob-coder/video_generate.git
+
+
+## 版本历史
+
+- **v3.5**：Subject & Environment First 架构（当前版本）
+  - 重组提示词结构，主体和环境优先
+  - 每个镜头首先定义 Subject 和 Environment
+  - 所有其他参数基于主体-环境基础
+  - 支持下游系统（生图、视频生成）直接使用 Subject 和 Environment
+  - 参考文档：[v3.5 提示词结构](docs/script_generation_prompt_v3.5.md)
+
+- **v3.4**：结束帧意图精准控制
+  - 添加结束帧意图库（10种预设类型）
+  - 支持 AI 补帧（Tweens）技术
+  - 仅在视频生成阶段使用结束帧意图
+
+- **v3.3**：三轴摄像机运动库
+  - 添加三轴运动库（12种预设组合）
+  - 每个镜头包含三轴运动和运动意图
+
+- **v3.2**：英雄帧工作流
+  - 直接生成英雄帧，无需九宫格
+  - 使用 moviepy 合并视频
+
+- **v3.1**：简化版工作流
+  - 简化配置和流程
+  - 使用 nanobanana 提取高清图片

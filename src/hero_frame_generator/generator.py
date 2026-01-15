@@ -154,9 +154,26 @@ class HeroFrameGenerator:
         elif isinstance(shot, dict):
             shot_description = shot.get('visual_description', shot.get('description', ''))
         
-        # 提取镜头类型和运镜
+        # 提取镜头类型和三轴运动（更新为支持三轴运动）
         shot_type = getattr(shot, 'shot_type', shot.get('shot_type', 'Medium Shot')) if isinstance(shot, dict) else getattr(shot, 'shot_type', 'Medium Shot')
-        camera_movement = getattr(shot, 'camera_movement', shot.get('camera_movement', 'Static')) if isinstance(shot, dict) else getattr(shot, 'camera_movement', 'Static')
+        
+        # 优先使用三轴运动，回退到camera_movement
+        tri_axis_movement = ""
+        if hasattr(shot, 'tri_axis_movement'):
+            tri_axis_movement = shot.tri_axis_movement
+        elif isinstance(shot, dict) and 'tri_axis_movement' in shot:
+            tri_axis_movement = shot['tri_axis_movement']
+        
+        camera_movement = tri_axis_movement if tri_axis_movement else (
+            getattr(shot, 'camera_movement', shot.get('camera_movement', 'Static')) if isinstance(shot, dict) else getattr(shot, 'camera_movement', 'Static')
+        )
+        
+        # 提取运动意图（新增）
+        narrative_intent = ""
+        if hasattr(shot, 'narrative_intent'):
+            narrative_intent = shot.narrative_intent
+        elif isinstance(shot, dict) and 'narrative_intent' in shot:
+            narrative_intent = shot['narrative_intent']
         
         # 获取前一个镜头的信息（用于连续性）
         previous_context = ""
@@ -199,55 +216,71 @@ STORY THEME: {script.theme}
 CURRENT SHOT DETAILS:
 - Shot Number: {shot_number}/9
 - Shot Type: {shot_type}
-- Camera Movement: {camera_movement}
+- Tri-Axis Camera Movement: {camera_movement}
+{f"- Narrative Intent: {narrative_intent}" if narrative_intent else ""}
 - Visual Description: {shot_description}
 {previous_context}
 {camera_rig_text}
 
 CRITICAL REQUIREMENTS:
 
-1. CAMERA RIG ADHERENCE:
+1. TRI-AXIS CAMERA MOVEMENT INTERPRETATION:
+   - Analyze the tri-axis movement specification: {camera_movement}
+   - Understand the primary, secondary, and tertiary axes involved
+   - Frame the hero image to support this camera movement
+   - Ensure the composition allows for smooth, coordinated motion across all axes
+   - Position key elements to guide the camera path naturally
+
+2. NARRATIVE INTENT ALIGNMENT:
+   {f"- Narrative Intent: {narrative_intent}" if narrative_intent else "- Ensure the frame composition supports the intended camera movement"}
+   - The hero frame should be the optimal starting or key moment for this movement
+   - Composition should facilitate the intended narrative purpose
+   - Visual elements should guide the viewer's attention along the camera path
+
+3. CAMERA RIG ADHERENCE:
    - MUST simulate the exact camera and lens characteristics specified above
    - Replicate the optical properties, depth of field, and image quality of the specified equipment
    - Match the film stock grain, color science, and texture if specified
    - Maintain the specified aspect ratio precisely
 
-2. ASPECT RATIO & QUALITY:
+4. ASPECT RATIO & QUALITY:
    - Aspect ratio as specified in camera rig (or 16:9 if not specified)
    - Cinema-quality, high definition
    - Professional color grading matching the camera system
    - Sharp focus and clarity appropriate for the lens
 
-3. VISUAL CONSISTENCY:
+5. VISUAL CONSISTENCY:
    - Follow the visual style from the reference images (mood board and character views)
    - Maintain consistent color palette throughout
    - Character appearance must match the character reference exactly (if provided)
    - Lighting style should be consistent with the mood board
 
-4. PHYSICAL REALISM:
+6. PHYSICAL REALISM:
    - Respect laws of physics (gravity, lighting, shadows)
    - Realistic proportions and spatial relationships
    - Believable character poses and expressions
    - Natural lighting direction and shadow casting
    - Lens-appropriate depth of field and bokeh
 
-5. CONTINUITY (if not first shot):
+7. CONTINUITY (if not first shot):
    - Maintain visual continuity with previous shots
    - Character clothing, hairstyle, and features remain identical
    - Environment and setting stay consistent unless script indicates change
    - Lighting conditions progress naturally
 
-6. COMPOSITION:
+8. COMPOSITION FOR MOVEMENT:
    - Frame composition appropriate for {shot_type}
-   - Consider camera angle and perspective for {camera_movement}
+   - Consider how the tri-axis movement will unfold from this frame
    - Professional cinematography principles
    - Clear focal point and visual hierarchy
    - Depth of field appropriate for the specified aperture and focal length
+   - Ensure the frame allows for the specified camera movement without obstruction
 
-7. STORYTELLING:
+9. STORYTELLING:
    - Capture the key moment described in the visual description
    - Convey the emotion and atmosphere of this specific shot
    - Support the narrative progression (shot {shot_number} of 9)
+   - Visual elements should support the narrative intent
    - Visual elements should advance the story
 
 REFERENCE GUIDANCE:

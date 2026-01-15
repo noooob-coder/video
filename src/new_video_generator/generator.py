@@ -171,7 +171,7 @@ class NewVideoGenerator:
 
     def _build_video_prompt(self, shot: dict, shot_number: int, script: Script) -> str:
         """
-        构建视频生成提示词
+        构建视频生成提示词（包含三轴运动、运动意图和结束帧意图）
         
         Args:
             shot: 镜头信息
@@ -182,45 +182,98 @@ class NewVideoGenerator:
             str: 视频生成提示词
         """
         # 基础提示词
-        base_prompt = f"Generate a cinematic video based on this storyboard frame. Shot {shot_number}:"
+        base_prompt = f"Generate a cinematic video for Shot {shot_number}/9 based on this storyboard frame."
         
-        # 添加镜头描述
+        # 提取镜头描述
+        visual_description = ""
         if hasattr(shot, 'visual_description'):
-            base_prompt += f" {shot.visual_description}"
+            visual_description = shot.visual_description
         elif isinstance(shot, dict) and 'visual_description' in shot:
-            base_prompt += f" {shot['visual_description']}"
+            visual_description = shot['visual_description']
         elif hasattr(shot, 'description'):
-            base_prompt += f" {shot.description}"
+            visual_description = shot.description
         elif isinstance(shot, dict) and 'description' in shot:
-            base_prompt += f" {shot['description']}"
+            visual_description = shot['description']
         
-        # 添加镜头类型
+        if visual_description:
+            base_prompt += f"\n\nVISUAL DESCRIPTION: {visual_description}"
+        
+        # 提取镜头类型
+        shot_type = ""
         if hasattr(shot, 'shot_type'):
-            base_prompt += f" Shot type: {shot.shot_type}."
+            shot_type = shot.shot_type
         elif isinstance(shot, dict) and 'shot_type' in shot:
-            base_prompt += f" Shot type: {shot['shot_type']}."
+            shot_type = shot['shot_type']
         
-        # 添加摄像机运动
-        if hasattr(shot, 'camera_movement'):
-            base_prompt += f" Camera movement: {shot.camera_movement}."
+        if shot_type:
+            base_prompt += f"\nSHOT TYPE: {shot_type}"
+        
+        # 提取三轴运动（新增）
+        tri_axis_movement = ""
+        if hasattr(shot, 'tri_axis_movement'):
+            tri_axis_movement = shot.tri_axis_movement
+        elif isinstance(shot, dict) and 'tri_axis_movement' in shot:
+            tri_axis_movement = shot['tri_axis_movement']
+        elif hasattr(shot, 'camera_movement'):
+            tri_axis_movement = shot.camera_movement
         elif isinstance(shot, dict) and 'camera_movement' in shot:
-            base_prompt += f" Camera movement: {shot['camera_movement']}."
+            tri_axis_movement = shot['camera_movement']
+        
+        if tri_axis_movement:
+            base_prompt += f"\n\nTRI-AXIS CAMERA MOVEMENT:\n{tri_axis_movement}"
+            base_prompt += "\n\nIMPLEMENT THE CAMERA MOVEMENT AS FOLLOWS:"
+            base_prompt += "\n- Identify the primary, secondary, and tertiary axes from the movement description"
+            base_prompt += "\n- Simulate realistic camera rig operation (dolly, crane, pan-tilt head)"
+            base_prompt += "\n- Ensure smooth, coordinated motion across all axes"
+            base_prompt += "\n- Match movement speed and intensity to the narrative intent"
+        
+        # 提取运动意图（新增）
+        narrative_intent = ""
+        if hasattr(shot, 'narrative_intent'):
+            narrative_intent = shot.narrative_intent
+        elif isinstance(shot, dict) and 'narrative_intent' in shot:
+            narrative_intent = shot['narrative_intent']
+        
+        if narrative_intent:
+            base_prompt += f"\n\nNARRATIVE INTENT: {narrative_intent}"
+            base_prompt += "\n\nEnsure the camera movement supports and reinforces this narrative intent."
+        
+        # 提取结束帧意图（仅在视频生成时使用）
+        end_frame_intention = ""
+        if hasattr(shot, 'end_frame_intention'):
+            end_frame_intention = shot.end_frame_intention
+        elif isinstance(shot, dict) and 'end_frame_intention' in shot:
+            end_frame_intention = shot['end_frame_intention']
+        
+        if end_frame_intention:
+            base_prompt += f"\n\nEND FRAME INTENTION (Critical for smooth tweening):\n{end_frame_intention}"
+            base_prompt += "\n\nPRECISE END FRAME CONTROL:"
+            base_prompt += "\n- The video must conclude with the exact end frame state specified above"
+            base_prompt += "\n- Use AI tweening technology to create smooth transitions from hero frame to end frame"
+            base_prompt += "\n- Ensure no visual artifacts or hallucinations during the transition"
+            base_prompt += "\n- The end frame should be ready for seamless transition to the next shot"
         
         # 添加摄影器材参数
         if script.camera_rig:
-            base_prompt += f" Shot with {script.camera_rig.camera}"
+            base_prompt += f"\n\nCAMERA RIG SPECIFICATIONS:"
+            base_prompt += f"\n- Camera: {script.camera_rig.camera}"
             if script.camera_rig.lens:
-                base_prompt += f" using {script.camera_rig.lens[0]}"
+                base_prompt += f"\n- Lens: {script.camera_rig.lens[0]}"
             if script.camera_rig.film_stock:
-                base_prompt += f", {script.camera_rig.film_stock} film stock"
+                base_prompt += f"\n- Film Stock: {script.camera_rig.film_stock}"
             if script.camera_rig.focal_length:
-                base_prompt += f", focal length {script.camera_rig.focal_length}"
+                base_prompt += f"\n- Focal Length: {script.camera_rig.focal_length}"
             if script.camera_rig.aperture:
-                base_prompt += f", aperture {script.camera_rig.aperture}"
-            base_prompt += "."
+                base_prompt += f"\n- Aperture: {script.camera_rig.aperture}"
+            base_prompt += f"\n- Aspect Ratio: {script.camera_rig.aspect_ratio}"
         
         # 添加通用要求
-        base_prompt += " Maintain high cinematic quality, smooth motion, and professional video production standards."
+        base_prompt += "\n\nQUALITY REQUIREMENTS:"
+        base_prompt += "\n- Maintain high cinematic quality and smooth motion"
+        base_prompt += "\n- Ensure professional video production standards"
+        base_prompt += "\n- Coordinate all camera axes for natural, realistic movement"
+        base_prompt += "\n- Preserve visual continuity with adjacent shots"
+        base_prompt += "\n- Execute precise end frame intention for seamless tweening"
         
         return base_prompt
 
