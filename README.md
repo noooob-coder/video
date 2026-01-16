@@ -4,41 +4,29 @@
 
 本项目是一个基于AI的自动化视频生成系统，使用多个先进AI模型，实现从剧本到视频的全流程专业级生成。
 
-### 英雄帧工作流（v3.2 - 最新）🚀
+### 🚀 当前推荐：英雄帧工作流（v3.2 + CRAG）
 
 ```
-剧本(9镜头) → 情绪板+三视图 → 直接生成9张英雄帧 → 9个视频 → 合并(moviepy)
-     ↓              ↓                  ↓              ↓           ↓
- 单段式剧本    视觉基础建立    每个镜头独立生成高清帧   独立视频   Python合并
+剧本(9镜头+CRAG) → 情绪板+三视图 → 直接生成9张英雄帧 → 9个视频 → 合并(moviepy)
+     ↓                  ↓                  ↓              ↓           ↓
+ CRAG知识增强      视觉基础建立    每个镜头独立生成高清帧   独立视频   Python合并
 ```
 
 **核心特点**：
+- **CRAG 知识增强**：剧本生成使用知识检索，质量更高
 - **去除九宫格**：直接为每个镜头生成英雄帧，无需九宫格中间步骤
 - **质量可控**：每个镜头独立生成，质量更高更可控
 - **灵活调整**：可以单独调整某个镜头，无需重新生成整体
 - **moviepy合并**：使用Python库替代ffmpeg命令行，更易集成
-- **连续性优化**：每个镜头包含前一个镜头的上下文信息
-
-### 简化版工作流（v3.1）
-
-```
-第一份剧本(9镜头) → 情绪板+三视图 → 一张九宫图 → nanobanana依次提取9张高清图片 → 9个视频 → 合并
-        ↓                ↓              ↓                    ↓                    ↓        ↓
-    只生成前9镜头    视觉基础建立    3x3网格布局      AI智能提取并优化          独立视频   最终合成
-```
-
-**核心特点**：
-- **快速迭代**：只生成9个镜头，处理速度快
-- **一步提取**：nanobanana直接提取并优化，无需PIL切割
-- **JSON提示词**：使用结构化的英文JSON提示词，提取精度更高
-- **成本优化**：API调用次数大幅减少
-- **真实感优先**：强调摄影级真实感和纪录片风格
+- **连续性优化**：三层输入模型确保视觉连贯性
 
 ## 核心功能
 
-### 1. 剧本生成模块 ✨ (v3.5 - Subject & Environment First)
-- **ScriptGenerator**: 生成单段式剧本（9个镜头）(gpt-5.1-thinking-all)
+### 1. 剧本生成模块 ✨ (v3.5 - Subject & Environment First + CRAG)
+- **ScriptGeneratorWithCRAG**: 生成单段式剧本（9个镜头）(gpt-5.1-thinking-all + CRAG)
+  - **CRAG 知识增强** ✨：使用知识检索增强剧本生成质量
   - **单段式设计**：生成完整的 9 个镜头，无需分段
+  - **简化提示词** ✨ (v3.5.1 修复)：使用简洁明确的提示词，确保 LLM 输出标准 Markdown 表格格式
   - 使用 v3.5 Subject & Environment First 架构
   - 每个镜头首先定义明确的主体（Subject）和环境（Environment）
   - 所有其他参数都基于主体-环境基础
@@ -70,28 +58,19 @@
 - **摄影级真实感**: 强调photorealistic、8k、National Geographic级别质量
 - **多图生图**: 基于情绪板图片生成风格一致的三视图
 
-### 4. 英雄帧生成模块 🎨 (v3.2 - 推荐)
+### 4. 英雄帧生成模块 🎨 (v3.2 - 当前推荐)
 - **HeroFrameGenerator**: 
   - **直接生成英雄帧**: 为每个镜头独立生成高清16:9图片
   - **无需九宫格**: 去除九宫格中间步骤，流程更简洁
   - **质量可控**: 每个镜头独立生成，质量更高
   - **灵活调整**: 可以单独重新生成某个镜头
-  - **连续性优化**: 包含前一个镜头的上下文信息
+  - **连续性优化**: 三层输入模型（前一帧图像 + 前一帧结束状态 + 当前镜头剧本）
   - **参考图片**: 基于情绪板+三视图生成
   - **完整数据流** ✨ (v3 新增)
     - 使用完整的镜头元数据（Subject、Environment、Shot Type 等）
     - 支持 v3.5 Subject & Environment First 架构
     - 使用 8 个关键字段：Subject、Environment、Subject-Environment Relationship、Shot Type、Tri-Axis Movement、Narrative Intent、Visual Description、Visual Style
     - **不使用的字段**（仅用于视频生成）：Duration、End Frame Intention、Sound Design、Director's Note
-
-### 4. 简化版九宫格生成模块 🎨 (v3.1)
-- **SimplifiedGridGenerator**: 
-  - **一张九宫图**: 基于情绪板+三视图+9个镜头生成3x3网格
-  - **nanobanana直接提取**: 依次提取9张高清图片，无需PIL切割
-  - **JSON格式提示词**: 使用结构化的英文JSON提示词，明确指定提取位置
-  - **参考图片绝对优先**: 强调三视图和情绪板的绝对优先级
-  - **一步到位**: 提取和优化在一个步骤中完成
-  - **物理和逻辑约束**: 确保视觉连贯性和物理真实性
 
 ### 5. 视频生成模块 🎬
 - **NewVideoGenerator**: 9个独立视频生成
@@ -102,16 +81,13 @@
   - **VideoMerger**: 专门的视频合并工具类
 
 ### 6. 流水线模块 🚀
-- **HeroFramePipeline** (v3.2 - 推荐): 英雄帧端到端流水线
+- **HeroFramePipeline** (v3.2 - 当前推荐): 英雄帧端到端流水线
+  - **CRAG 集成**: 剧本生成使用知识检索增强
   - **直接生成**: 无需九宫格，直接生成英雄帧
   - **更简洁**: 减少一个生成步骤
   - **更灵活**: 可以单独调整某个镜头
   - **moviepy集成**: 使用Python库合并视频
-
-- **SimplifiedPipeline** (v3.1): 简化版端到端流水线
-  - **简化配置**: 更简洁的配置选项
-  - **错误处理**: 完善的异常处理和占位机制
-  - **进度跟踪**: 详细的执行进度日志
+  - **配置选项**: 支持启用/禁用 CRAG
 
 ### 7. Web界面系统 🌐
 #### 后端API服务
@@ -214,7 +190,17 @@ DEEPSEEK_API_KEY=your_deepseek_api_key
 GOOGLE_API_KEY=your_google_api_key
 ```
 
-### 3. 运行主程序
+### 3. 构建知识库（可选，用于 CRAG）
+
+```bash
+# 构建所有知识库
+python scripts/build_knowledge_base.py --type all
+
+# 或只构建剧本知识库
+python scripts/build_knowledge_base.py --type script
+```
+
+### 4. 运行主程序
 
 ```bash
 python main.py
@@ -222,18 +208,18 @@ python main.py
 
 **注意**：系统不再提供默认的视觉风格值。用户需要在提示时明确输入视觉风格，或留空以让AI自动选择。
 
-### 4. 使用示例
+### 5. 使用示例
 
-#### 方式1: 使用英雄帧工作流（v3.2 - 推荐）
+#### 方式1: 使用英雄帧工作流（v3.2 - 推荐，带 CRAG）
 
 ```python
 from src.hero_frame_pipeline import HeroFramePipeline, HeroFramePipelineConfig
 import asyncio
 
 async def main():
-    # 创建配置
+    # 创建配置（CRAG 默认启用）
     config = HeroFramePipelineConfig(
-        enable_rag=True,
+        enable_rag=True,      # 启用 CRAG 知识增强
         auto_approve=False,
         max_retry=3
     )
@@ -254,59 +240,22 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-#### 方式2: 使用简化版工作流（v3.1）
-
-```python
-from src.simplified_pipeline import generate_video_from_theme_simplified, SimplifiedPipelineConfig
-import asyncio
-
-async def main():
-    # 创建配置
-    config = SimplifiedPipelineConfig(
-        enable_rag=True,
-        auto_approve=False,
-        max_retry=3
-    )
-    
-    # 设置风格偏好
-    style_preferences = {
-        "style_prefix": "warm cinematic, high quality, photorealistic"
-    }
-    
-    # 生成视频
-    final_video = await generate_video_from_theme_simplified(
-        theme="一只橘猫在阳光下打盹",
-        style="cinematic",
-        special_requests="强调真实感和温馨氛围",
-        style_preferences=style_preferences,
-        config=config
-    )
-    
-    print(f"视频生成完成: {final_video.final_video_path}")
-
-if __name__ == "__main__":
-    asyncio.run(main())
-```
-
-#### 方式3: 运行测试脚本
+#### 方式2: 运行测试脚本
 
 ```bash
 # 测试英雄帧工作流（推荐）
 python test_code/test_hero_frame_workflow.py
-
-# 测试简化版工作流
-python test_code/test_simplified_workflow.py
 ```
 
 ## 工作流程详解
 
-### 英雄帧工作流（v3.2 - 推荐）
+### 英雄帧工作流（v3.2 + CRAG - 当前推荐）
 
-#### Stage 1: 剧本生成 ✨ (v3.5 Subject & Environment First)
-- 使用JSON格式提示词
-- 强调纪录片导演风格和真实性
+#### Stage 1: 剧本生成 + CRAG ✨
+- 使用 ScriptGeneratorWithCRAG
+- CRAG 知识检索增强剧本质量
 - 生成9个镜头的单段式剧本
-- **Subject & Environment 优先** ✨ (v3.5 新增)
+- **Subject & Environment 优先** ✨ (v3.5)
   - 每个镜头首先定义主体（Subject）和环境（Environment）
   - 主体定义：类型、状态、位置、外观
   - 环境定义：位置类型、位置名称、氛围、细节、演变
@@ -336,7 +285,10 @@ python test_code/test_simplified_workflow.py
 #### Stage 4: 英雄帧生成
 - **直接为每个镜头生成高清16:9英雄帧**
 - 基于情绪板+三视图+单个镜头剧本
-- 每个镜头包含前一个镜头的上下文信息
+- 三层输入模型确保连续性：
+  1. 前一个英雄帧的图像
+  2. 前一个镜头的结束帧意图（End Frame Intention）
+  3. 当前镜头的完整剧本信息
 - 无需九宫格中间步骤
 - **使用的字段**（8个）：
   - Subject（主体定义）
@@ -363,20 +315,6 @@ python test_code/test_simplified_workflow.py
   - End Frame Intention（结束帧意图）：精准控制结束帧状态，支持 AI 补帧
   - Sound Design（音效设计）：指导音效生成
   - Director's Note（导演备注）：提供额外的创意指导
-
-### 简化版工作流（v3.1）
-
-#### Stage 1-3: 同上
-
-#### Stage 4-5: 简化版九宫格工作流
-- 生成一张3x3九宫图
-- 使用nanobanana依次提取9张高清图片
-- JSON格式提示词确保提取精度
-- 参考图片（三视图+情绪板）具有绝对优先级
-
-#### Stage 6-7: 视频生成和合并
-- 为每张图片生成独立视频
-- 使用FFmpeg合并为最终视频
 
 ## 配置说明
 
@@ -518,20 +456,20 @@ MIT License
 
 ## 版本历史
 
-- **v3.5**：Subject & Environment First 架构（当前版本）
+- **v3.5.1**：剧本生成提示词优化（当前版本）
+  - 简化剧本生成提示词，移除冗余的 JSON 结构
+  - 确保 LLM 输出标准 Markdown 表格格式
+  - 改进表格解析器，正确提取所有 9 个镜头
+  - 修复了之前只能提取 6-7 个镜头的问题
+
+- **v3.5**：Subject & Environment First 架构 + CRAG 集成
   - 重组提示词结构，主体和环境优先
   - 每个镜头首先定义 Subject 和 Environment
   - 所有其他参数基于主体-环境基础
   - 支持下游系统（生图、视频生成）直接使用 Subject 和 Environment
-  - 参考文档：[v3.5 提示词结构](docs/script_generation_prompt_v3.5.md)
-
-- **v3 (完整数据流集成)**：英雄帧生成完整数据流
-  - 实现从剧本生成到英雄帧生成的完整数据流
-  - 所有 12 个关键字段都被传递和使用
-  - 新增 ShotData 数据模型支持结构化镜头数据
-  - 改进剧本解析器以提取所有表格列
-  - 改进英雄帧生成器以使用完整的镜头元数据
-  - 参考文档：[英雄帧 v3 完整集成](docs/hero_frame_v3_complete_integration.md)
+  - **CRAG 集成**：HeroFramePipeline 使用 ScriptGeneratorWithCRAG
+  - 剧本生成使用知识检索增强质量
+  - 参考文档：[v3.5 提示词结构](docs/script_generation_prompt_v3.5.md)、[CRAG 集成](docs/crag_script_generation.md)
 
 - **v3.4**：结束帧意图精准控制
   - 添加结束帧意图库（10种预设类型）
@@ -545,7 +483,12 @@ MIT License
 - **v3.2**：英雄帧工作流
   - 直接生成英雄帧，无需九宫格
   - 使用 moviepy 合并视频
+  - 三层输入模型确保连续性
 
-- **v3.1**：简化版工作流
-  - 简化配置和流程
-  - 使用 nanobanana 提取高清图片
+- **v3 (完整数据流集成)**：英雄帧生成完整数据流
+  - 实现从剧本生成到英雄帧生成的完整数据流
+  - 所有 12 个关键字段都被传递和使用
+  - 新增 ShotData 数据模型支持结构化镜头数据
+  - 改进剧本解析器以提取所有表格列
+  - 改进英雄帧生成器以使用完整的镜头元数据
+  - 参考文档：[英雄帧 v3 完整集成](docs/hero_frame_v3_complete_integration.md)

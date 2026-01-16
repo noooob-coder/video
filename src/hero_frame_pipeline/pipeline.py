@@ -8,7 +8,7 @@ import logging
 from datetime import datetime
 
 from ..models import Script, MoodBoard, CharacterView, FinalVideo, ReviewStatus
-from ..script_generator.stage3_script import ScriptGenerator
+from ..script_generator.stage3_script import ScriptGeneratorWithCRAG
 from ..mood_board_generator import MoodBoardGenerator
 from ..character_view_generator import CharacterViewGenerator
 from ..hero_frame_generator import HeroFrameGenerator
@@ -45,7 +45,8 @@ class HeroFramePipeline:
         self.config = config or HeroFramePipelineConfig()
         
         # 初始化各个组件
-        self.script_generator = ScriptGenerator()
+        # 使用 CRAG 增强的剧本生成器
+        self.script_generator = ScriptGeneratorWithCRAG(use_crag=self.config.enable_rag)
         self.script_reviewer = RAGScriptReviewer()
         self.camera_rig_selector = CameraRigSelector()
         self.mood_board_generator = MoodBoardGenerator()
@@ -54,7 +55,7 @@ class HeroFramePipeline:
         self.video_generator = NewVideoGenerator()
         self.subject_analyzer = SubjectAnalyzer()
         
-        print("✓ 英雄帧流水线初始化完成")
+        print("✓ 英雄帧流水线初始化完成（CRAG 已启用）" if self.config.enable_rag else "✓ 英雄帧流水线初始化完成")
     
     async def generate_video_from_theme(
         self, 

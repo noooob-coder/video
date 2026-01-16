@@ -362,7 +362,12 @@ Generate a single, professional hero frame that perfectly establishes this story
         
         使用完整的镜头元数据（Subject、Environment、Duration 等）
         
-        逻辑：根据前一张英雄帧+本分镜剧本生成当前英雄帧
+        逻辑：根据前一张英雄帧 + 前一个镜头的结束帧信息 + 当前镜头剧本生成当前英雄帧
+        
+        关键输入：
+        1. 前一个英雄帧的图像（参考）
+        2. 前一个镜头的结束帧意图（End Frame Intention）- 定义前一帧的结束状态
+        3. 当前镜头的完整剧本信息 - 定义当前帧的内容
         
         Args:
             shot: 当前镜头信息（ShotData 或 dict）
@@ -375,7 +380,6 @@ Generate a single, professional hero frame that perfectly establishes this story
             str: 英文提示词
         """
         # 提取当前镜头数据（支持 ShotData 对象和 dict）
-        # 注意：Duration、End Frame Intention、Sound Design、Director's Note 不用于英雄帧生成，仅用于视频生成
         subject = getattr(shot, 'subject', shot.get('subject', '')) if isinstance(shot, dict) else getattr(shot, 'subject', '')
         environment = getattr(shot, 'environment', shot.get('environment', '')) if isinstance(shot, dict) else getattr(shot, 'environment', '')
         subject_env_relationship = getattr(shot, 'subject_environment_relationship', shot.get('subject_environment_relationship', '')) if isinstance(shot, dict) else getattr(shot, 'subject_environment_relationship', '')
@@ -388,6 +392,9 @@ Generate a single, professional hero frame that perfectly establishes this story
         prev_subject = getattr(prev_shot, 'subject', prev_shot.get('subject', '')) if isinstance(prev_shot, dict) else getattr(prev_shot, 'subject', '')
         prev_environment = getattr(prev_shot, 'environment', prev_shot.get('environment', '')) if isinstance(prev_shot, dict) else getattr(prev_shot, 'environment', '')
         prev_visual_desc = getattr(prev_shot, 'visual_description', prev_shot.get('visual_description', '')) if isinstance(prev_shot, dict) else getattr(prev_shot, 'visual_description', '')
+        
+        # 获取前一个镜头的结束帧意图（关键：定义前一帧的结束状态）
+        prev_end_frame_intention = getattr(prev_shot, 'end_frame_intention', prev_shot.get('end_frame_intention', '')) if isinstance(prev_shot, dict) else getattr(prev_shot, 'end_frame_intention', '')
         
         # 构建摄影器材参数
         camera_rig_text = ""
@@ -412,11 +419,37 @@ Generate a single, professional hero frame that perfectly establishes this story
         if script.visual_style:
             visual_style_text = f"\n\nVISUAL STYLE:\n- Style: {script.visual_style}\n"
         
+        # 构建前一帧的结束状态信息（关键）
+        prev_end_frame_text = ""
+        if prev_end_frame_intention:
+            prev_end_frame_text = f"""
+PREVIOUS SHOT END FRAME STATE (CRITICAL FOR CONTINUITY):
+- End Frame Intention: {prev_end_frame_intention}
+- This defines the exact state of the subject and environment at the END of Shot {shot_number - 1}
+- Your current frame MUST BEGIN from this exact end state
+- The subject's position, expression, and state MUST match this end frame intention
+- The environment MUST reflect the state described in the end frame intention
+"""
+        
         prompt = f"""
 Create the NEXT professional, cinema-quality hero frame for Shot {shot_number} of 9.
 
+GENERATION BASIS:
+This frame is generated based on THREE key inputs:
+1. Previous Hero Frame Image: The visual output of Shot {shot_number - 1} (provided as reference)
+2. Previous Shot End Frame Intention: The defined end state of Shot {shot_number - 1}
+3. Current Shot Script: The complete specifications for Shot {shot_number}
+
 STORY THEME: {script.theme}
 {visual_style_text}
+
+PREVIOUS SHOT CONTEXT (FOUNDATION FOR THIS FRAME):
+- Previous Subject: {prev_subject}
+- Previous Environment: {prev_environment}
+- Previous Visual Description: {prev_visual_desc}
+{prev_end_frame_text}
+
+CURRENT SHOT SPECIFICATIONS:
 
 SUBJECT DEFINITION (PRIMARY FOCUS):
 {subject}
@@ -437,82 +470,89 @@ VISUAL DESCRIPTION:
 
 {camera_rig_text}
 
-PREVIOUS SHOT CONTEXT (FOR CONTINUITY):
-- Previous Subject: {prev_subject}
-- Previous Environment: {prev_environment}
-- Previous Visual Description: {prev_visual_desc}
-- Previous Hero Frame: Provided as reference image
-- CRITICAL: Maintain visual continuity with the previous frame
-
 CRITICAL REQUIREMENTS FOR SEQUENTIAL FRAME:
 
-1. SUBJECT DEFINITION ADHERENCE:
+1. PREVIOUS FRAME AS STARTING POINT:
+   - Use the previous hero frame image as the visual foundation
+   - The current frame MUST logically follow from the previous frame
+   - Subject position, appearance, and state MUST align with previous frame's end state
+   - Environment MUST show logical progression from previous frame
+
+2. END FRAME INTENTION ADHERENCE (CRITICAL):
+   - The previous shot's End Frame Intention defines the starting state for this frame
+   - Subject state at the END of Shot {shot_number - 1}: {prev_end_frame_intention if prev_end_frame_intention else 'See previous hero frame'}
+   - Your frame MUST BEGIN from this exact state
+   - Do NOT create discontinuity or unexplained changes
+   - Ensure smooth visual transition from previous frame's end state
+
+3. CURRENT SHOT SUBJECT DEFINITION:
    - Subject Type: {subject.split(chr(10))[0] if subject else 'Unknown'}
-   - Position the subject exactly as specified in the Subject Definition
+   - Position the subject exactly as specified in the current Subject Definition
    - Match all visual characteristics (appearance, state, position)
    - Ensure the subject is the clear focal point of the frame
    - Maintain character consistency with the previous frame
 
-2. ENVIRONMENT DEFINITION ADHERENCE:
-   - Create the exact environment specified in the Environment Definition
+4. CURRENT SHOT ENVIRONMENT DEFINITION:
+   - Create the exact environment specified in the current Environment Definition
    - Match the location type, name, mood, and details
    - Ensure environmental elements support the subject
    - Apply the specified lighting and atmospheric conditions
-   - Maintain environment consistency unless script indicates change
+   - Show logical environmental progression from previous frame
 
-3. SUBJECT-ENVIRONMENT RELATIONSHIP:
+5. SUBJECT-ENVIRONMENT RELATIONSHIP:
    - Position the subject relative to the environment as specified
    - Maintain the correct spatial and scale relationships
    - Show how the subject interacts with environmental elements
    - Ensure the relationship supports the narrative intent
    - Maintain continuity with the previous shot's relationship
 
-4. VISUAL CONTINUITY WITH PREVIOUS FRAME:
-   - Use the previous hero frame as the visual foundation
-   - Maintain character appearance exactly as shown in previous frame
-   - Preserve environment consistency unless script indicates change
-   - Ensure smooth visual progression from previous shot
-   - Character clothing, hairstyle, and features MUST remain identical
-
-5. CHARACTER CONSISTENCY:
+6. CHARACTER CONSISTENCY:
    - Character appearance MUST match the previous frame exactly
    - Do NOT modify any aspect of the character's appearance
    - Maintain the same facial features, hair, clothing, and accessories
    - Preserve the character's physical state and condition
+   - Ensure seamless visual continuity
 
-6. VISUAL STYLE ADHERENCE:
+7. VISUAL CONTINUITY WITH PREVIOUS FRAME:
+   - Use the previous hero frame as the primary visual reference
+   - Maintain character appearance exactly as shown in previous frame
+   - Preserve environment consistency unless script indicates change
+   - Ensure smooth visual progression from previous shot
+   - Maintain consistent lighting and color grading
+
+8. VISUAL STYLE ADHERENCE:
    - Follow the specified visual style: {script.visual_style if script.visual_style else 'Professional cinematography'}
    - Maintain the visual style, color palette, and atmosphere established in previous frames
-   - Ensure character consistency with the previous frame
    - Apply the specified camera rig specifications
    - Preserve the visual language and aesthetic from Shot 1
 
-7. NARRATIVE PROGRESSION:
+9. NARRATIVE PROGRESSION:
    - Advance the story from the previous shot
    - Implement the visual description for this specific shot
    - Support the narrative intent of this moment: {narrative_intent}
    - Create smooth visual storytelling progression
+   - Show clear cause-and-effect relationship with previous frame
 
-8. TRI-AXIS CAMERA MOVEMENT INTERPRETATION:
-   - Frame the hero image to support the specified camera movement: {tri_axis_movement}
-   - Ensure composition allows for smooth, coordinated motion across all axes
-   - Position key elements to guide the camera path naturally
-   - Consider how this movement flows from the previous shot
+10. TRI-AXIS CAMERA MOVEMENT INTERPRETATION:
+    - Frame the hero image to support the specified camera movement: {tri_axis_movement}
+    - Ensure composition allows for smooth, coordinated motion across all axes
+    - Position key elements to guide the camera path naturally
+    - Consider how this movement flows from the previous shot
 
-9. SINGLE, UNIFIED IMAGE:
+11. SINGLE, UNIFIED IMAGE:
     - Generate ONLY ONE image
     - Do NOT create multiple perspectives, reflections, or time moments
     - Do NOT generate split-screen or multi-panel layouts
     - Show the scene from ONE camera angle only
 
-10. PHYSICAL REALISM:
+12. PHYSICAL REALISM:
     - Respect laws of physics (gravity, lighting, shadows)
     - Realistic proportions and spatial relationships
     - Believable character poses and expressions
     - Natural lighting direction and shadow casting
     - Maintain consistent lighting from previous frame
 
-11. CINEMATOGRAPHY QUALITY:
+13. CINEMATOGRAPHY QUALITY:
     - Cinema-quality, high definition
     - Professional color grading matching the camera system
     - Sharp focus and clarity appropriate for the lens
@@ -520,13 +560,19 @@ CRITICAL REQUIREMENTS FOR SEQUENTIAL FRAME:
     - Maintain visual style consistency with previous frame
 
 REFERENCE GUIDANCE:
-- Use the previous hero frame as the primary reference for visual continuity
-- Maintain the visual style, color palette, and atmosphere established in previous frames
-- Ensure character consistency with the previous frame
-- Apply the camera rig specifications to achieve the authentic look of the specified equipment
+- PRIMARY REFERENCE: Use the previous hero frame image as the visual foundation
+- CONTINUITY ANCHOR: The previous shot's End Frame Intention defines where this frame begins
+- CURRENT SPECIFICATIONS: Implement the current shot's Subject, Environment, and specifications
+- PROGRESSION: Show logical narrative and visual progression from previous frame to current frame
+- CONSISTENCY: Maintain character, environment, and visual style consistency throughout
 
 OUTPUT:
-Generate a single, professional hero frame that continues the story seamlessly from the previous frame, maintaining visual consistency while advancing the narrative and implementing the specified camera movement. The frame must embody the Subject, Environment, and their relationship as specified, supporting the narrative intent and visual style.
+Generate a single, professional hero frame that:
+1. Begins from the exact end state of the previous frame (as defined by End Frame Intention)
+2. Implements the current shot's complete specifications (Subject, Environment, Shot Type, etc.)
+3. Maintains seamless visual continuity with the previous frame
+4. Advances the narrative while preserving visual consistency
+5. Supports the specified camera movement and narrative intent
 """
         
         return prompt.strip()

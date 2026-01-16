@@ -28,6 +28,9 @@ from .web_search import WebSearcher, MockWebSearcher
 from .conceptual_loader import ConceptualKnowledgeLoader, build_conceptual_knowledge_base
 from .conceptual_retriever import ConceptualRetriever, QueryIntent
 
+# 剧本设计专用
+from .script_retriever import ScriptRetriever
+
 __all__ = [
     # 基础RAG
     "KnowledgeBase",
@@ -48,4 +51,6 @@ __all__ = [
     "ConceptualRetriever",
     "QueryIntent",
     "build_conceptual_knowledge_base",
+    # 剧本设计
+    "ScriptRetriever",
 ]
