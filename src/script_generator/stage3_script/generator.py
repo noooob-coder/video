@@ -68,182 +68,45 @@ class ScriptGenerator(IGenerator):
         """
         system_prompt = self._prompt_manager.get("script_generator")
 
-        # 构建 v3.5 Subject & Environment First 结构化JSON提示词
-        user_message = f"""Generate a 9-shot storyboard script using the v3.5 Subject & Environment First architecture:
+        # 构建简化且强制性的提示词，确保输出标准 Markdown 表格
+        user_message = f"""You are a professional film director. Generate EXACTLY 9 shots for a storyboard.
 
-{{
-  "meta": {{
-    "role": "Professional Director & Cinematographer",
-    "experience_level": "Expert in Visual Storytelling & Subject-Environment Dynamics",
-    "specialty": [
-      "Subject-Environment Analysis",
-      "Spatial Composition",
-      "Tri-Axis Camera Movements",
-      "Narrative Intent",
-      "Physical Continuity"
-    ]
-  }},
-  "task": {{
-    "description": "Generate a 9-shot storyboard script with subject-environment foundation and professional cinematography",
-    "target_structure": {{
-      "single_section": {{
-        "shot_count": 9,
-        "narrative_logic": "Setup (1-3) → Development (4-6) → Resolution (7-9)",
-        "foundation_principle": "Each shot is built upon clear Subject and Environment specifications"
-      }}
-    }}
-  }},
-  "constraints": {{
-    "subject_environment_foundation": {{
-      "requirement": "CRITICAL: Each shot must begin with explicit Subject and Environment definitions",
-      "subject_specification": {{
-        "definition": "The primary object(s) or entity(ies) that are the focus of the shot",
-        "types": [
-          "Character (protagonist, antagonist, supporting character)",
-          "Object (physical item, prop, artifact)",
-          "Phenomenon (action, event, natural occurrence)",
-          "Group (multiple characters or objects in relationship)"
-        ],
-        "details_required": [
-          "Subject Type: What is the primary subject?",
-          "Subject State: What is the subject doing or experiencing?",
-          "Subject Position: Where is the subject located in the frame?",
-          "Subject Appearance: Visual characteristics (clothing, expression, condition)"
-        ]
-      }},
-      "environment_specification": {{
-        "definition": "The spatial context and setting where the subject exists",
-        "components": [
-          "Location Type: Indoor/Outdoor/Abstract/Hybrid",
-          "Location Name: Specific place (room, street, landscape, etc.)",
-          "Environmental Mood: Atmosphere and emotional tone",
-          "Environmental Details: Key visual elements (lighting, weather, architecture, vegetation, etc.)",
-          "Environmental Evolution: How the environment changes from previous shot"
-        ]
-      }},
-      "subject_environment_relationship": {{
-        "definition": "How the subject interacts with and exists within the environment",
-        "aspects": [
-          "Spatial Relationship: Subject's position relative to environment",
-          "Scale Relationship: Subject's size relative to environment",
-          "Interaction: How subject engages with environmental elements",
-          "Continuity: How subject-environment relationship evolves from previous shot"
-        ]
-      }}
-    }},
-    "tri_axis_movements": {{
-      "requirement": "Each shot must include tri-axis camera movement (max 3 simultaneous axes)",
-      "axes_definition": {{
-        "z_axis": "Dolly In/Out - Forward/Backward movement toward/away from subject",
-        "x_axis": "Pan Left/Right - Horizontal camera rotation",
-        "y_axis": "Tilt Up/Down - Vertical camera rotation"
-      }},
-      "movement_format": "Primary Axis (direction, speed) + Secondary Axis (direction, speed) [+ Tertiary Axis (direction, speed)]",
-      "examples": [
-        "Follow Push: Z-Dolly In (medium speed) + X-Pan Tracking (smooth) + Y-Tilt Adjustment (subtle)",
-        "Orbit Ascend: Z-Dolly Out (medium speed) + X-Orbit (circular) + Y-Crane Up (smooth)",
-        "Focus Intensify: Z-Dolly In (fast) + Y-Tilt Adjustment (subtle) + Focus Shift (dynamic)"
-      ]
-    }},
-    "narrative_intent": {{
-      "requirement": "Each shot must have explicit narrative intent that serves the subject-environment story",
-      "intent_types": [
-        "Character Follow - 镜头随人走",
-        "360 Orbit - 360度环绕",
-        "Emotional Intensify - 强化情感",
-        "Space Reveal - 空间揭示",
-        "Tension Build - 制造张力",
-        "Psychological Shift - 心理转变",
-        "Action Climax - 动作高潮",
-        "Environmental Scan - 环境扫描",
-        "Attention Guide - 注意力引导",
-        "Perspective Elevation - 视角提升"
-      ]
-    }},
-    "end_frame_intention": {{
-      "requirement": "Define precise end state of subject and environment for smooth video generation",
-      "specification": {{
-        "subject_end_state": "Where is the subject positioned/what is it doing at shot end?",
-        "environment_end_state": "What is the environmental state at shot end?",
-        "focal_point": "Where is the camera focused at shot end?",
-        "framing": "How is the subject framed at shot end (close-up, medium, wide)?",
-        "depth_of_field": "Shallow/Medium/Deep - how much of subject-environment is in focus?"
-      }}
-    }},
-    "timing_constraints": {{
-      "duration_requirement": "Each shot must have specific duration from veo3.1 options only",
-      "allowed_durations": [4, 6, 8],
-      "duration_unit": "seconds",
-      "total_duration": "45-60 seconds for 9 shots"
-    }}
-  }},
-  "user_input": {{
-    "topic": "{theme}",
-    "style": "{style}",
-    "special_requests": "{special_requests}"
-  }},
-  "output_format": {{
-    "format_type": "Markdown Table",
-    "sections_count": 1,
-    "critical_column_order": "Subject and Environment MUST be first columns",
-    "columns": [
-      "No.",
-      "Subject",
-      "Environment",
-      "Subject-Environment Relationship",
-      "Duration (Seconds)",
-      "Shot Type",
-      "Tri-Axis Movement",
-      "Narrative Intent",
-      "Visual Description",
-      "End Frame Intention",
-      "Sound Design",
-      "Director's Note"
-    ]
-  }}
-}}
-
-**CRITICAL REQUIREMENTS**:
+CRITICAL REQUIREMENTS:
 1. Generate EXACTLY 9 shots (no more, no less)
-2. **FIRST PRIORITY**: Define clear Subject and Environment for each shot
-3. Each shot must have specific duration (4s, 6s, or 8s only)
-4. Total duration: 45-60 seconds
-5. Each shot must specify 2-3 simultaneous camera axes (tri-axis movement)
-6. Each shot must have explicit narrative intent
-7. Each shot must define end frame intention for smooth video generation
-8. Maintain visual continuity in subject and environmental evolution
-9. Use professional cinematography terminology
-10. Ensure each shot is visually concrete and achievable
+2. Output ONLY a single Markdown table with these columns IN THIS ORDER:
+   | No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Shot Type | Tri-Axis Movement | Narrative Intent | Visual Description | End Frame Intention | Sound Design | Director's Note |
+3. Each row must have exactly 12 columns separated by |
+4. Duration must be 4, 6, or 8 seconds only
+5. Total duration: 45-60 seconds
+6. NO other text before or after the table
+7. NO explanations, NO summaries, ONLY the table
 
-**Output Format** (CRITICAL COLUMN ORDER):
-Generate a single markdown table with exactly 9 rows, using these columns IN THIS ORDER:
-| No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Shot Type | Tri-Axis Movement | Narrative Intent | Visual Description | End Frame Intention | Sound Design | Director's Note |
+Theme: {theme}
+Visual Style: {style if style else 'Cinematic, Professional'}
+Special Requests: {special_requests if special_requests else 'None'}
 
-**Subject Definition** (Column 2):
-- Subject Type: Character, Object, Phenomenon, or Group
-- Subject State: What is the subject doing or experiencing?
-- Subject Position: Where is the subject located in the frame?
-- Subject Appearance: Visual characteristics (clothing, expression, condition)
+Generate the 9-shot storyboard table NOW. Start with the table header and 9 data rows. NOTHING ELSE.
 
-**Environment Definition** (Column 3):
-- Location Type: Indoor/Outdoor/Abstract/Hybrid
-- Location Name: Specific place (room, street, landscape, etc.)
-- Environmental Mood: Atmosphere and emotional tone
-- Environmental Details: Key visual elements (lighting, weather, architecture, vegetation, etc.)
-- Environmental Evolution: How the environment changes from previous shot
+COLUMN DEFINITIONS:
+- No.: Shot number (1-9)
+- Subject: Primary subject type, state, position, appearance
+- Environment: Location type, name, mood, key details, lighting
+- Subject-Environment Relationship: How subject interacts with environment
+- Duration (Seconds): 4, 6, or 8 only
+- Shot Type: Close-up, Medium Shot, Wide Shot, etc.
+- Tri-Axis Movement: Dolly/Pan/Tilt combinations (e.g., "Dolly In + Pan Right + Tilt Up")
+- Narrative Intent: Character Follow, Space Reveal, Emotional Intensify, etc.
+- Visual Description: Detailed visual composition and action
+- End Frame Intention: Subject and environment state at shot end
+- Sound Design: Audio elements and music
+- Director's Note: Connection logic and continuity notes
 
-**Subject-Environment Relationship** (Column 4):
-- Spatial Relationship: Subject's position relative to environment
-- Scale Relationship: Subject's size relative to environment
-- Interaction: How subject engages with environmental elements
-- Continuity: How subject-environment relationship evolves from previous shot
+NARRATIVE STRUCTURE:
+- Shots 1-3: Setup & Context
+- Shots 4-6: Development & Action
+- Shots 7-9: Resolution & Conclusion
 
-**Narrative Structure**:
-- Shots 1-3: Setup & Context - Establish subject, environment, and initial situation
-- Shots 4-6: Development & Action - Develop subject's action and environmental interaction
-- Shots 7-9: Resolution & Conclusion - Build to resolution, subject-environment transformation
-
-Ensure smooth transitions between shots and maintain a consistent visual style throughout."""
+Output the table header and exactly 9 data rows. NOTHING ELSE."""
 
         messages = [
             SystemMessage(content=system_prompt),
