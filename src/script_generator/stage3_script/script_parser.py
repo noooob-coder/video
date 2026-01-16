@@ -192,38 +192,96 @@ class SmartScriptParser(IScriptParser):
         # 查找所有表格行（包含 | 分隔符的行）
         lines = content.split('\n')
         
+        # 首先找到表头行，确定各列的位置
+        header_line = None
+        header_indices = {}
+        
         for line in lines:
-            line = line.strip()
-            # 跳过表头分隔符和表头行
-            if '|' in line and not line.startswith('|---') and not ('No.' in line or 'Shot Type' in line or 'Visual Description' in line):
-                # 分割表格列
-                columns = [col.strip() for col in line.split('|')]
-                
-                # 过滤掉空列
+            line_stripped = line.strip()
+            if '|' in line_stripped and ('No.' in line_stripped or 'Subject' in line_stripped):
+                header_line = line_stripped
+                # 解析表头，找到各列的索引
+                columns = [col.strip() for col in line_stripped.split('|')]
                 columns = [col for col in columns if col]
                 
-                # 至少需要3列：No, Shot Type, Visual Description
-                if len(columns) >= 3:
-                    # 查找Visual Description列（通常是最长的那一列）
+                for idx, col in enumerate(columns):
+                    if 'No.' in col:
+                        header_indices['no'] = idx
+                    elif 'Subject' in col:
+                        header_indices['subject'] = idx
+                    elif 'Environment' in col:
+                        header_indices['environment'] = idx
+                    elif 'Visual Description' in col:
+                        header_indices['visual'] = idx
+                    elif 'Narrative Intent' in col:
+                        header_indices['narrative'] = idx
+                break
+        
+        # 如果找到了表头，按照表头位置解析数据行
+        if header_line:
+            for line in lines:
+                line_stripped = line.strip()
+                # 跳过表头行、分隔符行和空行
+                if not line_stripped or '|' not in line_stripped:
+                    continue
+                if line_stripped.startswith('|---') or 'No.' in line_stripped or 'Subject' in line_stripped:
+                    continue
+                
+                # 分割表格列
+                columns = [col.strip() for col in line_stripped.split('|')]
+                columns = [col for col in columns if col]
+                
+                # 需要至少有足够的列
+                if len(columns) >= 9:  # v3.5 格式至少有12列，但我们只需要9列
+                    # 优先使用 Visual Description 列
                     visual_desc = None
-                    max_length = 0
                     
-                    for col in columns:
-                        # 跳过编号列和技术术语列
-                        if col.isdigit() or len(col) < 15:
-                            continue
-                        if any(keyword in col for keyword in ['Close-up', 'Wide', 'Medium', 'Macro', 'Tracking', 'Pan', 'Tilt', 'Zoom', 'Static']):
-                            continue
-                        if any(keyword in col for keyword in ['seconds', 'sec', 's']):
-                            continue
-                        
-                        # 选择最长的描述性文本
-                        if len(col) > max_length:
-                            max_length = len(col)
-                            visual_desc = col
+                    if 'visual' in header_indices and header_indices['visual'] < len(columns):
+                        visual_desc = columns[header_indices['visual']]
+                    elif 'narrative' in header_indices and header_indices['narrative'] < len(columns):
+                        # 如果没有 Visual Description，使用 Narrative Intent
+                        visual_desc = columns[header_indices['narrative']]
+                    else:
+                        # 最后的fallback：找最长的列
+                        visual_desc = max(columns, key=len) if columns else None
                     
                     if visual_desc and len(visual_desc) > 20:
                         shots.append(visual_desc)
+        
+        # 如果表头解析失败，使用备用方法
+        if not shots:
+            for line in lines:
+                line = line.strip()
+                # 跳过表头分隔符和表头行
+                if '|' in line and not line.startswith('|---') and not ('No.' in line or 'Shot Type' in line or 'Visual Description' in line):
+                    # 分割表格列
+                    columns = [col.strip() for col in line.split('|')]
+                    
+                    # 过滤掉空列
+                    columns = [col for col in columns if col]
+                    
+                    # 至少需要3列
+                    if len(columns) >= 3:
+                        # 查找Visual Description列（通常是最长的那一列）
+                        visual_desc = None
+                        max_length = 0
+                        
+                        for col in columns:
+                            # 跳过编号列和技术术语列
+                            if col.isdigit() or len(col) < 15:
+                                continue
+                            if any(keyword in col for keyword in ['Close-up', 'Wide', 'Medium', 'Macro', 'Tracking', 'Pan', 'Tilt', 'Zoom', 'Static']):
+                                continue
+                            if any(keyword in col for keyword in ['seconds', 'sec', 's']):
+                                continue
+                            
+                            # 选择最长的描述性文本
+                            if len(col) > max_length:
+                                max_length = len(col)
+                                visual_desc = col
+                        
+                        if visual_desc and len(visual_desc) > 20:
+                            shots.append(visual_desc)
         
         return shots
     
@@ -268,32 +326,94 @@ class SmartScriptParser(IScriptParser):
         shots = []
         lines = content.split('\n')
         
+        # 首先找到表头行，确定各列的位置
+        header_line = None
+        header_indices = {}
+        
         for line in lines:
-            line = line.strip()
-            # 跳过表头分隔符和表头行
-            if '|' in line and not line.startswith('|---') and not ('No.' in line or 'Subject' in line):
-                # 分割表格列
-                columns = [col.strip() for col in line.split('|')]
-                
-                # 过滤掉空列
+            line_stripped = line.strip()
+            if '|' in line_stripped and ('No.' in line_stripped or 'Subject' in line_stripped):
+                header_line = line_stripped
+                # 解析表头，找到各列的索引
+                columns = [col.strip() for col in line_stripped.split('|')]
                 columns = [col for col in columns if col]
                 
-                # 需要至少12列（v3.5 Subject & Environment First 格式）
-                if len(columns) >= 12:
+                for idx, col in enumerate(columns):
+                    col_lower = col.lower()
+                    if 'no.' in col_lower or col_lower == 'no':
+                        header_indices['no'] = idx
+                    elif 'subject' in col_lower:
+                        header_indices['subject'] = idx
+                    elif 'environment' in col_lower:
+                        header_indices['environment'] = idx
+                    elif 'subject-environment' in col_lower or 'relationship' in col_lower:
+                        header_indices['relationship'] = idx
+                    elif 'duration' in col_lower:
+                        header_indices['duration'] = idx
+                    elif 'shot type' in col_lower:
+                        header_indices['shot_type'] = idx
+                    elif 'tri-axis' in col_lower or 'movement' in col_lower:
+                        header_indices['movement'] = idx
+                    elif 'narrative' in col_lower or 'intent' in col_lower:
+                        header_indices['narrative'] = idx
+                    elif 'visual' in col_lower or 'description' in col_lower:
+                        header_indices['visual'] = idx
+                    elif 'end frame' in col_lower or 'intention' in col_lower:
+                        header_indices['end_frame'] = idx
+                    elif 'sound' in col_lower:
+                        header_indices['sound'] = idx
+                    elif 'director' in col_lower or 'note' in col_lower:
+                        header_indices['note'] = idx
+                break
+        
+        # 如果找到了表头，按照表头位置解析数据行
+        if header_line and header_indices:
+            for line in lines:
+                line_stripped = line.strip()
+                # 跳过表头行、分隔符行和空行
+                if not line_stripped or '|' not in line_stripped:
+                    continue
+                if line_stripped.startswith('|---') or 'No.' in line_stripped or 'Subject' in line_stripped:
+                    continue
+                
+                # 分割表格列
+                columns = [col.strip() for col in line_stripped.split('|')]
+                columns = [col for col in columns if col]
+                
+                # 需要至少有足够的列
+                if len(columns) >= 9:  # 至少需要9列
                     try:
+                        # 安全地获取各列数据
+                        shot_number = int(columns[header_indices.get('no', 0)]) if header_indices.get('no', 0) < len(columns) else len(shots) + 1
+                        subject = columns[header_indices.get('subject', 1)] if header_indices.get('subject', 1) < len(columns) else ""
+                        environment = columns[header_indices.get('environment', 2)] if header_indices.get('environment', 2) < len(columns) else ""
+                        relationship = columns[header_indices.get('relationship', 3)] if header_indices.get('relationship', 3) < len(columns) else ""
+                        
+                        # 解析 duration（可能包含"seconds"或"s"）
+                        duration_str = columns[header_indices.get('duration', 4)] if header_indices.get('duration', 4) < len(columns) else "6"
+                        duration = int(''.join(filter(str.isdigit, duration_str))) if duration_str else 6
+                        
+                        shot_type = columns[header_indices.get('shot_type', 5)] if header_indices.get('shot_type', 5) < len(columns) else ""
+                        movement = columns[header_indices.get('movement', 6)] if header_indices.get('movement', 6) < len(columns) else ""
+                        narrative = columns[header_indices.get('narrative', 7)] if header_indices.get('narrative', 7) < len(columns) else ""
+                        visual = columns[header_indices.get('visual', 8)] if header_indices.get('visual', 8) < len(columns) else ""
+                        end_frame = columns[header_indices.get('end_frame', 9)] if header_indices.get('end_frame', 9) < len(columns) else ""
+                        sound = columns[header_indices.get('sound', 10)] if header_indices.get('sound', 10) < len(columns) else ""
+                        note = columns[header_indices.get('note', 11)] if header_indices.get('note', 11) < len(columns) else ""
+                        
                         shot = ShotData(
-                            shot_number=int(columns[0]),
-                            subject=columns[1],
-                            environment=columns[2],
-                            subject_environment_relationship=columns[3],
-                            duration=int(columns[4]),
-                            shot_type=columns[5],
-                            tri_axis_movement=columns[6],
-                            narrative_intent=columns[7],
-                            visual_description=columns[8],
-                            end_frame_intention=columns[9],
-                            sound_design=columns[10],
-                            director_note=columns[11]
+                            shot_number=shot_number,
+                            subject=subject,
+                            environment=environment,
+                            subject_environment_relationship=relationship,
+                            duration=duration,
+                            shot_type=shot_type,
+                            tri_axis_movement=movement,
+                            narrative_intent=narrative,
+                            visual_description=visual,
+                            end_frame_intention=end_frame,
+                            sound_design=sound,
+                            director_note=note
                         )
                         shots.append(shot)
                     except (ValueError, IndexError) as e:
