@@ -311,7 +311,7 @@ class HeroFramePipeline:
         # Stage 5-6: 视频生成和合并（包含器材参数）
         logger.info("Stage 5-6: 视频生成和合并")
         final_video = self.video_generator.generate_all_videos(
-            hero_frames, script, character_view
+            hero_frames, script
         )
         
         # 添加情绪板和角色视图信息到最终视频对象中
