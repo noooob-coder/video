@@ -59,7 +59,8 @@ class NewVideoGenerator:
     def generate_all_videos(
         self,
         optimized_frames: List[str],
-        script: Script
+        script: Script,
+        character_view: Optional[Any] = None
     ) -> FinalVideo:
         """
         基于9张优化后的分镜图片生成完整视频
@@ -67,6 +68,7 @@ class NewVideoGenerator:
         Args:
             optimized_frames: 9张优化后的分镜图片路径列表
             script: 分镜脚本（9个镜头）
+            character_view: 角色三视图（可选，用于保持角色一致性）
             
         Returns:
             FinalVideo: 最终合成的视频对象
@@ -80,7 +82,7 @@ class NewVideoGenerator:
             print(f"  生成视频 {i+1}/{len(optimized_frames)}...")
             
             video_path = self._generate_single_video(
-                frame_path, shot, i + 1, timestamp, script
+                frame_path, shot, i + 1, timestamp, script, character_view
             )
             individual_videos.append(video_path)
         
@@ -104,7 +106,8 @@ class NewVideoGenerator:
         shot: dict,
         shot_number: int,
         timestamp: str,
-        script: Script
+        script: Script,
+        character_view: Optional[Any] = None
     ) -> str:
         """
         为单张分镜图片生成视频
@@ -115,6 +118,7 @@ class NewVideoGenerator:
             shot_number: 镜头编号
             timestamp: 时间戳
             script: 剧本
+            character_view: 角色三视图（可选）
             
         Returns:
             str: 生成的视频路径
@@ -122,8 +126,8 @@ class NewVideoGenerator:
         video_filename = f"{timestamp}_shot_{shot_number:02d}.mp4"
         video_path = self.individual_videos_dir / video_filename
         
-        # 构建视频生成提示词（包含器材参数）
-        prompt = self._build_video_prompt(shot, shot_number, script)
+        # 构建视频生成提示词（包含器材参数和角色信息）
+        prompt = self._build_video_prompt(shot, shot_number, script, character_view)
         
         # 获取镜头时长
         duration = self._get_shot_duration(shot)
@@ -169,14 +173,15 @@ class NewVideoGenerator:
             # 默认时长
             return 6
 
-    def _build_video_prompt(self, shot: dict, shot_number: int, script: Script) -> str:
+    def _build_video_prompt(self, shot: dict, shot_number: int, script: Script, character_view: Optional[Any] = None) -> str:
         """
-        构建视频生成提示词（使用剧本的所有字段）
+        构建视频生成提示词
         
         Args:
             shot: 镜头信息（ShotData 对象或 dict）
             shot_number: 镜头编号
             script: 剧本
+            character_view: 角色三视图（可选）
             
         Returns:
             str: 视频生成提示词
@@ -188,8 +193,8 @@ class NewVideoGenerator:
         if script.visual_style:
             prompt += f"\nVISUAL STYLE: {script.visual_style}"
         
-        # 2. Subject & Environment（基础）
-        prompt += self._add_subject_environment_section(shot)
+        # 2. 角色一致性约束（新增）
+        prompt += self._add_character_consistency_section(character_view, script)
         
         # 3. 视觉内容
         prompt += self._add_visual_content_section(shot)
@@ -197,16 +202,13 @@ class NewVideoGenerator:
         # 4. 摄像机运动和叙事意图
         prompt += self._add_camera_movement_section(shot)
         
-        # 5. 结束帧意图
-        prompt += self._add_end_frame_section(shot)
-        
-        # 6. 导演备注
+        # 5. 导演备注
         prompt += self._add_director_note_section(shot)
         
-        # 7. 摄影器材
+        # 6. 摄影器材
         prompt += self._add_camera_rig_section(script)
         
-        # 8. 质量要求
+        # 7. 质量要求
         prompt += self._add_quality_requirements()
         
         return prompt
@@ -230,23 +232,59 @@ class NewVideoGenerator:
             return str(value) if value else ""
         return ""
 
-    def _add_subject_environment_section(self, shot: dict) -> str:
-        """添加 Subject & Environment 部分"""
+    def _add_character_consistency_section(self, character_view: Optional[Any], script: Script) -> str:
+        """
+        添加角色一致性约束部分
+        
+        Args:
+            character_view: 角色三视图
+            script: 剧本
+            
+        Returns:
+            str: 角色一致性约束文本
+        """
         section = ""
         
-        subject = self._extract_field(shot, 'subject')
-        if subject:
-            section += f"\n\nSUBJECT DEFINITION:\n{subject}"
+        # 如果有角色三视图，添加详细的角色约束
+        if character_view and hasattr(character_view, 'character_description'):
+            section += "\n\nCHARACTER CONSISTENCY - CRITICAL REQUIREMENTS:"
+            section += f"\n\nMAIN CHARACTER REFERENCE:"
+            section += f"\n{character_view.character_description}"
+            section += "\n\nSTRICT CONSISTENCY RULES:"
+            section += "\n1. CHARACTER IDENTITY:"
+            section += "\n   - The input image already shows the correct character appearance"
+            section += "\n   - DO NOT change the character's appearance, face, body type, or any visual features"
+            section += "\n   - The character in the video MUST look EXACTLY like the character in the input image"
+            section += "\n   - Preserve ALL visual details: colors, patterns, textures, proportions"
+            section += "\n\n2. IF CHARACTER APPEARS IN THIS SHOT:"
+            section += "\n   - Keep the exact same appearance as shown in the input image"
+            section += "\n   - Maintain consistent: face, body, clothing, accessories, colors"
+            section += "\n   - Only animate the character's movement/action, do NOT redesign or modify appearance"
+            section += "\n\n3. IF CHARACTER DOES NOT APPEAR:"
+            section += "\n   - Do NOT randomly generate any character that resembles the main character"
+            section += "\n   - Any background characters must be clearly and obviously different"
+            section += "\n   - Focus on the environment and camera movement only"
+            section += "\n\n4. FORBIDDEN ACTIONS:"
+            section += "\n   - ❌ DO NOT change character colors, patterns, or design"
+            section += "\n   - ❌ DO NOT add or remove clothing/accessories"
+            section += "\n   - ❌ DO NOT modify character proportions or features"
+            section += "\n   - ❌ DO NOT generate a different character"
+            section += "\n   - ❌ DO NOT 'improve' or 'enhance' the character design"
+            section += "\n\nREMEMBER: The input image is the GROUND TRUTH for character appearance. Your job is to animate it, not redesign it."
         
-        environment = self._extract_field(shot, 'environment')
-        if environment:
-            section += f"\n\nENVIRONMENT DEFINITION:\n{environment}"
-        
-        relationship = self._extract_field(shot, 'subject_environment_relationship')
-        if relationship:
-            section += f"\n\nSUBJECT-ENVIRONMENT RELATIONSHIP:\n{relationship}"
+        # 如果剧本标记有主角但没有三视图，添加基本约束
+        elif script.has_main_character:
+            section += "\n\nCHARACTER CONSISTENCY REQUIREMENTS:"
+            section += "\n- This story features a main character that should remain consistent across all shots"
+            section += "\n- The input image shows the correct character appearance"
+            section += "\n- DO NOT change the character's appearance in the video"
+            section += "\n- If any character appears, maintain consistent appearance throughout the sequence"
+            section += "\n- Do NOT generate random or different characters in different shots"
+            section += "\n- Preserve character identity and visual continuity"
         
         return section
+
+
 
     def _add_visual_content_section(self, shot: dict) -> str:
         """添加视觉内容部分"""
@@ -282,20 +320,7 @@ class NewVideoGenerator:
         
         return section
 
-    def _add_end_frame_section(self, shot: dict) -> str:
-        """添加结束帧意图部分"""
-        section = ""
-        
-        end_frame = self._extract_field(shot, 'end_frame_intention')
-        if end_frame:
-            section += f"\n\nEND FRAME INTENTION (Critical for smooth tweening):\n{end_frame}"
-            section += "\n\nPRECISE END FRAME CONTROL:"
-            section += "\n- The video must conclude with the exact end frame state specified above"
-            section += "\n- Use AI tweening technology to create smooth transitions from hero frame to end frame"
-            section += "\n- Ensure no visual artifacts or hallucinations during the transition"
-            section += "\n- The end frame should be ready for seamless transition to the next shot"
-        
-        return section
+
 
     def _add_director_note_section(self, shot: dict) -> str:
         """添加导演备注部分"""
@@ -337,7 +362,6 @@ class NewVideoGenerator:
         section += "\n- Ensure professional video production standards"
         section += "\n- Coordinate all camera axes for natural, realistic movement"
         section += "\n- Preserve visual continuity with adjacent shots"
-        section += "\n- Execute precise end frame intention for seamless tweening"
         return section
 
     def _merge_all_videos(self, video_paths: List[str], timestamp: str) -> str:

@@ -12,6 +12,7 @@ from ..script_generator.stage3_script import ScriptGeneratorWithCRAG
 from ..mood_board_generator import MoodBoardGenerator
 from ..character_view_generator import CharacterViewGenerator
 from ..hero_frame_generator import HeroFrameGenerator
+from ..labeled_grid_generator import LabeledGridGenerator
 from ..new_video_generator import NewVideoGenerator
 from ..reviewers import RAGScriptReviewer
 from ..core.subject_analyzer import SubjectAnalyzer
@@ -25,6 +26,7 @@ class HeroFramePipelineConfig(BaseModel):
     enable_rag: bool = True
     auto_approve: bool = False
     max_retry: int = 3
+    use_labeled_grid: bool = True  # 是否使用带编号九宫格方式
     
 
 class HeroFramePipeline:
@@ -36,7 +38,8 @@ class HeroFramePipeline:
     2. 摄影器材选择
     3. 情绪板生成
     4. 角色三视图生成（可选）
-    5. 直接为每个镜头生成英雄帧（基于情绪板+三视图+单个镜头剧本+器材参数）
+    5a. 【新方式】生成带编号九宫格 → 提取并高清化（use_labeled_grid=True）
+    5b. 【旧方式】直接为每个镜头生成英雄帧（use_labeled_grid=False）
     6. 9个视频生成（每张英雄帧对应一个视频）
     7. 视频合并（使用 moviepy）
     """
@@ -52,10 +55,13 @@ class HeroFramePipeline:
         self.mood_board_generator = MoodBoardGenerator()
         self.character_view_generator = CharacterViewGenerator()
         self.hero_frame_generator = HeroFrameGenerator()
+        self.labeled_grid_generator = LabeledGridGenerator()
         self.video_generator = NewVideoGenerator()
         self.subject_analyzer = SubjectAnalyzer()
         
-        print("✓ 英雄帧流水线初始化完成（CRAG 已启用）" if self.config.enable_rag else "✓ 英雄帧流水线初始化完成")
+        mode = "带编号九宫格" if self.config.use_labeled_grid else "直接生成"
+        rag_status = "CRAG 已启用" if self.config.enable_rag else "CRAG 未启用"
+        print(f"✓ 英雄帧流水线初始化完成（{mode}模式，{rag_status}）")
     
     async def generate_video_from_theme(
         self, 
@@ -115,12 +121,18 @@ class HeroFramePipeline:
         # 使用专门的单段式生成方法
         script = self.script_generator.generate_single_section(theme, style, special_requests)
         
+        # 立即保存原始剧本（在验证之前），确保即使后续失败也能查看
+        self._save_script_to_file(script, suffix="raw")
+        
         # 验证镜头数量
         if len(script.scenes) != 9:
             logger.warning(f"生成的镜头数量不是9个，实际为{len(script.scenes)}个，将截取或填充")
             if len(script.scenes) > 9:
                 script.scenes = script.scenes[:9]
             script.total_shots = 9
+        
+        # 保存验证后的剧本
+        self._save_script_to_file(script)
         
         # 审核剧本
         for attempt in range(self.config.max_retry):
@@ -140,6 +152,81 @@ class HeroFramePipeline:
                 raise Exception(f"剧本审核失败，已重试{self.config.max_retry}次")
         
         return script
+    
+    def _save_script_to_file(self, script: Script, suffix: str = "") -> None:
+        """
+        保存剧本到文本文件
+        
+        Args:
+            script: 剧本对象
+            suffix: 文件名后缀（可选），如 "raw" 表示原始剧本
+        """
+        from pathlib import Path
+        
+        # 创建输出目录
+        scripts_dir = Path("outputs/scripts")
+        scripts_dir.mkdir(parents=True, exist_ok=True)
+        
+        # 生成文件名（使用时间戳）
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        filename = f"{timestamp}_script_{suffix}.txt" if suffix else f"{timestamp}_script.txt"
+        script_file = scripts_dir / filename
+        
+        # 构建文件内容
+        content_lines = []
+        content_lines.append("=" * 80)
+        content_lines.append("AI 视频生成系统 - 剧本")
+        content_lines.append("=" * 80)
+        content_lines.append(f"生成时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+        content_lines.append(f"主题: {script.theme}")
+        if script.visual_style:
+            content_lines.append(f"视觉风格: {script.visual_style}")
+        content_lines.append(f"镜头数量: {len(script.scenes)}")
+        content_lines.append("=" * 80)
+        content_lines.append("")
+        
+        # 添加原始剧本内容
+        content_lines.append("【原始剧本内容】")
+        content_lines.append("-" * 80)
+        content_lines.append(script.content)
+        content_lines.append("")
+        content_lines.append("=" * 80)
+        
+        # 如果有结构化镜头数据，也保存
+        if script.shots and len(script.shots) > 0:
+            content_lines.append("")
+            content_lines.append("【结构化镜头数据】")
+            content_lines.append("-" * 80)
+            for i, shot in enumerate(script.shots, 1):
+                content_lines.append(f"\n镜头 {i}:")
+                content_lines.append(f"  主体 (Subject): {shot.subject}")
+                content_lines.append(f"  环境 (Environment): {shot.environment}")
+                content_lines.append(f"  主体-环境关系: {shot.subject_environment_relationship}")
+                content_lines.append(f"  时长: {shot.duration}秒")
+                content_lines.append(f"  景别: {shot.shot_type}")
+                content_lines.append(f"  三轴运动: {shot.tri_axis_movement}")
+                content_lines.append(f"  叙事意图: {shot.narrative_intent}")
+                content_lines.append(f"  视觉描述: {shot.visual_description}")
+                content_lines.append(f"  结束帧意图: {shot.end_frame_intention}")
+                content_lines.append(f"  音效设计: {shot.sound_design}")
+                content_lines.append(f"  导演备注: {shot.director_note}")
+        else:
+            # 如果没有结构化数据，保存场景列表
+            content_lines.append("")
+            content_lines.append("【场景列表】")
+            content_lines.append("-" * 80)
+            for i, scene in enumerate(script.scenes, 1):
+                content_lines.append(f"\n镜头 {i}:")
+                content_lines.append(f"  {scene}")
+        
+        content_lines.append("")
+        content_lines.append("=" * 80)
+        
+        # 写入文件
+        with open(script_file, 'w', encoding='utf-8') as f:
+            f.write('\n'.join(content_lines))
+        
+        print(f"  ✓ 剧本已保存到: {script_file}")
     
     async def _execute_hero_frame_workflow(
         self, 
@@ -205,17 +292,26 @@ class HeroFramePipeline:
             script.has_main_character = False
             logger.info("Stage 3跳过：无需生成主体参考视图")
         
-        # Stage 4: 直接生成英雄帧（包含器材参数）
-        logger.info("Stage 4: 直接生成英雄帧（包含器材参数）")
-        hero_frames = self.hero_frame_generator.generate_hero_frames(
-            script, mood_board, character_view
-        )
-        logger.info("Stage 4完成：英雄帧生成")
+        # Stage 4: 生成英雄帧（两种方式）
+        if self.config.use_labeled_grid:
+            # 新方式：生成带编号九宫格 → 提取并高清化
+            logger.info("Stage 4: 生成带编号九宫格并提取高清化（包含器材参数）")
+            hero_frames = self.labeled_grid_generator.generate_labeled_grid_workflow(
+                script, mood_board, character_view
+            )
+            logger.info("Stage 4完成：带编号九宫格生成和提取")
+        else:
+            # 旧方式：直接生成英雄帧
+            logger.info("Stage 4: 直接生成英雄帧（包含器材参数）")
+            hero_frames = self.hero_frame_generator.generate_hero_frames(
+                script, mood_board, character_view
+            )
+            logger.info("Stage 4完成：英雄帧生成")
         
         # Stage 5-6: 视频生成和合并（包含器材参数）
         logger.info("Stage 5-6: 视频生成和合并")
         final_video = self.video_generator.generate_all_videos(
-            hero_frames, script
+            hero_frames, script, character_view
         )
         
         # 添加情绪板和角色视图信息到最终视频对象中

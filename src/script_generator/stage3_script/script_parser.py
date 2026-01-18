@@ -232,7 +232,7 @@ class SmartScriptParser(IScriptParser):
                 columns = [col for col in columns if col]
                 
                 # 需要至少有足够的列
-                if len(columns) >= 9:  # v3.5 格式至少有12列，但我们只需要9列
+                if len(columns) >= 3:  # 至少需要3列（降低要求，更灵活）
                     # 优先使用 Visual Description 列
                     visual_desc = None
                     

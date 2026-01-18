@@ -207,7 +207,7 @@ class SimplifiedPipeline:
         # Stage 6-7: 视频生成和合并
         logger.info("Stage 6-7: 视频生成和合并")
         final_video = self.video_generator.generate_all_videos(
-            extracted_frames, script
+            extracted_frames, script, character_view
         )
         
         # 添加情绪板和角色视图信息到最终视频对象中

@@ -1,5 +1,5 @@
 """
-主程序入口 - 使用英雄帧工作流（v3.2）
+主程序入口 - 使用带编号九宫格工作流（v3.6）
 """
 import sys
 import asyncio
@@ -17,13 +17,15 @@ from src.hero_frame_pipeline import generate_video_with_hero_frames, HeroFramePi
 
 async def main():
     """主函数"""
-    print("AI视频生成系统 v3.2 (英雄帧工作流)")
+    print("AI视频生成系统 v3.6 (带编号九宫格工作流)")
     print("=" * 60)
-    print("🚀 英雄帧工作流特性:")
+    print("🚀 带编号九宫格工作流特性:")
     print("- 9个镜头精准控制")
-    print("- 直接生成英雄帧（无需九宫格）")
-    print("- 每个镜头独立生成高清16:9图片")
-    print("- 质量更可控，灵活调整单个镜头")
+    print("- 生成包含编号标签（KF1-KF9）的九宫格")
+    print("- 整体生成确保视觉连贯性")
+    print("- AI识别编号并依次提取")
+    print("- 每个小图被放大并高清化")
+    print("- 既保证整体连贯性，又保证单帧高清质量")
     print("- moviepy Python库合并视频")
     print("=" * 60)
 
@@ -40,11 +42,12 @@ async def main():
     # 可选：特殊要求
     special_requests = input("请输入特殊要求 (可选): ").strip()
 
-    # 创建英雄帧流程配置
+    # 创建带编号九宫格流程配置
     config = HeroFramePipelineConfig(
         enable_rag=True,
         auto_approve=False,
-        max_retry=3
+        max_retry=3,
+        use_labeled_grid=True  # 使用带编号九宫格方式
     )
 
     print(f"\n开始生成视频...")
@@ -55,7 +58,7 @@ async def main():
     print("\n" + "=" * 60)
 
     try:
-        # 执行英雄帧工作流程
+        # 执行带编号九宫格工作流程
         final_video = await generate_video_with_hero_frames(
             theme=theme,
             style=style,
@@ -73,11 +76,12 @@ async def main():
         if final_video.character_view:
             print(f"👤 角色三视图: {final_video.character_view.character_view_path}")
         
-        print("\n✨ 英雄帧工作流程特点:")
+        print("\n✨ 带编号九宫格工作流程特点:")
         print("- 9个镜头，每个都有独立的高清视频")
-        print("- 直接生成英雄帧，无需九宫格中间步骤")
-        print("- 每个镜头独立生成，质量更可控")
-        print("- 可以单独调整某个镜头，无需重新生成整体")
+        print("- 生成包含编号标签的九宫格，确保整体连贯性")
+        print("- AI识别编号并依次提取每个小图")
+        print("- 每个小图被放大并高清化处理")
+        print("- 既保证整体连贯性，又保证单帧高清质量")
         print("- 使用moviepy Python库合并视频")
         print("=" * 60)
 

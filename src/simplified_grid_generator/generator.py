@@ -302,7 +302,7 @@ Generate a professional storyboard grid that tells the complete story with smoot
 
     def _build_extraction_prompt(self, shot: dict, position: int, row: int, col: int) -> str:
         """
-        构建nanobanana提取提示词（JSON格式的英文提示词）
+        构建nanobanana提取提示词（视觉描述型英文提示词）
         
         Args:
             shot: 镜头信息
@@ -311,7 +311,7 @@ Generate a professional storyboard grid that tells the complete story with smoot
             col: 列号（1-3）
             
         Returns:
-            str: JSON格式的英文提示词
+            str: 视觉描述型英文提示词
         """
         # 提取镜头描述
         shot_description = ""
@@ -322,43 +322,48 @@ Generate a professional storyboard grid that tells the complete story with smoot
         elif isinstance(shot, dict):
             shot_description = shot.get('visual_description', shot.get('description', ''))
         
-        # 构建JSON格式的英文提示词
-        prompt = f"""{{
-  "task": "extract and enhance specific panel from 3x3 storyboard grid",
-  "target_panel": {{
-    "position": {position},
-    "row": {row},
-    "column": {col},
-    "description": "Panel {position} located at row {row}, column {col} of the 3x3 grid"
-  }},
-  "requirements": {{
-    "aspect_ratio": "16:9",
-    "quality": "high definition",
-    "resolution": "1920x1080 or higher",
-    "extraction": [
-      "identify and extract ONLY the panel at row {row}, column {col}",
-      "the reference image is a 3x3 grid with 9 panels total",
-      "extract the specific panel without including borders or adjacent panels",
-      "upscale the extracted panel to high definition 16:9 format",
-      "enhance details, clarity, and overall visual quality",
-      "maintain the exact same art style, color palette, and visual treatment",
-      "preserve all visual elements from the original panel",
-      "do not add new elements or change the composition"
-    ]
-  }},
-  "instructions": [
-    "The reference image is a 3x3 storyboard grid (9 panels arranged in 3 rows and 3 columns)",
-    "Locate and extract ONLY the panel at position {position} (row {row}, column {col})",
-    "Panel positions: Row 1 (panels 1,2,3), Row 2 (panels 4,5,6), Row 3 (panels 7,8,9)",
-    "Extract this specific panel cleanly without including grid lines or adjacent panels",
-    "Upscale the extracted panel to high definition quality",
-    "Convert to 16:9 aspect ratio while preserving the original composition",
-    "Enhance clarity, sharpness, and visual quality",
-    "Maintain the exact same art style and color palette from the original",
-    "Output a professional, cinema-ready 16:9 frame suitable for video production"
-  ],
-  "shot_context": "{shot_description[:200] if shot_description else f'Panel {position} of the storyboard'}",
-  "output_format": "16:9 high definition image (1920x1080 or higher) extracted from the specified grid position"
-}}"""
+        # 如果没有描述，使用默认描述
+        if not shot_description:
+            shot_description = f"A cinematic frame from the storyboard sequence"
         
-        return prompt
+        # 位置描述映射（帮助模型理解空间位置）
+        position_descriptions = {
+            1: "top-left corner panel",
+            2: "top-center panel", 
+            3: "top-right corner panel",
+            4: "middle-left panel",
+            5: "center panel",
+            6: "middle-right panel",
+            7: "bottom-left corner panel",
+            8: "bottom-center panel",
+            9: "bottom-right corner panel"
+        }
+        
+        position_desc = position_descriptions.get(position, f"panel at row {row}, column {col}")
+        
+        # 构建简洁的视觉描述型提示词
+        prompt = f"""Extract and enhance the {position_desc} from the 3x3 storyboard grid reference image.
+
+Scene Description: {shot_description}
+
+Transform this panel into a high-quality 16:9 cinematic frame with the following requirements:
+
+EXTRACTION FOCUS:
+- Focus on the {position_desc} of the 3x3 grid (position {position})
+- The reference shows 9 panels arranged in 3 rows and 3 columns
+- Extract only this specific panel, excluding grid lines and adjacent panels
+
+ENHANCEMENT REQUIREMENTS:
+- Upscale to high definition quality (1920x1080 or higher)
+- Convert to 16:9 aspect ratio while preserving the original composition
+- Enhance clarity, sharpness, and visual details
+- Maintain the exact same art style, color palette, and lighting from the reference
+- Preserve all characters, objects, and environmental elements exactly as shown
+- Do not add new elements or change the composition
+
+OUTPUT:
+A clean, professional 16:9 cinematic frame suitable for video production, extracted from the {position_desc} of the reference grid.
+
+Scene: {shot_description[:150]}"""
+        
+        return prompt.strip()
