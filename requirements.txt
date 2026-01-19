@@ -17,6 +17,7 @@ python-dotenv>=1.0.0
 # 图像处理
 Pillow>=10.0.0
 opencv-python>=4.8.0
+scipy>=1.11.0  # 用于信号处理和峰值检测
 
 # 视频处理
 moviepy>=1.0.3  # 用于视频合并，优先于 ffmpeg

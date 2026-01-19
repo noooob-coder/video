@@ -31,7 +31,18 @@ class VideoGeneratorAPI:
         self.model = self.video_config.get('model', 'veo3.1')
         self.duration = self.video_config.get('duration_between_keyframes', 5)
         self.fps = self.video_config.get('fps', 24)
-        self.timeout = self.video_config.get('timeout', 1800)
+        self.timeout = self.video_config.get('timeout', 3600)
+        
+        # 重试配置
+        retry_config = self.video_config.get('retry', {})
+        self.max_retries = retry_config.get('max_retries', 3)
+        self.retry_delay = retry_config.get('retry_delay', 10)
+        self.backoff_multiplier = retry_config.get('backoff_multiplier', 1.5)
+        
+        # 轮询配置
+        polling_config = self.video_config.get('polling', {})
+        self.poll_interval = polling_config.get('interval', 20)
+        self.max_wait = polling_config.get('max_wait', 3600)
         
         # 连接和读取超时
         self.connect_timeout = 60.0
@@ -49,11 +60,11 @@ class VideoGeneratorAPI:
         duration: Optional[int] = None
     ) -> str:
         """
-        生成两个关键帧之间的过渡视频
+        生成两个关键帧之间的过渡视频（首尾帧约束）
         
         Args:
             from_image_path: 起始关键帧图像路径
-            to_image_path: 结束关键帧图像路径 (当前API可能不支持双图)
+            to_image_path: 结束关键帧图像路径
             prompt: 运镜/过渡描述提示词
             output_path: 输出视频路径
             duration: 视频时长(秒)
@@ -61,8 +72,112 @@ class VideoGeneratorAPI:
         Returns:
             生成的视频文件路径
         """
-        # 使用起始图像生成视频
-        return self.generate_from_image(from_image_path, prompt, output_path, duration)
+        if duration is None:
+            duration = self.duration
+        
+        # 读取并压缩两张图像
+        from PIL import Image
+        import io
+        
+        # 处理起始帧
+        img_start = Image.open(from_image_path)
+        if img_start.size[0] > 1920 or img_start.size[1] > 1080:
+            img_start.thumbnail((1920, 1080), Image.Resampling.LANCZOS)
+        
+        buffer_start = io.BytesIO()
+        if img_start.mode in ('RGBA', 'LA', 'P'):
+            background = Image.new('RGB', img_start.size, (255, 255, 255))
+            background.paste(img_start, mask=img_start.split()[-1] if img_start.mode in ('RGBA', 'LA') else None)
+            img_start = background
+        img_start.save(buffer_start, format='JPEG', quality=85, optimize=True)
+        start_bytes = buffer_start.getvalue()
+        start_base64 = base64.b64encode(start_bytes).decode('utf-8')
+        
+        # 处理结束帧
+        img_end = Image.open(to_image_path)
+        if img_end.size[0] > 1920 or img_end.size[1] > 1080:
+            img_end.thumbnail((1920, 1080), Image.Resampling.LANCZOS)
+        
+        buffer_end = io.BytesIO()
+        if img_end.mode in ('RGBA', 'LA', 'P'):
+            background = Image.new('RGB', img_end.size, (255, 255, 255))
+            background.paste(img_end, mask=img_end.split()[-1] if img_end.mode in ('RGBA', 'LA') else None)
+            img_end = background
+        img_end.save(buffer_end, format='JPEG', quality=85, optimize=True)
+        end_bytes = buffer_end.getvalue()
+        end_base64 = base64.b64encode(end_bytes).decode('utf-8')
+        
+        print(f"    📦 起始帧大小: {len(start_bytes) / 1024:.1f} KB")
+        print(f"    📦 结束帧大小: {len(end_bytes) / 1024:.1f} KB")
+        print(f"    调用 {self.model} 生成首尾帧约束视频...")
+        
+        # 构建请求payload（包含首尾帧）
+        payload = {
+            "prompt": prompt,
+            "model": self.model,
+            "images": [
+                f"data:image/jpeg;base64,{start_base64}",
+                f"data:image/jpeg;base64,{end_base64}"
+            ],
+            "aspect_ratio": "16:9",
+            "watermark": self.video_config.get('watermark', False),
+            "private": self.video_config.get('private', True)
+        }
+        
+        # veo3.1 特定参数
+        if self.model == "veo3.1":
+            payload["hd"] = self.video_config.get('hd', False)
+            payload["duration"] = str(duration or self.video_config.get('duration', '15'))
+        
+        # 添加通知回调（如果配置了）
+        notify_hook = self.video_config.get('notify_hook')
+        if notify_hook:
+            payload["notify_hook"] = notify_hook
+        
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json"
+        }
+        
+        # 发送请求，带重试机制
+        max_retries = 3
+        for attempt in range(max_retries):
+            try:
+                print(f"    尝试 {attempt + 1}/{max_retries}...")
+                with httpx.Client(
+                    timeout=httpx.Timeout(
+                        connect=self.connect_timeout,
+                        read=self.read_timeout,
+                        write=60.0,
+                        pool=60.0
+                    )
+                ) as client:
+                    response = client.post(
+                        f"{self.base_url}/v2/videos/generations",
+                        headers=headers,
+                        json=payload
+                    )
+                    print(f"    响应状态码: {response.status_code}")
+                    response.raise_for_status()
+                    result = response.json()
+                    print(f"    响应内容: {result}")
+                    break
+                    
+            except (httpx.TimeoutException, httpx.ConnectError) as e:
+                print(f"    尝试 {attempt + 1}/{max_retries} 失败: {e}")
+                if attempt == max_retries - 1:
+                    raise e
+                time.sleep(5)
+        
+        # 检查响应
+        task_id = result.get('task_id')
+        if not task_id:
+            raise ValueError(f"API返回格式错误，未找到task_id: {result}")
+        
+        print(f"    任务已提交: {task_id}")
+        
+        # 轮询任务状态并下载
+        return self._poll_and_download(task_id, output_path)
     
     def generate_from_image(
         self,
@@ -190,12 +305,14 @@ class VideoGeneratorAPI:
         self, 
         task_id: str, 
         output_path: str,
-        max_wait: Optional[int] = None,  # 改为可选参数
-        poll_interval: int = 15  # 15秒轮询一次
+        max_wait: Optional[int] = None,
+        poll_interval: Optional[int] = None
     ) -> str:
         """轮询任务状态并下载结果"""
         if max_wait is None:
-            max_wait = self.timeout  # 使用配置中的超时时间
+            max_wait = self.max_wait  # 使用配置中的超时时间
+        if poll_interval is None:
+            poll_interval = self.poll_interval  # 使用配置中的轮询间隔
         
         start_time = time.time()
         
@@ -223,14 +340,16 @@ class VideoGeneratorAPI:
                         continue
                 
                 if result is None:
-                    print(f"    等待任务完成... ({int(time.time() - start_time)}s) - 状态: 无响应")
+                    elapsed = int(time.time() - start_time)
+                    print(f"    等待任务完成... ({elapsed}s/{max_wait}s) - 状态: 无响应")
                     time.sleep(poll_interval)
                     continue
                 
                 status = result.get('status', '').lower()
                 progress = result.get('progress', 0)
+                elapsed = int(time.time() - start_time)
                 
-                print(f"    视频生成中... 状态: {status}, 进度: {progress}%")
+                print(f"    视频生成中... 状态: {status}, 进度: {progress}%, 已等待: {elapsed}s/{max_wait}s")
                 
                 if status in ['completed', 'succeeded', 'success', 'finished'] or status == 'SUCCESS':
                     # 查找视频URL - 根据实际响应格式

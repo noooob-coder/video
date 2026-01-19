@@ -201,7 +201,18 @@ video_generation:
   fps: 24
   duration_between_keyframes: 5
   output_format: "mp4"
-  timeout: 1800  # 30分钟超时，veo3.1生成时间可能较长
+  timeout: 3600  # 60分钟超时，veo3.1生成时间可能较长
+  
+  # 重试机制配置
+  retry:
+    max_retries: 3  # 最大重试次数
+    retry_delay: 10  # 重试间隔（秒）
+    backoff_multiplier: 1.5  # 退避倍数（每次重试延长等待时间）
+    
+  # 轮询配置
+  polling:
+    interval: 20  # 轮询间隔（秒），延长等待时间减少API调用
+    max_wait: 3600  # 最大等待时间（秒），60分钟
 
 # ===========================================
 # 剧本和分段配置

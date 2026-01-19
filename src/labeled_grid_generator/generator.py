@@ -48,11 +48,12 @@ class LabeledGridGenerator:
         script: Script,
         mood_board: MoodBoard,
         character_views: Optional[CharacterView] = None
-    ) -> List[str]:
+    ) -> tuple[List[str], List[str]]:
         """
         执行带编号九宫格工作流程：
         1. 生成一张带编号的九宫格（每个小图都有KF1-KF9标签）
         2. 用nanobanana依次识别编号并提取高清化
+        3. 为每个镜头生成尾帧（基于end_frame_intention）
         
         Args:
             script: 剧本（使用前9个镜头）
@@ -60,7 +61,7 @@ class LabeledGridGenerator:
             character_views: 角色三视图（可选）
             
         Returns:
-            List[str]: 9张高清英雄帧路径列表
+            tuple[List[str], List[str]]: (9张高清英雄帧路径列表, 9张尾帧路径列表)
         """
         print("开始执行带编号九宫格工作流程...")
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -75,14 +76,16 @@ class LabeledGridGenerator:
             mood_board, character_views, shots, script, timestamp
         )
         
-        # Step 2: 用nanobanana依次提取并高清化
-        print("\nStep 2: 用nanobanana依次提取并高清化9张图片...")
-        hero_frames = self._extract_and_upscale_frames(
+        # Step 2: 用nanobanana依次提取并高清化，并生成尾帧
+        print("\nStep 2: 用nanobanana依次提取、高清化并生成尾帧...")
+        hero_frames, end_frames = self._extract_and_upscale_frames(
             grid_path, shots, script, timestamp
         )
         
-        print(f"\n✓ 带编号九宫格工作流程完成，共生成{len(hero_frames)}张高清英雄帧")
-        return hero_frames
+        print(f"\n✓ 带编号九宫格工作流程完成")
+        print(f"  - 高清英雄帧: {len(hero_frames)}张")
+        print(f"  - 尾帧: {len(end_frames)}张")
+        return hero_frames, end_frames
 
     def _generate_labeled_grid(
         self,
@@ -292,9 +295,12 @@ The labels are CRITICAL - they will be used to identify and extract each panel f
         shots: List,
         script: Script,
         timestamp: str
-    ) -> List[str]:
+    ) -> tuple[List[str], List[str]]:
         """
-        用nanobanana依次识别编号并提取高清化
+        智能分割九宫格，然后用nanobanana高清化每张图片，并生成尾帧
+        
+        新方法：使用OpenCV智能分割，不依赖编号标签
+        新增：为每个镜头生成尾帧，用于视频生成的首尾帧约束
         
         Args:
             grid_path: 九宫格路径
@@ -303,78 +309,121 @@ The labels are CRITICAL - they will be used to identify and extract each panel f
             timestamp: 时间戳
             
         Returns:
-            List[str]: 9张高清英雄帧路径列表
+            tuple[List[str], List[str]]: (9张高清英雄帧路径列表, 9张尾帧路径列表)
         """
-        print(f"    🔧 使用nanobanana依次提取并高清化9张图片...")
+        print(f"    🔧 智能分割九宫格并高清化...")
         
+        # 导入智能分割器
+        from ..utils.grid_splitter import GridSplitter
+        
+        # Step 1: 智能分割九宫格成9张图片
+        temp_split_dir = self.hero_frames_dir.parent / f"{timestamp}_temp_split"
+        temp_split_dir.mkdir(parents=True, exist_ok=True)
+        
+        try:
+            splitter = GridSplitter()
+            cropped_panels = splitter.split_grid(
+                grid_path, 
+                str(temp_split_dir)
+            )
+            print(f"    ✓ 九宫格智能分割完成，共{len(cropped_panels)}张")
+        except Exception as e:
+            print(f"    ❌ 九宫格分割失败: {e}")
+            raise
+        
+        # Step 2: 用nanobanana高清化每张裁剪后的图片
         hero_frames = []
+        end_frames = []
         
-        # 依次提取9张图片
         for position in range(1, 10):
             shot_index = position - 1
             shot = shots[shot_index]
+            cropped_path = cropped_panels[shot_index]
             
-            # 计算在九宫格中的行列位置
-            row = (position - 1) // 3 + 1
-            col = (position - 1) % 3 + 1
+            print(f"      📸 高清化镜头{position}...")
             
-            print(f"      📸 提取并高清化 KF{position} (第{row}行第{col}列)...")
-            
-            # 构建提取和高清化提示词
-            prompt = self._build_extraction_upscale_prompt(shot, position, row, col, script)
+            # 构建高清化提示词
+            prompt = self._build_upscale_prompt(shot, position, script)
             
             # 输出文件名
             hero_frame_filename = f"{timestamp}_shot_{position:02d}_hero.png"
             hero_frame_path = self.hero_frames_dir / hero_frame_filename
             
             try:
-                # 使用nanobanana提取并高清化
+                # 使用nanobanana基于裁剪图生成高清版本
+                # strength=0.3 表示只允许30%的变化，保持70%与原图一致
                 images = self.image_generator.generate_with_reference(
                     prompt=prompt,
-                    reference_image_path=grid_path,
+                    reference_image_path=cropped_path,
                     output_path=str(hero_frame_path),
+                    strength=0.3,  # 降低变化强度，更忠实于原图
                     n=1
                 )
                 
                 if not images or len(images) == 0:
-                    raise ValueError(f"KF{position}提取失败")
+                    raise ValueError(f"镜头{position}高清化失败")
                 
-                print(f"      ✓ KF{position}提取并高清化成功")
+                print(f"      ✓ 镜头{position}高清化成功")
                 hero_frames.append(str(hero_frame_path))
                 
             except Exception as e:
-                print(f"      ❌ KF{position}提取失败: {e}")
+                print(f"      ❌ 镜头{position}高清化失败: {e}")
+                raise
+            
+            # Step 3: 生成尾帧（基于高清英雄帧 + end_frame_intention）
+            print(f"      🎬 生成镜头{position}尾帧...")
+            
+            end_frame_filename = f"{timestamp}_shot_{position:02d}_end.png"
+            end_frame_path = self.hero_frames_dir / end_frame_filename
+            
+            try:
+                # 构建尾帧生成提示词
+                end_prompt = self._build_end_frame_prompt(shot, position, script)
+                
+                # 基于高清英雄帧生成尾帧
+                end_images = self.image_generator.generate_with_reference(
+                    prompt=end_prompt,
+                    reference_image_path=str(hero_frame_path),
+                    output_path=str(end_frame_path),
+                    strength=0.5,  # 允许更多变化以体现end_frame_intention
+                    n=1
+                )
+                
+                if not end_images or len(end_images) == 0:
+                    raise ValueError(f"镜头{position}尾帧生成失败")
+                
+                print(f"      ✓ 镜头{position}尾帧生成成功")
+                end_frames.append(str(end_frame_path))
+                
+            except Exception as e:
+                print(f"      ❌ 镜头{position}尾帧生成失败: {e}")
                 raise
         
-        print(f"    ✓ 9张高清英雄帧提取完成")
-        return hero_frames
-
-    def _build_extraction_upscale_prompt(
+        # 清理临时文件
+        import shutil
+        shutil.rmtree(temp_split_dir, ignore_errors=True)
+        
+        print(f"    ✓ 9张高清英雄帧和9张尾帧生成完成")
+        return hero_frames, end_frames
+    
+    def _build_upscale_prompt(
         self, 
         shot: dict, 
-        position: int, 
-        row: int, 
-        col: int,
+        position: int,
         script: Script
     ) -> str:
         """
-        构建nanobanana提取和高清化提示词
+        构建nanobanana高清化提示词（基于裁剪图生成高清版本）
         
-        关键要求：
-        - 识别标签KF{position}
-        - 提取对应的16:9小图
-        - 放大并高清化
-        - 移除标签
+        强调：严格保持原图，只做分辨率提升和去噪
         
         Args:
             shot: 镜头信息
             position: 位置编号（1-9）
-            row: 行号（1-3）
-            col: 列号（1-3）
             script: 剧本
             
         Returns:
-            str: 英文提示词
+            str: 英文高清化提示词
         """
         # 提取镜头描述
         shot_description = ""
@@ -385,85 +434,121 @@ The labels are CRITICAL - they will be used to identify and extract each panel f
         elif isinstance(shot, dict):
             shot_description = shot.get('visual_description', shot.get('description', ''))
         
-        # 提取更多镜头信息
-        subject = ""
-        environment = ""
-        shot_type = "Medium Shot"
+        # 简化提示词，强调"复制原图"而不是"增强"
+        prompt = f"""CRITICAL: This is an UPSCALING task, NOT a creative generation task.
+
+TASK: Convert this reference image to 16:9 aspect ratio at high resolution while preserving EVERYTHING from the original.
+
+STRICT REQUIREMENTS:
+1. COPY THE REFERENCE IMAGE EXACTLY:
+   - Same composition, same framing, same camera angle
+   - Same character positions, poses, and appearances
+   - Same objects, props, and environmental elements
+   - Same lighting direction, intensity, and color temperature
+   - Same color palette and visual style
+   - Same mood and atmosphere
+
+2. ONLY ALLOWED CHANGES:
+   - Increase resolution to 1920x1080 or higher
+   - Change aspect ratio to 16:9 (add content on sides if needed, but keep center identical)
+   - Remove text labels (KF1-KF9) if present
+   - Remove grid lines or borders
+   - Reduce noise and compression artifacts
+   - Sharpen details that already exist
+
+3. FORBIDDEN CHANGES:
+   - DO NOT change character positions or poses
+   - DO NOT change lighting or color grading significantly
+   - DO NOT add new objects or elements
+   - DO NOT remove existing elements (except labels/borders)
+   - DO NOT change the camera angle or perspective
+   - DO NOT alter the composition or framing
+   - DO NOT change the artistic style
+
+4. ASPECT RATIO CONVERSION (16:9):
+   - Keep the center content identical to the reference
+   - If adding width, extend the environment naturally on the sides
+   - Maintain visual consistency with the reference image
+
+REFERENCE CONTEXT:
+- Story: {script.theme}
+- Shot {position} of 9
+- Description: {shot_description[:200] if shot_description else 'See reference image'}
+
+OUTPUT: A 16:9 high-resolution version that looks like a direct upscale of the reference image, with minimal creative interpretation."""
         
-        if hasattr(shot, 'subject'):
-            subject = shot.subject
+        return prompt
+
+    def _build_end_frame_prompt(
+        self,
+        shot: dict,
+        position: int,
+        script: Script
+    ) -> str:
+        """
+        构建尾帧生成提示词（基于英雄帧 + end_frame_intention）
+        
+        Args:
+            shot: 镜头信息
+            position: 位置编号（1-9）
+            script: 剧本
+            
+        Returns:
+            str: 英文尾帧生成提示词
+        """
+        # 提取 end_frame_intention
+        end_frame_intention = ""
+        if hasattr(shot, 'end_frame_intention'):
+            end_frame_intention = shot.end_frame_intention
         elif isinstance(shot, dict):
-            subject = shot.get('subject', '')
+            end_frame_intention = shot.get('end_frame_intention', '')
         
-        if hasattr(shot, 'environment'):
-            environment = shot.environment
+        # 提取镜头描述
+        shot_description = ""
+        if hasattr(shot, 'visual_description'):
+            shot_description = shot.visual_description
+        elif hasattr(shot, 'description'):
+            shot_description = shot.description
         elif isinstance(shot, dict):
-            environment = shot.get('environment', '')
+            shot_description = shot.get('visual_description', shot.get('description', ''))
         
-        if hasattr(shot, 'shot_type'):
-            shot_type = shot.shot_type
-        elif isinstance(shot, dict):
-            shot_type = shot.get('shot_type', 'Medium Shot')
+        prompt = f"""Generate the END FRAME for Shot {position} based on the reference START FRAME.
+
+TASK: Create the final frame of this shot that shows the END STATE described in the End Frame Intention.
+
+REFERENCE IMAGE: The START FRAME of Shot {position}
+Story: {script.theme}
+
+END FRAME INTENTION (CRITICAL):
+{end_frame_intention if end_frame_intention else 'Natural progression from the start frame'}
+
+REQUIREMENTS:
+1. MAINTAIN VISUAL CONTINUITY:
+   - Keep the same visual style, color palette, and lighting as the reference
+   - Preserve the same environment and setting
+   - Keep character appearance consistent
+   - Maintain the same aspect ratio (16:9)
+
+2. SHOW THE END STATE:
+   - Implement the changes described in the End Frame Intention
+   - Show character movement, pose changes, or position shifts
+   - Reflect any environmental changes or camera movements
+   - Ensure the end state is a natural progression from the start
+
+3. SMOOTH TRANSITION POTENTIAL:
+   - The end frame should be reachable from the start frame through smooth motion
+   - Avoid sudden jumps or impossible transitions
+   - Maintain physical and spatial logic
+
+4. PRESERVE QUALITY:
+   - High-definition 16:9 format (1920x1080 or higher)
+   - Cinema-quality rendering
+   - Professional composition and framing
+
+CONTEXT:
+- Shot Description: {shot_description[:200] if shot_description else 'See reference'}
+- This end frame will be used with the start frame to generate video
+
+OUTPUT: A high-quality 16:9 end frame that naturally progresses from the reference start frame while achieving the End Frame Intention."""
         
-        prompt = f"""
-Extract and upscale the specific panel labeled "KF{position}" from the 3x3 storyboard grid.
-
-TASK: Identify, extract, and enhance panel KF{position}
-
-REFERENCE IMAGE STRUCTURE:
-- The reference is a 3x3 grid with 9 panels
-- Each panel has a label in the top-left corner (KF1-KF9)
-- Grid layout:
-  Row 1: KF1, KF2, KF3
-  Row 2: KF4, KF5, KF6
-  Row 3: KF7, KF8, KF9
-
-TARGET PANEL:
-- Label: KF{position}
-- Position: Row {row}, Column {col}
-- Description: {shot_description[:200] if shot_description else f'Panel {position}'}
-
-EXTRACTION REQUIREMENTS:
-1. PANEL IDENTIFICATION:
-   - Locate the panel labeled "KF{position}" in the grid
-   - This panel is at Row {row}, Column {col}
-   - Identify the panel by its label in the top-left corner
-
-2. CLEAN EXTRACTION:
-   - Extract ONLY the content of panel KF{position}
-   - Do NOT include grid borders or adjacent panels
-   - Do NOT include the label (KF{position}) in the final output
-   - Extract the pure visual content without any text overlays
-
-3. UPSCALING AND ENHANCEMENT:
-   - Upscale the extracted panel to high definition (1920x1080 or higher)
-   - Maintain 16:9 aspect ratio
-   - Enhance image quality, clarity, and sharpness
-   - Improve details while preserving the original composition
-   - Apply professional color grading and contrast enhancement
-
-4. VISUAL PRESERVATION:
-   - Maintain the exact same art style and color palette
-   - Preserve all visual elements from the original panel
-   - Do NOT add new elements or change the composition
-   - Keep character appearance and environment exactly as shown
-   - Maintain lighting direction and atmosphere
-
-5. PROFESSIONAL OUTPUT:
-   - Cinema-quality, high definition image
-   - 16:9 aspect ratio (1920x1080 or higher resolution)
-   - Professional color grading
-   - Sharp focus and clarity
-   - Suitable for video production
-
-SHOT CONTEXT:
-- Story Theme: {script.theme}
-- Subject: {subject[:100] if subject else 'N/A'}
-- Environment: {environment[:100] if environment else 'N/A'}
-- Shot Type: {shot_type}
-
-OUTPUT:
-A professional, cinema-ready 16:9 hero frame extracted from panel KF{position}, upscaled to high definition, with enhanced quality and clarity, ready for video generation. The label "KF{position}" should be removed, leaving only the pure visual content.
-"""
-        
-        return prompt.strip()
+        return prompt

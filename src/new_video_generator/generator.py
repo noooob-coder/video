@@ -9,6 +9,7 @@ from pathlib import Path
 from datetime import datetime
 import subprocess
 import os
+import time
 
 from ..models import Script, VideoSegment, FinalVideo, ReviewStatus
 from ..core.video_generator_api import VideoGeneratorAPI
@@ -59,19 +60,26 @@ class NewVideoGenerator:
     def generate_all_videos(
         self,
         optimized_frames: List[str],
-        script: Script
+        script: Script,
+        end_frames: Optional[List[str]] = None
     ) -> FinalVideo:
         """
         基于9张优化后的分镜图片生成完整视频
         
         Args:
-            optimized_frames: 9张优化后的分镜图片路径列表
+            optimized_frames: 9张优化后的分镜图片路径列表（起始帧）
             script: 分镜脚本（9个镜头）
+            end_frames: 9张尾帧路径列表（可选，用于首尾帧约束）
             
         Returns:
             FinalVideo: 最终合成的视频对象
         """
         print(f"开始生成{len(optimized_frames)}个独立视频...")
+        if end_frames:
+            print(f"  使用首尾帧约束模式")
+        else:
+            print(f"  使用单帧模式")
+        
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         
         # Step 1: 为每张图片生成独立视频
@@ -79,8 +87,11 @@ class NewVideoGenerator:
         for i, (frame_path, shot) in enumerate(zip(optimized_frames, script.scenes)):
             print(f"  生成视频 {i+1}/{len(optimized_frames)}...")
             
+            # 获取对应的尾帧（如果有）
+            end_frame_path = end_frames[i] if end_frames and i < len(end_frames) else None
+            
             video_path = self._generate_single_video(
-                frame_path, shot, i + 1, timestamp, script
+                frame_path, shot, i + 1, timestamp, script, end_frame_path
             )
             individual_videos.append(video_path)
         
@@ -104,17 +115,19 @@ class NewVideoGenerator:
         shot: dict,
         shot_number: int,
         timestamp: str,
-        script: Script
+        script: Script,
+        end_frame_path: Optional[str] = None
     ) -> str:
         """
-        为单张分镜图片生成视频
+        为单张分镜图片生成视频（带重试机制，支持首尾帧约束）
         
         Args:
-            frame_path: 分镜图片路径
+            frame_path: 分镜图片路径（起始帧）
             shot: 镜头信息
             shot_number: 镜头编号
             timestamp: 时间戳
             script: 剧本
+            end_frame_path: 尾帧路径（可选，用于首尾帧约束）
             
         Returns:
             str: 生成的视频路径
@@ -128,27 +141,100 @@ class NewVideoGenerator:
         # 获取镜头时长
         duration = self._get_shot_duration(shot)
         
-        try:
-            print(f"    🎬 生成镜头{shot_number}视频（{duration}秒）...")
-            
-            # 调用veo3.1 API生成视频
-            result_video_path = self.video_api.generate_from_image(
-                image_path=frame_path,
-                prompt=prompt,
-                output_path=str(video_path),
-                duration=duration
-            )
-            
-            if result_video_path and Path(result_video_path).exists():
-                print(f"    ✓ 镜头{shot_number}视频生成成功")
-                return result_video_path
-            else:
-                raise ValueError(f"镜头{shot_number}视频生成失败")
-            
-        except Exception as e:
-            print(f"    ❌ 镜头{shot_number}视频生成失败: {e}")
-            # 创建占位视频或返回错误路径
-            return str(video_path)
+        # 获取重试配置
+        retry_config = self.config['video_generation'].get('retry', {})
+        max_retries = retry_config.get('max_retries', 3)
+        retry_delay = retry_config.get('retry_delay', 10)
+        backoff_multiplier = retry_config.get('backoff_multiplier', 1.5)
+        
+        # 重试循环
+        last_error = None
+        for attempt in range(max_retries):
+            try:
+                if attempt > 0:
+                    # 计算退避延迟
+                    delay = retry_delay * (backoff_multiplier ** (attempt - 1))
+                    print(f"    ⏳ 等待 {delay:.1f} 秒后重试...")
+                    time.sleep(delay)
+                    print(f"    🔄 重试 {attempt + 1}/{max_retries}...")
+                
+                if end_frame_path:
+                    print(f"    🎬 生成镜头{shot_number}视频（{duration}秒，首尾帧约束）...")
+                    # 使用首尾帧约束生成视频
+                    result_video_path = self.video_api.generate_transition(
+                        from_image_path=frame_path,
+                        to_image_path=end_frame_path,
+                        prompt=prompt,
+                        output_path=str(video_path),
+                        duration=duration
+                    )
+                else:
+                    print(f"    🎬 生成镜头{shot_number}视频（{duration}秒，单帧模式）...")
+                    # 使用单帧生成视频
+                    result_video_path = self.video_api.generate_from_image(
+                        image_path=frame_path,
+                        prompt=prompt,
+                        output_path=str(video_path),
+                        duration=duration
+                    )
+                
+                if result_video_path and Path(result_video_path).exists():
+                    print(f"    ✓ 镜头{shot_number}视频生成成功")
+                    return result_video_path
+                else:
+                    raise ValueError(f"镜头{shot_number}视频生成失败：文件不存在")
+                
+            except TimeoutError as e:
+                last_error = e
+                print(f"    ⚠️ 镜头{shot_number}生成超时: {e}")
+                if attempt < max_retries - 1:
+                    print(f"    🔄 将在延长等待后重试...")
+                    continue
+                else:
+                    print(f"    ❌ 镜头{shot_number}在{max_retries}次尝试后仍然超时")
+                    
+            except ValueError as e:
+                last_error = e
+                error_msg = str(e)
+                
+                # 判断是否应该重试
+                should_retry = False
+                if "技术错误" in error_msg or "TECHNICAL_ERROR" in error_msg:
+                    should_retry = True
+                elif "生成超时" in error_msg or "TIMEOUT" in error_msg:
+                    should_retry = True
+                elif "无响应" in error_msg or "no URL found" in error_msg:
+                    should_retry = True
+                
+                print(f"    ⚠️ 镜头{shot_number}生成失败: {e}")
+                
+                if should_retry and attempt < max_retries - 1:
+                    print(f"    🔄 错误可恢复，将重试...")
+                    continue
+                else:
+                    if not should_retry:
+                        print(f"    ❌ 错误不可恢复，停止重试")
+                    else:
+                        print(f"    ❌ 镜头{shot_number}在{max_retries}次尝试后仍然失败")
+                    break
+                    
+            except Exception as e:
+                last_error = e
+                print(f"    ⚠️ 镜头{shot_number}生成异常: {e}")
+                if attempt < max_retries - 1:
+                    print(f"    🔄 将重试...")
+                    continue
+                else:
+                    print(f"    ❌ 镜头{shot_number}在{max_retries}次尝试后仍然失败")
+        
+        # 所有重试都失败了 - 终止程序
+        error_message = f"镜头{shot_number}最终生成失败: {last_error}"
+        print(f"    ❌ {error_message}")
+        print(f"    💡 建议：检查API配额、网络连接或提示词内容")
+        print(f"    🛑 程序终止")
+        
+        # 抛出异常终止整个程序
+        raise RuntimeError(error_message)
 
     def _get_shot_duration(self, shot: dict) -> int:
         """

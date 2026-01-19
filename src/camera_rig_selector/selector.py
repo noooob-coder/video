@@ -204,11 +204,49 @@ Respond with a valid JSON object only."""
             # 如果解析失败，尝试提取 JSON
             logger.warning(f"解析失败，尝试提取 JSON: {e}")
             import re
-            json_match = re.search(r'\{.*\}', response.content, re.DOTALL)
+            
+            # 尝试提取 JSON 对象
+            json_match = re.search(r'\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}', response.content, re.DOTALL)
             if json_match:
                 json_str = json_match.group()
-                selection_dict = json.loads(json_str)
-                selection = CameraRigSelection(**selection_dict)
+                try:
+                    selection_dict = json.loads(json_str)
+                    
+                    # 检查是否是 schema 格式（包含 description 和 properties）
+                    if 'properties' in selection_dict and 'description' in selection_dict:
+                        # 这是 schema，不是实际数据，提取 properties 中的默认值或重新解析
+                        logger.warning("检测到 schema 格式，尝试从 properties 提取数据")
+                        # 从 properties 中提取实际值
+                        actual_data = {}
+                        for key, value in selection_dict.get('properties', {}).items():
+                            if isinstance(value, dict):
+                                # 如果有默认值，使用默认值
+                                if 'default' in value:
+                                    actual_data[key] = value['default']
+                                # 否则根据类型设置合理的默认值
+                                elif key == 'rig_type':
+                                    actual_data[key] = 'hollywood_cinema'
+                                elif key == 'reasoning':
+                                    actual_data[key] = 'Default selection based on script analysis'
+                                elif key == 'confidence':
+                                    actual_data[key] = 0.7
+                                elif key == 'focal_length_preference':
+                                    actual_data[key] = 'standard'
+                                elif key == 'aperture_preference':
+                                    actual_data[key] = 'medium_dof'
+                            else:
+                                actual_data[key] = value
+                        
+                        if actual_data:
+                            selection = CameraRigSelection(**actual_data)
+                        else:
+                            raise ValueError("无法从 schema 中提取有效数据")
+                    else:
+                        # 正常的数据格式
+                        selection = CameraRigSelection(**selection_dict)
+                except json.JSONDecodeError as json_err:
+                    logger.error(f"JSON 解析失败: {json_err}")
+                    raise
             else:
                 raise
         

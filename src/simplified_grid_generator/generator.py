@@ -9,6 +9,7 @@ from datetime import datetime
 
 from ..models import Script, MoodBoard, CharacterView
 from ..core.image_generator import ImageGenerator
+from ..utils.grid_splitter import GridSplitter
 
 
 class SimplifiedGridGenerator:
@@ -40,6 +41,9 @@ class SimplifiedGridGenerator:
 
         # 初始化图像生成API客户端 (nanobanana)
         self.image_generator = ImageGenerator(self._config_path)
+        
+        # 初始化智能分割器
+        self.grid_splitter = GridSplitter()
 
         print(f"  ✓ 简化版九宫格生成器初始化完成")
 
@@ -246,7 +250,7 @@ Generate a professional storyboard grid that tells the complete story with smoot
         timestamp: str
     ) -> List[str]:
         """
-        用nanobanana依次提取9张高清图片（JSON格式的英文提示词）
+        智能分割九宫格，然后用nanobanana优化每张图片
         
         Args:
             grid_path: 九宫图路径
@@ -256,62 +260,75 @@ Generate a professional storyboard grid that tells the complete story with smoot
         Returns:
             List[str]: 9张高清图片路径列表
         """
-        print(f"    🔧 使用nanobanana提取9张高清图片...")
+        print(f"    🔧 智能分割九宫格并优化...")
         
-        extracted_images = []
+        # Step 1: 智能分割九宫格成9张图片
+        temp_split_dir = self.extracted_frames_dir / f"{timestamp}_temp_split"
+        temp_split_dir.mkdir(parents=True, exist_ok=True)
         
-        # 依次提取9张图片
+        try:
+            cropped_panels = self.grid_splitter.split_grid(
+                grid_path, 
+                str(temp_split_dir)
+            )
+            print(f"    ✓ 九宫格分割完成，共{len(cropped_panels)}张")
+        except Exception as e:
+            print(f"    ❌ 九宫格分割失败: {e}")
+            raise
+        
+        # Step 2: 用nanobanana优化每张裁剪后的图片
+        optimized_images = []
+        
         for position in range(1, 10):
             shot_index = position - 1
             shot = shots[shot_index]
+            cropped_path = cropped_panels[shot_index]
             
-            # 计算在九宫格中的行列位置
-            row = (position - 1) // 3 + 1
-            col = (position - 1) % 3 + 1
+            print(f"      📸 优化镜头{position}...")
             
-            print(f"      📸 提取镜头{position} (第{row}行第{col}列)...")
-            
-            # 构建JSON格式的英文提示词
-            prompt = self._build_extraction_prompt(shot, position, row, col)
+            # 构建优化提示词
+            prompt = self._build_optimization_prompt(shot, position)
             
             # 输出文件名
-            extracted_filename = f"{timestamp}_shot_{position:02d}_extracted.png"
-            extracted_path = self.extracted_frames_dir / extracted_filename
+            optimized_filename = f"{timestamp}_shot_{position:02d}_hd.png"
+            optimized_path = self.extracted_frames_dir / optimized_filename
             
             try:
-                # 使用nanobanana提取并优化
+                # 使用nanobanana基于裁剪图生成高清版本
                 images = self.image_generator.generate_with_reference(
                     prompt=prompt,
-                    reference_image_path=grid_path,
-                    output_path=str(extracted_path),
+                    reference_image_path=cropped_path,
+                    output_path=str(optimized_path),
                     n=1
                 )
                 
                 if not images or len(images) == 0:
-                    raise ValueError(f"镜头{position}提取失败")
+                    raise ValueError(f"镜头{position}优化失败")
                 
-                print(f"      ✓ 镜头{position}提取成功")
-                extracted_images.append(str(extracted_path))
+                print(f"      ✓ 镜头{position}优化成功")
+                optimized_images.append(str(optimized_path))
                 
             except Exception as e:
-                print(f"      ❌ 镜头{position}提取失败: {e}")
+                print(f"      ❌ 镜头{position}优化失败: {e}")
                 raise
         
-        print(f"    ✓ 9张高清图片提取完成")
-        return extracted_images
+        # 清理临时文件
+        import shutil
+        shutil.rmtree(temp_split_dir, ignore_errors=True)
+        
+        print(f"    ✓ 9张高清图片生成完成")
+        return optimized_images
 
-    def _build_extraction_prompt(self, shot: dict, position: int, row: int, col: int) -> str:
+    def _build_optimization_prompt(self, shot: dict, position: int) -> str:
         """
-        构建nanobanana提取提示词（JSON格式的英文提示词）
+        构建nanobanana优化提示词（基于裁剪图生成高清版本）
         
         Args:
             shot: 镜头信息
             position: 位置编号（1-9）
-            row: 行号（1-3）
-            col: 列号（1-3）
             
         Returns:
-            str: JSON格式的英文提示词
+            str: 英文优化提示词
         """
         # 提取镜头描述
         shot_description = ""
@@ -322,43 +339,35 @@ Generate a professional storyboard grid that tells the complete story with smoot
         elif isinstance(shot, dict):
             shot_description = shot.get('visual_description', shot.get('description', ''))
         
-        # 构建JSON格式的英文提示词
-        prompt = f"""{{
-  "task": "extract and enhance specific panel from 3x3 storyboard grid",
-  "target_panel": {{
-    "position": {position},
-    "row": {row},
-    "column": {col},
-    "description": "Panel {position} located at row {row}, column {col} of the 3x3 grid"
-  }},
-  "requirements": {{
-    "aspect_ratio": "16:9",
-    "quality": "high definition",
-    "resolution": "1920x1080 or higher",
-    "extraction": [
-      "identify and extract ONLY the panel at row {row}, column {col}",
-      "the reference image is a 3x3 grid with 9 panels total",
-      "extract the specific panel without including borders or adjacent panels",
-      "upscale the extracted panel to high definition 16:9 format",
-      "enhance details, clarity, and overall visual quality",
-      "maintain the exact same art style, color palette, and visual treatment",
-      "preserve all visual elements from the original panel",
-      "do not add new elements or change the composition"
-    ]
-  }},
-  "instructions": [
-    "The reference image is a 3x3 storyboard grid (9 panels arranged in 3 rows and 3 columns)",
-    "Locate and extract ONLY the panel at position {position} (row {row}, column {col})",
-    "Panel positions: Row 1 (panels 1,2,3), Row 2 (panels 4,5,6), Row 3 (panels 7,8,9)",
-    "Extract this specific panel cleanly without including grid lines or adjacent panels",
-    "Upscale the extracted panel to high definition quality",
-    "Convert to 16:9 aspect ratio while preserving the original composition",
-    "Enhance clarity, sharpness, and visual quality",
-    "Maintain the exact same art style and color palette from the original",
-    "Output a professional, cinema-ready 16:9 frame suitable for video production"
-  ],
-  "shot_context": "{shot_description[:200] if shot_description else f'Panel {position} of the storyboard'}",
-  "output_format": "16:9 high definition image (1920x1080 or higher) extracted from the specified grid position"
-}}"""
+        prompt = f"""Enhance and upscale this storyboard panel to high-definition 16:9 format.
+
+Shot {position} Description: {shot_description[:300] if shot_description else f'Panel {position} of the storyboard'}
+
+REQUIREMENTS:
+1. MAINTAIN EXACT COMPOSITION:
+   - Keep all characters, objects, and elements in their exact positions
+   - Preserve the original camera angle and framing
+   - Do not add new elements or remove existing ones
+   - Maintain the same spatial relationships between all elements
+
+2. UPSCALE TO HIGH DEFINITION:
+   - Target resolution: 1920x1080 or higher
+   - Aspect ratio: 16:9 (cinema standard)
+   - Enhance clarity, sharpness, and detail quality
+   - Improve texture details while maintaining the original style
+
+3. PRESERVE VISUAL STYLE:
+   - Keep the exact same art style and visual treatment
+   - Maintain the original color palette and lighting
+   - Preserve the mood and atmosphere
+   - Keep character designs and environmental details consistent
+
+4. QUALITY ENHANCEMENT:
+   - Reduce noise and artifacts from the original
+   - Enhance edge definition and clarity
+   - Improve color vibrancy while staying true to the original
+   - Optimize for video production quality
+
+OUTPUT: A cinema-ready 16:9 high-definition frame that perfectly matches the original composition with enhanced quality."""
         
         return prompt

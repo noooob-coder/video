@@ -294,24 +294,25 @@ class HeroFramePipeline:
         
         # Stage 4: 生成英雄帧（两种方式）
         if self.config.use_labeled_grid:
-            # 新方式：生成带编号九宫格 → 提取并高清化
+            # 新方式：生成带编号九宫格 → 提取并高清化 → 生成尾帧
             logger.info("Stage 4: 生成带编号九宫格并提取高清化（包含器材参数）")
-            hero_frames = self.labeled_grid_generator.generate_labeled_grid_workflow(
+            hero_frames, end_frames = self.labeled_grid_generator.generate_labeled_grid_workflow(
                 script, mood_board, character_view
             )
-            logger.info("Stage 4完成：带编号九宫格生成和提取")
+            logger.info("Stage 4完成：带编号九宫格生成、提取和尾帧生成")
         else:
-            # 旧方式：直接生成英雄帧
+            # 旧方式：直接生成英雄帧（不生成尾帧）
             logger.info("Stage 4: 直接生成英雄帧（包含器材参数）")
             hero_frames = self.hero_frame_generator.generate_hero_frames(
                 script, mood_board, character_view
             )
+            end_frames = None  # 旧方式不生成尾帧
             logger.info("Stage 4完成：英雄帧生成")
         
-        # Stage 5-6: 视频生成和合并（包含器材参数）
+        # Stage 5-6: 视频生成和合并（包含器材参数，使用首尾帧）
         logger.info("Stage 5-6: 视频生成和合并")
         final_video = self.video_generator.generate_all_videos(
-            hero_frames, script
+            hero_frames, script, end_frames=end_frames
         )
         
         # 添加情绪板和角色视图信息到最终视频对象中
