@@ -393,7 +393,7 @@ class SmartScriptParser(IScriptParser):
                         duration_str = columns[header_indices.get('duration', 4)] if header_indices.get('duration', 4) < len(columns) else "6"
                         duration = int(''.join(filter(str.isdigit, duration_str))) if duration_str else 6
                         
-                        shot_type = columns[header_indices.get('shot_type', 5)] if header_indices.get('shot_type', 5) < len(columns) else ""
+                        optical_rig = columns[header_indices.get('optical_rig', 5)] if header_indices.get('optical_rig', 5) < len(columns) else ""
                         movement = columns[header_indices.get('movement', 6)] if header_indices.get('movement', 6) < len(columns) else ""
                         narrative = columns[header_indices.get('narrative', 7)] if header_indices.get('narrative', 7) < len(columns) else ""
                         visual = columns[header_indices.get('visual', 8)] if header_indices.get('visual', 8) < len(columns) else ""
@@ -407,7 +407,7 @@ class SmartScriptParser(IScriptParser):
                             environment=environment,
                             subject_environment_relationship=relationship,
                             duration=duration,
-                            shot_type=shot_type,
+                            optical_rig=optical_rig,
                             tri_axis_movement=movement,
                             narrative_intent=narrative,
                             visual_description=visual,

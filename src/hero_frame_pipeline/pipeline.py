@@ -203,7 +203,7 @@ class HeroFramePipeline:
                 content_lines.append(f"  环境 (Environment): {shot.environment}")
                 content_lines.append(f"  主体-环境关系: {shot.subject_environment_relationship}")
                 content_lines.append(f"  时长: {shot.duration}秒")
-                content_lines.append(f"  景别: {shot.shot_type}")
+                content_lines.append(f"  虚拟器材: {shot.optical_rig}")
                 content_lines.append(f"  三轴运动: {shot.tri_axis_movement}")
                 content_lines.append(f"  叙事意图: {shot.narrative_intent}")
                 content_lines.append(f"  视觉描述: {shot.visual_description}")

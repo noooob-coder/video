@@ -23,14 +23,25 @@
 
 ## 核心功能
 
-### 1. 剧本生成模块 ✨ (v3.5 - Subject & Environment First + CRAG)
+### 1. 剧本生成模块 ✨ (v3.6 - Subject & Environment First + CRAG + Narrative Action + Optical Rig)
 - **ScriptGeneratorWithCRAG**: 生成单段式剧本（9个镜头）(gpt-5.1-thinking-all + CRAG)
   - **CRAG 知识增强** ✨：使用知识检索增强剧本生成质量
   - **单段式设计**：生成完整的 9 个镜头，无需分段
   - **简化提示词** ✨ (v3.5.1 修复)：使用简洁明确的提示词，确保 LLM 输出标准 Markdown 表格格式
-  - 使用 v3.5 Subject & Environment First 架构
+  - 使用 v3.6 Subject & Environment First 架构
   - 每个镜头首先定义明确的主体（Subject）和环境（Environment）
   - 所有其他参数都基于主体-环境基础
+  - **Narrative Action** ✨ (v3.6 新增)：详细的动作描述替代简单标签
+    - 4秒镜头：1-2个具体动作
+    - 6秒镜头：2-3个动作展现进展
+    - 8秒镜头：3-4个动作形成完整微叙事
+    - 描述具体发生的事件，而不是抽象的意图标签
+  - **Optical Rig** ✨ (v3.6 新增)：专业虚拟器材配置替代简单镜头类型
+    - Camera Body：专业电影摄影机（如 ARRI Alexa 35 Xtreme）
+    - Lens Class：专业电影镜头系列（如 Cooke S4/i Primes）
+    - Focal Length：具体焦距（12mm-200mm）
+    - Aperture：光圈设置（f/1.2-f/16）
+    - 提供电影级的技术规格和光学特性
 - **完整数据流** ✨ (v3 新增)
   - 生成 12 列的完整 Markdown 表格（Subject、Environment、Duration 等）
   - 所有字段都被解析并保存到 ShotData 对象
@@ -40,10 +51,6 @@
   - 模拟真实的物理摇臂或滑轨效果
   - 12种预设三轴运动组合（Follow Push、Orbit Ascend、Focus Intensify 等）
   - 参考文档：[三轴运动库](docs/tri_axis_camera_movements.md)
-- **运动意图明确**: 每个镜头指定明确的叙事意图
-  - 使用专业术语（如"Character Follow"、"360 Orbit"、"Emotional Intensify"）
-  - 避免模糊的动词描述
-  - 支持10+种叙事意图类型
 - **JSON格式提示词**: 使用结构化JSON提示词，强调纪录片导演风格
 - **ScriptReviewer**: 审核剧本的镜头结构和时长设置
 - **智能结构**: 自动生成9镜头结构，符合叙事规律
@@ -69,8 +76,8 @@
   - **参考图片**: 基于情绪板+三视图生成
   - **完整数据流** ✨
     - 使用完整的镜头元数据（Subject、Environment、Shot Type 等）
-    - 支持 v3.5 Subject & Environment First 架构
-    - 使用 8 个关键字段：Subject、Environment、Subject-Environment Relationship、Shot Type、Tri-Axis Movement、Narrative Intent、Visual Description、Visual Style
+    - 支持 v3.6 Subject & Environment First 架构
+    - 使用 8 个关键字段：Subject、Environment、Subject-Environment Relationship、Optical Rig、Tri-Axis Movement、Narrative Action、Visual Description、Visual Style
     - **不使用的字段**（仅用于视频生成）：Duration、End Frame Intention、Sound Design、Director's Note
 
 ### 5. 视频生成模块 🎬
@@ -80,7 +87,11 @@
   - **veo3.1**: 使用最新的视频生成模型
   - **智能合并**: 优先使用moviepy（Python库），自动回退到ffmpeg
   - **VideoMerger**: 专门的视频合并工具类
-  - **使用字段**: Visual Description、Shot Type、Tri-Axis Movement、Narrative Intent、Director's Note、Duration
+  - **使用字段**: Visual Description、Optical Rig、Tri-Axis Movement、Narrative Action、Reference Anchor、Director's Note、Duration
+  - **Reference Anchor** ✨ (v3.6 新增)：一致性锚点，用于保持主体特征一致性
+    - 指定需要锁定的主体特征（如面部、服装、发型等）
+    - 使用 SoulID、Character Reference 等一致性方法
+    - 仅在视频生成阶段使用，确保跨镜头的主体一致性
   - **器材模拟**: 使用 Camera Rig 参数模拟真实摄影器材效果
 
 ### 6. 流水线模块 🚀

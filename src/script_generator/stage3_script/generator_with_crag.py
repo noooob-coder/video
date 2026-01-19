@@ -197,8 +197,8 @@ class ScriptGeneratorWithCRAG(IGenerator):
 CRITICAL REQUIREMENTS:
 1. Generate EXACTLY 9 shots (no more, no less)
 2. Output ONLY a single Markdown table with these columns IN THIS ORDER:
-   | No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Shot Type | Tri-Axis Movement | Narrative Intent | Visual Description | End Frame Intention | Sound Design | Director's Note |
-3. Each row must have exactly 12 columns separated by |
+   | No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Optical Rig | Tri-Axis Movement | Narrative Action | Visual Description | End Frame Intention | Reference Anchor | Sound Design | Director's Note |
+3. Each row must have exactly 13 columns separated by |
 4. Duration must be 4, 6, or 8 seconds only
 5. Total duration: 45-60 seconds
 6. NO other text before or after the table
@@ -216,11 +216,28 @@ COLUMN DEFINITIONS:
 - Environment: Location type, name, mood, key details, lighting
 - Subject-Environment Relationship: How subject interacts with environment
 - Duration (Seconds): 4, 6, or 8 only
-- Shot Type: Close-up, Medium Shot, Wide Shot, etc.
+- Optical Rig: Virtual camera equipment in format "Camera: [Body]; Lens: [Class]; Focal: [Length]; Aperture: [Value]"
+  * Camera Body examples: ARRI Alexa 35 Xtreme, RED V-RAPTOR 8K, Sony VENICE 2
+  * Lens Class examples: Cooke S4/i Primes, Zeiss Supreme Primes, ARRI Signature Primes
+  * Focal Length: 12mm-24mm (ultra-wide), 28mm-35mm (wide), 40mm-50mm (standard), 75mm-85mm (portrait), 100mm-200mm (telephoto)
+  * Aperture: f/1.2-f/2.0 (extreme shallow), f/2.8-f/4.0 (cinematic), f/5.6-f/8.0 (balanced), f/11-f/16 (deep focus)
 - Tri-Axis Movement: Dolly/Pan/Tilt combinations (e.g., "Dolly In + Pan Right + Tilt Up")
-- Narrative Intent: Character Follow, Space Reveal, Emotional Intensify, etc.
-- Visual Description: Detailed visual composition and action
+- Narrative Action: SPECIFIC ACTIONS that occur during the shot:
+  * 4s shots: 1-2 concrete actions (e.g., "Character turns sharply, eyes widening in surprise")
+  * 6s shots: 2-3 actions with progression (e.g., "Character approaches door, reaches for handle, hesitates hearing sound inside, slowly turns handle")
+  * 8s shots: 3-4 actions forming micro-narrative (e.g., "Character enters room scanning nervously, notices photograph on wall, moves closer to examine it, expression shifts from curiosity to shock")
+- Visual Description: THREE-LAYER DEPTH STRUCTURE (CRITICAL):
+  * Format: "Foreground: [description]; Middle Ground: [description]; Background: [description]"
+  * Foreground (nearest layer): Framing elements, bokeh, leading lines - creates depth
+  * Middle Ground (main action layer): Main subject and action - sharp focus, primary narrative
+  * Background (distant layer): Environmental context, atmosphere - establishes location
+  * Use relative spatial layers, not absolute distances
+  * Example: "Foreground: Soft bokeh from flowers; Middle Ground: Character's face in sharp focus, gentle smile; Background: Blurred park with warm afternoon light"
 - End Frame Intention: Subject and environment state at shot end
+- Reference Anchor: Consistency anchor in format "Lock Target: [features] using [method]"
+  * Examples: "Lock Target: Subject face and outfit using SoulID", "Lock Target: Character facial features using character reference"
+  * Methods: SoulID (face/identity), Character Reference (appearance), Object Reference (object consistency)
+  * ONLY used in video generation, NOT in hero frame generation
 - Sound Design: Audio elements and music
 - Director's Note: Connection logic and continuity notes
 
@@ -313,15 +330,21 @@ Using v3.5 Subject & Environment First architecture:
       "requirement": "Each shot must include tri-axis camera movement (max 3 simultaneous axes)",
       "format": "Primary Axis + Secondary Axis [+ Tertiary Axis]"
     }},
-    "narrative_intent": {{
-      "requirement": "Each shot must have explicit narrative intent",
-      "examples": ["Character Follow", "360 Orbit", "Emotional Intensify", "Space Reveal"]
+    "narrative_action": {{
+      "requirement": "Each shot must describe specific narrative actions that occur during the shot duration",
+      "content_by_duration": {{
+        "4_seconds": "1-2 specific actions (e.g., 'Character turns sharply, eyes widening in surprise')",
+        "6_seconds": "2-3 actions with progression (e.g., 'Character approaches door, reaches for handle, hesitates, slowly turns handle')",
+        "8_seconds": "3-4 actions forming micro-narrative (e.g., 'Character enters room, notices photograph, moves closer, expression shifts to shock')"
+      }},
+      "focus": "Describe WHAT HAPPENS - concrete actions, reactions, emotional shifts, physical movements",
+      "avoid": "Generic labels like 'Character Follow' or 'Space Reveal' without specific actions"
     }}
   }},
   "output_format": {{
     "format_type": "Markdown Table",
     "critical_column_order": "Subject and Environment MUST be first columns",
-    "columns": ["No.", "Subject", "Environment", "Subject-Environment Relationship", "Duration", "Shot Type", "Tri-Axis Movement", "Narrative Intent", "Visual Description", "End Frame Intention", "Sound Design", "Director's Note"]
+    "columns": ["No.", "Subject", "Environment", "Subject-Environment Relationship", "Duration", "Optical Rig", "Tri-Axis Movement", "Narrative Action", "Visual Description", "End Frame Intention", "Sound Design", "Director's Note"]
   }}
 }}
 
@@ -344,7 +367,12 @@ Please improve the storyboard script based on this feedback. Focus on:
 - Assign proper durations (4s, 6s, or 8s only)
 - Total duration: 45-60 seconds
 - **TRI-AXIS CAMERA MOVEMENTS**: Each shot must specify 2-3 simultaneous camera axes
-- **NARRATIVE INTENT**: Each shot must have explicit narrative intent
+- **NARRATIVE ACTION**: Each shot must describe SPECIFIC ACTIONS that occur:
+  * 4s shots: 1-2 concrete, observable actions
+  * 6s shots: 2-3 actions showing clear progression
+  * 8s shots: 3-4 actions forming a complete micro-narrative
+  * Focus on WHAT HAPPENS, not camera intent labels
+  * Include character reactions, emotional shifts, physical movements
 - **END FRAME INTENTION**: Define precise end state of subject and environment
 - Improve visual continuity between shots
 - Enhance the visual anchor element progression
@@ -360,9 +388,15 @@ Please improve the storyboard script based on this feedback. Focus on:
 
 **Output Format** (CRITICAL COLUMN ORDER):
 Generate the improved single-section storyboard script with exactly 9 shots in 1 markdown table with columns:
-| No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Shot Type | Tri-Axis Movement | Narrative Intent | Visual Description | End Frame Intention | Sound Design | Director's Note |
+| No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Optical Rig | Tri-Axis Movement | Narrative Action | Visual Description | End Frame Intention | Reference Anchor | Sound Design | Director's Note |
 
-Remember: Subject and Environment are the FOUNDATION of each shot. All other parameters serve the subject-environment story."""
+Remember: 
+- Subject and Environment are the FOUNDATION of each shot
+- Optical Rig specifies professional camera equipment (Camera Body, Lens Class, Focal Length, Aperture)
+- Narrative Action describes SPECIFIC EVENTS that occur (not camera intent labels)
+- Visual Description focuses on composition, lighting, colors (not actions)
+- Reference Anchor specifies consistency features for video generation ONLY
+- All parameters serve the subject-environment story"""
 
         if improvement_context:
             improvement_prompt = f"""## 改进参考\n\n{improvement_context}\n\n---\n\n{improvement_prompt}"""

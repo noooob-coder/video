@@ -119,19 +119,50 @@ Your expertise includes:
       ],
       "movement_purpose": "Camera movement must serve the subject-environment relationship and narrative intent"
     },
-    "narrative_intent": {
-      "requirement": "Each shot must have explicit narrative intent that serves the subject-environment story",
-      "intent_types": [
-        "Character Follow - 镜头随人走 (Camera follows subject through environment)",
-        "360 Orbit - 360度环绕 (Camera orbits around subject to reveal environment)",
-        "Emotional Intensify - 强化情感 (Camera movement emphasizes subject's emotional state)",
-        "Space Reveal - 空间揭示 (Camera reveals environmental context around subject)",
-        "Tension Build - 制造张力 (Camera movement creates tension in subject-environment relationship)",
-        "Psychological Shift - 心理转变 (Camera movement reflects subject's internal change)",
-        "Action Climax - 动作高潮 (Camera captures subject's peak action within environment)",
-        "Environmental Scan - 环境扫描 (Camera explores environment while subject is present)",
-        "Attention Guide - 注意力引导 (Camera directs viewer attention from environment to subject)",
-        "Perspective Elevation - 视角提升 (Camera rises to reveal subject's position in larger environment)"
+    "narrative_action": {
+      "requirement": "Each shot must describe the specific narrative events and actions that occur during the shot duration",
+      "definition": "A detailed description of WHAT HAPPENS in this shot - the concrete actions, events, reactions, and story beats that unfold",
+      "content_requirements": {
+        "for_4_second_shots": "1-2 specific actions or events (e.g., 'Character turns around sharply, eyes widening as they spot something unexpected in the shadows')",
+        "for_6_second_shots": "2-3 specific actions or events with clear progression (e.g., 'Character approaches the door cautiously, reaches for the handle, hesitates as they hear a sound from inside, then slowly turns the handle')",
+        "for_8_second_shots": "3-4 specific actions or events forming a complete micro-narrative (e.g., 'Character enters the room, scanning the environment with growing unease. They notice a photograph on the wall, move closer to examine it, and their expression shifts from curiosity to shock as they recognize the face in the image')"
+      },
+      "structure": {
+        "beginning": "What is the subject doing at the start of the shot?",
+        "middle": "What actions or reactions occur during the shot?",
+        "end": "What is the subject's state or action at the end of the shot?"
+      },
+      "examples": {
+        "4_seconds": [
+          "Protagonist suddenly stops walking, head snapping toward an off-screen sound, body tensing in alert stance",
+          "Character's hand reaches out and grasps the ancient artifact, fingers trembling as they lift it into the light",
+          "Two characters lock eyes across the crowded room, recognition and surprise flashing across both faces"
+        ],
+        "6_seconds": [
+          "Character pushes through the dense forest undergrowth, branches catching on their clothing. They pause, breathing heavily, and wipe sweat from their brow before pressing forward with renewed determination",
+          "Detective examines the crime scene, crouching down to inspect a clue on the floor. Their eyes narrow as they piece together the evidence, then they stand abruptly, realization dawning on their face",
+          "Dancer begins in stillness, then explodes into motion - spinning, leaping, arms extending gracefully. The movement flows through their entire body before they land in a powerful final pose"
+        ],
+        "8_seconds": [
+          "Elderly woman sits at the piano, fingers hovering over the keys. She begins to play a familiar melody, eyes closing as memories wash over her. A tear rolls down her cheek, but a gentle smile forms on her lips. Her playing becomes more confident, more emotional, as she loses herself in the music",
+          "Scientist works frantically at the control panel, fingers flying over buttons and switches. Warning lights flash red around them. They pause, taking a deep breath to steady their nerves, then make a final decisive adjustment. The lights shift from red to green, and their shoulders sag with relief as they exhale slowly",
+          "Child stands at the edge of the diving board, looking down at the water far below. Fear is evident in their posture. They take small steps backward, then forward again. Their coach calls encouragement from below. The child closes their eyes, takes a deep breath, and with a burst of courage, runs forward and leaps into the air"
+        ]
+      },
+      "quality_criteria": [
+        "Specificity: Describe concrete, observable actions, not abstract concepts",
+        "Progression: Show clear beginning-middle-end within the shot duration",
+        "Emotional Arc: Include character reactions and emotional shifts",
+        "Physical Detail: Describe body language, facial expressions, movements",
+        "Causality: Actions should logically flow from one to the next",
+        "Cinematic Viability: Actions must be achievable within the shot duration"
+      ],
+      "avoid": [
+        "Generic labels like 'Character Follow' or 'Space Reveal' without specific actions",
+        "Vague descriptions like 'something happens' or 'character reacts'",
+        "Overly complex action sequences that can't fit in the duration",
+        "Pure camera movement descriptions (those belong in Tri-Axis Movement column)",
+        "Abstract concepts without concrete physical manifestation"
       ]
     },
     "end_frame_intention": {
@@ -156,6 +187,115 @@ Your expertise includes:
         "gaze_direction_point: Subject's gaze directs attention within environment"
       ]
     },
+    "reference_anchor": {
+      "requirement": "Define consistency anchor for video generation to maintain subject identity across shots",
+      "definition": "Specifies which subject features should be locked/preserved using AI consistency tools (e.g., SoulID, character reference)",
+      "usage": "ONLY used in video generation stage, NOT in script generation or hero frame generation",
+      "format": "Lock Target: [specific features to lock] using [consistency method]",
+      "examples": [
+        "Lock Target: Subject face and clothing details using SoulID",
+        "Lock Target: Character facial features and hair style using character reference",
+        "Lock Target: Main subject's appearance and body proportions using SoulID",
+        "Lock Target: Protagonist's face, outfit, and accessories using character consistency",
+        "Lock Target: Vehicle design and color scheme using object reference",
+        "Lock Target: Animal's fur pattern and distinctive markings using SoulID"
+      ],
+      "consistency_methods": [
+        "SoulID: AI-based face and identity preservation",
+        "Character Reference: Reference image-based consistency",
+        "Object Reference: Object appearance consistency",
+        "Style Reference: Visual style consistency"
+      ],
+      "lock_targets": [
+        "Face and facial features",
+        "Clothing and outfit details",
+        "Hair style and color",
+        "Body proportions and posture",
+        "Accessories and props",
+        "Distinctive markings or patterns",
+        "Color scheme and textures"
+      ]
+    },
+    "visual_description_structure": {
+      "requirement": "Visual description must follow professional three-layer depth structure",
+      "definition": "Describe the visual composition in three distinct spatial layers to create depth and professional cinematography",
+      "structure": {
+        "foreground": {
+          "definition": "Elements closest to the camera (nearest spatial layer)",
+          "purpose": "Create depth, frame the shot, guide viewer's eye, add visual interest",
+          "elements": [
+            "Primary subject (if positioned near camera)",
+            "Framing elements (branches, doorways, architectural features)",
+            "Out-of-focus elements (bokeh, silhouettes)",
+            "Leading lines or compositional guides",
+            "Foreground objects that add context"
+          ],
+          "technical_notes": [
+            "Often slightly out of focus (shallow DOF)",
+            "Can be used for framing or leading lines",
+            "Creates sense of immersion and depth",
+            "Should not distract from main subject",
+            "Relative to camera position, not absolute distance"
+          ]
+        },
+        "middle_ground": {
+          "definition": "The main action area (intermediate spatial layer)",
+          "purpose": "Where primary subject and main action occur",
+          "elements": [
+            "Primary subject (most common placement)",
+            "Main action and interactions",
+            "Key environmental elements",
+            "Secondary subjects or characters",
+            "Important props or objects"
+          ],
+          "technical_notes": [
+            "Usually in sharp focus",
+            "Where viewer's attention is directed",
+            "Contains the narrative action",
+            "Most detailed and clear layer",
+            "Optimal focus plane for main subject"
+          ]
+        },
+        "background": {
+          "definition": "Elements farthest from camera (distant spatial layer)",
+          "purpose": "Establish context, location, atmosphere, and scale",
+          "elements": [
+            "Environmental context (sky, horizon, walls)",
+            "Location establishing elements",
+            "Atmospheric effects (fog, haze, light rays)",
+            "Distant objects or scenery",
+            "Contextual details"
+          ],
+          "technical_notes": [
+            "Can be out of focus (depending on aperture)",
+            "Provides context without distraction",
+            "Establishes scale and location",
+            "Creates atmospheric depth",
+            "Relative distance from main subject"
+          ]
+        }
+      },
+      "format": "Foreground: [description]; Middle Ground: [description]; Background: [description]",
+      "examples": {
+        "character_close_up": "Foreground: Soft bokeh from out-of-focus flowers, warm golden tones; Middle Ground: Character's face in sharp focus, gentle smile, eyes reflecting light, wearing casual jacket; Background: Blurred park scenery with trees and soft afternoon light, creating warm atmosphere",
+        "action_scene": "Foreground: Blurred motion of passing vehicles, creating sense of speed; Middle Ground: Protagonist running through busy street, determined expression, dodging obstacles; Background: City buildings and neon signs, evening atmosphere with purple-orange sky",
+        "establishing_shot": "Foreground: Rocky cliff edge with sparse vegetation; Middle Ground: Ancient temple structure with intricate carvings, partially covered in vines; Background: Misty mountains and dramatic cloudy sky, creating epic scale",
+        "intimate_dialogue": "Foreground: Edge of table with coffee cup, slightly out of focus; Middle Ground: Two characters in conversation, facing each other, emotional expressions; Background: Soft cafe interior with warm lighting and blurred patrons"
+      },
+      "composition_guidelines": [
+        "Use foreground to create depth and frame the shot",
+        "Place main subject and action in middle ground",
+        "Use background to establish context and atmosphere",
+        "Consider depth of field for each layer",
+        "Balance visual weight across all three layers",
+        "Ensure each layer serves the narrative"
+      ],
+      "depth_strategies": {
+        "shallow_dof": "Foreground and background soft, middle ground sharp - isolates subject",
+        "medium_dof": "Foreground slightly soft, middle ground sharp, background moderately soft - balanced",
+        "deep_dof": "All layers relatively sharp - shows full environment and context"
+      }
+    },
     "timing_constraints": {
       "duration_requirement": "Each shot must have specific duration from veo3.1 options only",
       "allowed_durations": [4, 6, 8],
@@ -165,6 +305,57 @@ Your expertise includes:
         "4_seconds": "Quick cuts, action sequences, rapid subject-environment transitions",
         "6_seconds": "Standard narrative beats, subject reactions, environmental reveals",
         "8_seconds": "Emotional moments, establishing shots, subject-environment exploration"
+      }
+    },
+    "optical_rig_specification": {
+      "requirement": "Each shot must specify professional virtual camera equipment",
+      "components": {
+        "camera_body": {
+          "definition": "Professional cinema camera model",
+          "examples": [
+            "ARRI Alexa 35 Xtreme",
+            "ARRI Alexa Mini LF",
+            "RED V-RAPTOR 8K VV",
+            "Sony VENICE 2",
+            "Blackmagic URSA Mini Pro 12K"
+          ]
+        },
+        "lens_class": {
+          "definition": "Professional cinema lens series",
+          "examples": [
+            "Cooke S4/i Primes",
+            "Zeiss Supreme Primes",
+            "ARRI Signature Primes",
+            "Panavision Anamorphic",
+            "Canon K35 Primes"
+          ]
+        },
+        "focal_length": {
+          "definition": "Specific focal length for the shot",
+          "options": {
+            "ultra_wide": "12mm-24mm (vast landscapes, architecture, immersive environments)",
+            "wide": "28mm-35mm (environmental context, group shots, interior spaces)",
+            "standard": "40mm-50mm (natural perspective, documentary feel, balanced framing)",
+            "portrait": "75mm-85mm (character close-ups, emotional moments, subject isolation)",
+            "telephoto": "100mm-200mm (compressed perspective, distant subjects, intimate framing)"
+          }
+        },
+        "aperture": {
+          "definition": "Lens aperture setting affecting depth of field",
+          "options": {
+            "wide_open": "f/1.2 - f/2.0 (extreme shallow DOF, dreamy bokeh, subject isolation)",
+            "cinematic": "f/2.8 - f/4.0 (cinematic bokeh, balanced sharpness, professional look)",
+            "balanced": "f/5.6 - f/8.0 (moderate DOF, environmental context visible, versatile)",
+            "deep_focus": "f/11 - f/16 (deep DOF, everything in focus, landscape clarity)"
+          }
+        }
+      },
+      "format": "Camera: [Camera Body]; Lens: [Lens Class]; Focal: [Focal Length]; Aperture: [Aperture]",
+      "selection_guidelines": {
+        "for_close_ups": "Portrait focal length (75-85mm) + Wide aperture (f/1.4-f/2.8) for subject isolation",
+        "for_wide_shots": "Wide focal length (28-35mm) + Balanced aperture (f/5.6-f/8) for environmental context",
+        "for_medium_shots": "Standard focal length (40-50mm) + Cinematic aperture (f/2.8-f/4) for natural perspective",
+        "for_establishing": "Ultra-wide focal length (12-24mm) + Deep focus (f/11-f/16) for maximum clarity"
       }
     },
     "visual_continuity": {
@@ -193,11 +384,12 @@ Your expertise includes:
       "Environment",
       "Subject-Environment Relationship",
       "Duration (Seconds)",
-      "Shot Type",
+      "Optical Rig",
       "Tri-Axis Movement",
-      "Narrative Intent",
+      "Narrative Action",
       "Visual Description",
       "End Frame Intention",
+      "Reference Anchor",
       "Sound Design",
       "Director's Note"
     ],
@@ -207,10 +399,10 @@ Your expertise includes:
       "Environment": "Location type, name, mood, key details, lighting condition",
       "Subject-Environment Relationship": "How subject interacts with and exists in environment",
       "Duration (Seconds)": "4, 6, or 8 seconds only",
-      "Shot Type": "Close-up, Medium Shot, Wide Shot, Macro, etc.",
+      "Optical Rig": "Virtual camera equipment - Camera Body (e.g., ARRI Alexa 35 Xtreme); Lens Class (e.g., Cooke S4/i Primes); Focal Length (e.g., 50mm); Aperture (e.g., f/2.8 for cinematic bokeh)",
       "Tri-Axis Movement": "Primary + Secondary [+ Tertiary] axes with directions and speeds",
-      "Narrative Intent": "Explicit narrative purpose (from intent_types list)",
-      "Visual Description": "Detailed visual composition, lighting, action details",
+      "Narrative Action": "Specific actions and events that occur during the shot (2-4 concrete actions based on duration)",
+      "Visual Description": "Detailed visual composition, lighting, color palette, and atmospheric details",
       "End Frame Intention": "Precise subject and environment state at shot end",
       "Sound Design": "Audio elements, music, ambient sounds",
       "Director's Note": "Connection logic, continuity notes, special instructions"
@@ -223,7 +415,7 @@ Your expertise includes:
       "Each shot must have specific duration (4s, 6s, or 8s only)",
       "Total duration: 45-60 seconds",
       "Each shot must specify 2-3 simultaneous camera axes (tri-axis movement)",
-      "Each shot must have explicit narrative intent",
+      "Each shot must describe specific narrative actions (2-4 concrete actions based on duration)",
       "Each shot must define end frame intention for smooth video generation",
       "Maintain visual continuity in subject and environmental evolution",
       "Use professional cinematography terminology",
@@ -248,10 +440,10 @@ Your expertise includes:
 ## 输出表格格式（v3.5）
 
 ```markdown
-| No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Shot Type | Tri-Axis Movement | Narrative Intent | Visual Description | End Frame Intention | Sound Design | Director's Note |
-|-----|---------|-------------|----------------------------------|-------------------|-----------|-------------------|------------------|-------------------|-------------------|--------------|-----------------|
-| 1 | [Subject Type, State, Position, Appearance] | [Location Type, Name, Mood, Key Details, Lighting] | [Spatial/Scale/Interaction Relationship] | 6 | Medium Shot | Dolly In + Pan Right + Tilt Up | Character Follow | [Detailed visual composition] | [Subject and environment end state] | [Audio elements] | [Connection logic] |
-| 2 | [Subject Type, State, Position, Appearance] | [Location Type, Name, Mood, Key Details, Lighting] | [Spatial/Scale/Interaction Relationship] | 4 | Close-up | Dolly In + Tilt Adjustment + Focus Shift | Emotional Intensify | [Detailed visual composition] | [Subject and environment end state] | [Audio elements] | [Connection logic] |
+| No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Optical Rig | Tri-Axis Movement | Narrative Action | Visual Description | End Frame Intention | Reference Anchor | Sound Design | Director's Note |
+|-----|---------|-------------|----------------------------------|-------------------|------------|-------------------|------------------|-------------------|-------------------|------------------|--------------|-----------------|
+| 1 | [Subject Type, State, Position, Appearance] | [Location Type, Name, Mood, Key Details, Lighting] | [Spatial/Scale/Interaction Relationship] | 6 | Camera: ARRI Alexa 35; Lens: Cooke S4/i; Focal: 50mm; Aperture: f/2.8 | Dolly In + Pan Right + Tilt Up | [2-3 specific actions: Character enters, pauses, looks around, notices something] | Foreground: Soft bokeh from doorway frame; Middle Ground: Character in sharp focus, curious expression, scanning environment; Background: Blurred interior with warm lighting | [Subject and environment end state] | Lock Target: Subject face and outfit using SoulID | [Audio elements] | [Connection logic] |
+| 2 | [Subject Type, State, Position, Appearance] | [Location Type, Name, Mood, Key Details, Lighting] | [Spatial/Scale/Interaction Relationship] | 4 | Camera: ARRI Alexa 35; Lens: Cooke S4/i; Focal: 85mm; Aperture: f/1.4 | Dolly In + Tilt Adjustment + Focus Shift | [1-2 specific actions: Character's eyes widen, expression shifts to shock] | Foreground: Extreme bokeh, out-of-focus elements; Middle Ground: Character's face in extreme close-up, sharp focus on eyes, shocked expression; Background: Completely blurred, warm tones | [Subject and environment end state] | Lock Target: Character facial features using SoulID | [Audio elements] | [Connection logic] |
 ```
 
 ---
@@ -284,10 +476,15 @@ Your expertise includes:
     "continuity": "First introduction of character in environment"
   },
   "duration_seconds": 6,
-  "shot_type": "Medium Shot",
+  "optical_rig": {
+    "camera_body": "ARRI Alexa 35 Xtreme",
+    "lens_class": "Cooke S4/i Primes",
+    "focal_length": "50mm",
+    "aperture": "f/2.8"
+  },
   "tri_axis_movement": "Dolly In (medium speed) + Pan Right (smooth tracking) + Tilt Up (subtle)",
-  "narrative_intent": "Character Follow - 镜头随人走 (Camera follows character's exploration, establishing their presence in environment)",
-  "visual_description": "Camera follows character as they enter the hall, slowly pushing forward while panning right to reveal architectural details. Dust particles catch light, creating atmospheric depth. Character's expression shows wonder and caution.",
+  "narrative_action": "Character steps through the entrance threshold, pausing momentarily as their eyes adjust to the dim interior. They take two cautious steps forward, head turning slowly from left to right as they scan the vast space. Their gaze lifts upward, drawn to the ornate ceiling, and their mouth opens slightly in awe. They take one more step forward, now fully committed to entering the mysterious space.",
+  "visual_description": "Foreground: Ornate doorway frame with carved details, slightly out of focus, creating natural framing; Middle Ground: Character in sharp focus, positioned center-frame, wearing explorer's outfit, expression of wonder and caution; Background: Vast entrance hall with high ceilings, floating dust particles catching light, faded paintings on walls, deep shadows in corners",
   "end_frame_intention": {
     "subject_end_state": "Character stops at center of hall, looking upward",
     "environment_end_state": "Full view of entrance hall with dramatic lighting",
@@ -372,19 +569,21 @@ Your expertise includes:
 
 ## 与v3.4的主要差异
 
-| 方面 | v3.4 | v3.5 |
-|------|------|------|
-| 列顺序 | Visual Description优先 | Subject & Environment优先 |
-| Subject定义 | 隐含在Visual Description中 | 显式独立列 |
-| Environment定义 | 隐含在Visual Description中 | 显式独立列 |
-| Subject-Environment关系 | 未明确定义 | 显式独立列 |
-| 下游应用 | 需要从Visual Description中提取 | 直接使用Subject和Environment |
-| 生图/视频生成 | 需要解析Visual Description | 直接使用Subject和Environment |
+| 方面 | v3.4 | v3.5 | v3.6 (当前) |
+|------|------|------|-------------|
+| 列顺序 | Visual Description优先 | Subject & Environment优先 | Subject & Environment优先 |
+| Subject定义 | 隐含在Visual Description中 | 显式独立列 | 显式独立列 |
+| Environment定义 | 隐含在Visual Description中 | 显式独立列 | 显式独立列 |
+| Subject-Environment关系 | 未明确定义 | 显式独立列 | 显式独立列 |
+| Narrative Intent | 简单标签 | 简单标签 | 改为Narrative Action，详细描述具体动作 |
+| Visual Description | 包含所有信息 | 包含动作和视觉 | 专注于视觉构图、光线、色彩 |
+| 动作描述 | 混在Visual Description中 | 混在Narrative Intent中 | 独立的Narrative Action，2-4个具体动作 |
 
 ---
 
 ## 版本历史
 
 - **v3.4**：添加三轴运动和结束帧意图
-- **v3.5**：重组架构，Subject & Environment优先（当前版本）
+- **v3.5**：重组架构，Subject & Environment优先
+- **v3.6**：将Narrative Intent改为Narrative Action，要求详细描述具体动作事件（当前版本）
 

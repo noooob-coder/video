@@ -84,7 +84,11 @@ class NewVideoGenerator:
         
         # Step 1: 为每张图片生成独立视频
         individual_videos = []
-        for i, (frame_path, shot) in enumerate(zip(optimized_frames, script.scenes)):
+        
+        # 使用 script.shots（结构化数据）而不是 script.scenes（字符串）
+        shots_to_use = script.shots if script.shots else script.scenes
+        
+        for i, (frame_path, shot) in enumerate(zip(optimized_frames, shots_to_use)):
             print(f"  生成视频 {i+1}/{len(optimized_frames)}...")
             
             # 获取对应的尾帧（如果有）
@@ -320,9 +324,9 @@ class NewVideoGenerator:
         if visual_desc:
             section += f"\n\nVISUAL DESCRIPTION:\n{visual_desc}"
         
-        shot_type = self._extract_field(shot, 'shot_type')
+        shot_type = self._extract_field(shot, 'optical_rig')
         if shot_type:
-            section += f"\n\nSHOT TYPE: {shot_type}"
+            section += f"\n\nOPTICAL RIG: {shot_type}"
         
         return section
 
@@ -343,6 +347,16 @@ class NewVideoGenerator:
         if narrative_intent:
             section += f"\n\nNARRATIVE INTENT: {narrative_intent}"
             section += "\n- Ensure the camera movement supports and reinforces this narrative intent"
+        
+        # 添加 Reference Anchor（一致性锚点）
+        reference_anchor = self._extract_field(shot, 'reference_anchor')
+        if reference_anchor:
+            section += f"\n\nREFERENCE ANCHOR (CONSISTENCY):\n{reference_anchor}"
+            section += "\n\nCRITICAL CONSISTENCY REQUIREMENTS:"
+            section += "\n- MUST maintain the specified features across the entire shot"
+            section += "\n- Use the specified consistency method (SoulID, Character Reference, etc.)"
+            section += "\n- Preserve subject identity and appearance throughout the video"
+            section += "\n- Ensure locked features remain consistent from frame to frame"
         
         return section
 

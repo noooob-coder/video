@@ -50,17 +50,18 @@ class CameraRigConfig(BaseModel):
 
 
 class ShotData(BaseModel):
-    """结构化镜头数据 - v3.5 Subject & Environment First"""
+    """结构化镜头数据 - v3.6 Subject & Environment First + Optical Rig + Reference Anchor"""
     shot_number: int = Field(..., description="镜头编号")
     subject: str = Field(..., description="主体定义（类型、状态、位置、外观）")
     environment: str = Field(..., description="环境定义（位置类型、名称、氛围、细节、演变）")
     subject_environment_relationship: str = Field(..., description="主体-环境关系（空间、尺度、交互、连贯性）")
     duration: int = Field(..., description="镜头时长（秒）：4、6 或 8")
-    shot_type: str = Field(..., description="景别类型（Close-up, Medium, Wide 等）")
+    optical_rig: str = Field(..., description="虚拟器材配置（Camera Body, Lens Class, Focal Length, Aperture）")
     tri_axis_movement: str = Field(..., description="三轴运动（Z轴+X轴+Y轴）")
     narrative_intent: str = Field(..., description="叙事意图（Character Follow, Emotional Intensify 等）")
-    visual_description: str = Field(..., description="视觉描述")
+    visual_description: str = Field(..., description="视觉描述（三层景深结构：Foreground/Middle Ground/Background）")
     end_frame_intention: str = Field(..., description="结束帧意图（主体状态、环境状态、焦点、构图、景深）")
+    reference_anchor: str = Field(..., description="一致性锚点（仅用于视频生成，如 'Lock Target: Subject face using SoulID'）")
     sound_design: str = Field(..., description="音效设计")
     director_note: str = Field(..., description="导演备注")
 

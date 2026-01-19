@@ -194,7 +194,7 @@ class HeroFrameGenerator:
         subject = getattr(shot, 'subject', shot.get('subject', '')) if isinstance(shot, dict) else getattr(shot, 'subject', '')
         environment = getattr(shot, 'environment', shot.get('environment', '')) if isinstance(shot, dict) else getattr(shot, 'environment', '')
         subject_env_relationship = getattr(shot, 'subject_environment_relationship', shot.get('subject_environment_relationship', '')) if isinstance(shot, dict) else getattr(shot, 'subject_environment_relationship', '')
-        shot_type = getattr(shot, 'shot_type', shot.get('shot_type', 'Medium Shot')) if isinstance(shot, dict) else getattr(shot, 'shot_type', 'Medium Shot')
+        optical_rig = getattr(shot, 'optical_rig', shot.get('optical_rig', 'Camera: ARRI Alexa 35; Lens: Cooke S4/i; Focal: 50mm; Aperture: f/2.8')) if isinstance(shot, dict) else getattr(shot, 'optical_rig', 'Camera: ARRI Alexa 35; Lens: Cooke S4/i; Focal: 50mm; Aperture: f/2.8')
         tri_axis_movement = getattr(shot, 'tri_axis_movement', shot.get('tri_axis_movement', '')) if isinstance(shot, dict) else getattr(shot, 'tri_axis_movement', '')
         narrative_intent = getattr(shot, 'narrative_intent', shot.get('narrative_intent', '')) if isinstance(shot, dict) else getattr(shot, 'narrative_intent', '')
         visual_description = getattr(shot, 'visual_description', shot.get('visual_description', '')) if isinstance(shot, dict) else getattr(shot, 'visual_description', '')
@@ -257,7 +257,7 @@ SUBJECT-ENVIRONMENT RELATIONSHIP:
 {subject_env_relationship}
 
 SHOT SPECIFICATIONS:
-- Shot Type: {shot_type}
+- Optical Rig: {optical_rig}
 - Tri-Axis Camera Movement: {tri_axis_movement}
 - Narrative Intent: {narrative_intent}
 
