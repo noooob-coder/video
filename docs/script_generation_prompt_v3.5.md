@@ -297,14 +297,17 @@ Your expertise includes:
       }
     },
     "timing_constraints": {
-      "duration_requirement": "Each shot must have specific duration from veo3.1 options only",
-      "allowed_durations": [4, 6, 8],
+      "duration_requirement": "Each shot must have specific duration from veo3.1 options only - MAXIMUM 6 SECONDS",
+      "allowed_durations": [4, 6],
       "duration_unit": "seconds",
-      "total_duration": "45-60 seconds for 9 shots",
+      "total_duration": "36-54 seconds for 9 shots",
+      "duration_limit": "CRITICAL: No shot may exceed 6 seconds",
       "pacing_strategy": {
-        "4_seconds": "Quick cuts, action sequences, rapid subject-environment transitions",
-        "6_seconds": "Standard narrative beats, subject reactions, environmental reveals",
-        "8_seconds": "Emotional moments, establishing shots, subject-environment exploration"
+        "4_seconds": "Quick cuts, action sequences, rapid subject-environment transitions, fast-paced moments",
+        "6_seconds": "Standard narrative beats, subject reactions, environmental reveals, emotional moments"
+      },
+      "removed_option": {
+        "8_seconds": "NO LONGER AVAILABLE - Use 6 seconds maximum for all shots including establishing shots and emotional moments"
       }
     },
     "optical_rig_specification": {

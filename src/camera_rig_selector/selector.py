@@ -213,42 +213,78 @@ Respond with a valid JSON object only."""
                     selection_dict = json.loads(json_str)
                     
                     # 检查是否是 schema 格式（包含 description 和 properties）
-                    if 'properties' in selection_dict and 'description' in selection_dict:
-                        # 这是 schema，不是实际数据，提取 properties 中的默认值或重新解析
+                    if 'properties' in selection_dict and isinstance(selection_dict.get('properties'), dict):
+                        # 这是 schema，不是实际数据
                         logger.warning("检测到 schema 格式，尝试从 properties 提取数据")
-                        # 从 properties 中提取实际值
-                        actual_data = {}
-                        for key, value in selection_dict.get('properties', {}).items():
-                            if isinstance(value, dict):
-                                # 如果有默认值，使用默认值
-                                if 'default' in value:
-                                    actual_data[key] = value['default']
-                                # 否则根据类型设置合理的默认值
-                                elif key == 'rig_type':
-                                    actual_data[key] = 'hollywood_cinema'
-                                elif key == 'reasoning':
-                                    actual_data[key] = 'Default selection based on script analysis'
-                                elif key == 'confidence':
-                                    actual_data[key] = 0.7
-                                elif key == 'focal_length_preference':
-                                    actual_data[key] = 'standard'
-                                elif key == 'aperture_preference':
-                                    actual_data[key] = 'medium_dof'
-                            else:
-                                actual_data[key] = value
                         
-                        if actual_data:
+                        # 从 properties 中提取实际值
+                        properties = selection_dict['properties']
+                        actual_data = {}
+                        
+                        # 尝试从每个 property 中提取值
+                        for key in ['rig_type', 'reasoning', 'confidence', 'focal_length_preference', 'aperture_preference']:
+                            if key in properties:
+                                prop = properties[key]
+                                if isinstance(prop, dict):
+                                    # 如果是字典，尝试提取值
+                                    if 'default' in prop:
+                                        actual_data[key] = prop['default']
+                                    elif 'example' in prop:
+                                        actual_data[key] = prop['example']
+                                    # 如果都没有，根据 key 设置默认值
+                                    elif key == 'rig_type':
+                                        actual_data[key] = 'hollywood_cinema'
+                                    elif key == 'reasoning':
+                                        actual_data[key] = 'Default selection based on script analysis'
+                                    elif key == 'confidence':
+                                        actual_data[key] = 0.8
+                                    elif key == 'focal_length_preference':
+                                        actual_data[key] = 'standard'
+                                    elif key == 'aperture_preference':
+                                        actual_data[key] = 'medium_dof'
+                                else:
+                                    # 如果不是字典，直接使用值
+                                    actual_data[key] = prop
+                        
+                        # 验证是否有足够的数据
+                        if len(actual_data) >= 5:
                             selection = CameraRigSelection(**actual_data)
+                            logger.info("成功从 schema 中提取数据")
                         else:
-                            raise ValueError("无法从 schema 中提取有效数据")
+                            # 数据不足，使用默认值
+                            logger.warning("从 schema 提取的数据不足，使用默认配置")
+                            selection = CameraRigSelection(
+                                rig_type='hollywood_cinema',
+                                reasoning='Default selection - LLM returned schema instead of data',
+                                confidence=0.7,
+                                focal_length_preference='standard',
+                                aperture_preference='medium_dof'
+                            )
                     else:
-                        # 正常的数据格式
+                        # 正常的数据格式，直接解析
                         selection = CameraRigSelection(**selection_dict)
+                        
                 except json.JSONDecodeError as json_err:
                     logger.error(f"JSON 解析失败: {json_err}")
-                    raise
+                    # 使用默认配置
+                    logger.warning("使用默认器材配置")
+                    selection = CameraRigSelection(
+                        rig_type='hollywood_cinema',
+                        reasoning='Default selection - JSON parsing failed',
+                        confidence=0.6,
+                        focal_length_preference='standard',
+                        aperture_preference='medium_dof'
+                    )
             else:
-                raise
+                # 没有找到 JSON，使用默认配置
+                logger.warning("未找到有效 JSON，使用默认器材配置")
+                selection = CameraRigSelection(
+                    rig_type='hollywood_cinema',
+                    reasoning='Default selection - no valid JSON found',
+                    confidence=0.6,
+                    focal_length_preference='standard',
+                    aperture_preference='medium_dof'
+                )
         
         return selection
     

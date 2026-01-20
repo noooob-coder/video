@@ -199,8 +199,8 @@ CRITICAL REQUIREMENTS:
 2. Output ONLY a single Markdown table with these columns IN THIS ORDER:
    | No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Optical Rig | Tri-Axis Movement | Narrative Action | Visual Description | End Frame Intention | Reference Anchor | Sound Design | Director's Note |
 3. Each row must have exactly 13 columns separated by |
-4. Duration must be 4, 6, or 8 seconds only
-5. Total duration: 45-60 seconds
+4. Duration must be 4 or 6 seconds only (MAXIMUM 6 SECONDS - NO 8 SECOND SHOTS)
+5. Total duration: 36-54 seconds
 6. NO other text before or after the table
 7. NO explanations, NO summaries, ONLY the table
 
@@ -215,7 +215,7 @@ COLUMN DEFINITIONS:
 - Subject: Primary subject type, state, position, appearance
 - Environment: Location type, name, mood, key details, lighting
 - Subject-Environment Relationship: How subject interacts with environment
-- Duration (Seconds): 4, 6, or 8 only
+- Duration (Seconds): 4 or 6 only (MAXIMUM 6 SECONDS)
 - Optical Rig: Virtual camera equipment in format "Camera: [Body]; Lens: [Class]; Focal: [Length]; Aperture: [Value]"
   * Camera Body examples: ARRI Alexa 35 Xtreme, RED V-RAPTOR 8K, Sony VENICE 2
   * Lens Class examples: Cooke S4/i Primes, Zeiss Supreme Primes, ARRI Signature Primes
@@ -334,7 +334,7 @@ Using v3.5 Subject & Environment First architecture:
       "requirement": "Each shot must describe specific narrative actions that occur during the shot duration",
       "content_by_duration": {{
         "4_seconds": "1-2 specific actions (e.g., 'Character turns sharply, eyes widening in surprise')",
-        "6_seconds": "2-3 actions with progression (e.g., 'Character approaches door, reaches for handle, hesitates, slowly turns handle')",
+        "6_seconds": "2-3 actions with progression (e.g., 'Character approaches door, reaches for handle, hesitates, slowly turns handle')"
         "8_seconds": "3-4 actions forming micro-narrative (e.g., 'Character enters room, notices photograph, moves closer, expression shifts to shock')"
       }},
       "focus": "Describe WHAT HAPPENS - concrete actions, reactions, emotional shifts, physical movements",
@@ -364,8 +364,8 @@ Please improve the storyboard script based on this feedback. Focus on:
 **CRITICAL REQUIREMENTS**:
 - Maintain EXACTLY 9 unique shots (no more, no less)
 - **FIRST PRIORITY**: Ensure clear Subject and Environment definitions for each shot
-- Assign proper durations (4s, 6s, or 8s only)
-- Total duration: 45-60 seconds
+- Assign proper durations (4s or 6s only - MAXIMUM 6 SECONDS, NO 8 SECOND SHOTS)
+- Total duration: 36-54 seconds
 - **TRI-AXIS CAMERA MOVEMENTS**: Each shot must specify 2-3 simultaneous camera axes
 - **NARRATIVE ACTION**: Each shot must describe SPECIFIC ACTIONS that occur:
   * 4s shots: 1-2 concrete, observable actions

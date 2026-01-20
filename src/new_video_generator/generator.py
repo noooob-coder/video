@@ -14,6 +14,7 @@ import time
 from ..models import Script, VideoSegment, FinalVideo, ReviewStatus
 from ..core.video_generator_api import VideoGeneratorAPI
 from ..utils.video_merger import VideoMerger
+from ..utils.content_filter import ContentFilter
 
 
 class NewVideoGenerator:
@@ -55,6 +56,9 @@ class NewVideoGenerator:
             self.use_moviepy = False
             print("  ⚠️ moviepy 未安装，将使用 ffmpeg 合并视频")
 
+        # 初始化内容过滤器
+        self.content_filter = ContentFilter()
+
         print(f"  ✓ 新视频生成器初始化完成")
 
     def generate_all_videos(
@@ -76,9 +80,12 @@ class NewVideoGenerator:
         """
         print(f"开始生成{len(optimized_frames)}个独立视频...")
         if end_frames:
-            print(f"  使用首尾帧约束模式")
+            print(f"  使用首尾帧约束模式（{len(end_frames)}个尾帧）")
         else:
             print(f"  使用单帧模式")
+        
+        # 调试信息
+        print(f"  剧本信息: shots={len(script.shots) if script.shots else 0}, scenes={len(script.scenes) if script.scenes else 0}")
         
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         
@@ -86,13 +93,41 @@ class NewVideoGenerator:
         individual_videos = []
         
         # 使用 script.shots（结构化数据）而不是 script.scenes（字符串）
-        shots_to_use = script.shots if script.shots else script.scenes
+        # 创建副本以避免修改原始数据
+        shots_to_use = list(script.shots) if script.shots else list(script.scenes)
+        
+        # 确保镜头数量匹配
+        if len(shots_to_use) < len(optimized_frames):
+            print(f"  ⚠️ 警告: 镜头数量({len(shots_to_use)})少于帧数量({len(optimized_frames)})")
+            # 使用最后一个镜头填充
+            while len(shots_to_use) < len(optimized_frames):
+                shots_to_use.append(shots_to_use[-1] if shots_to_use else {})
+        
+        # 确保尾帧数量匹配（如果提供了尾帧）
+        if end_frames:
+            if len(end_frames) < len(optimized_frames):
+                print(f"  ⚠️ 警告: 尾帧数量({len(end_frames)})少于起始帧数量({len(optimized_frames)})")
+                print(f"  🔧 自动填充缺失的尾帧（使用最后一个尾帧）")
+                # 创建副本并填充
+                end_frames = list(end_frames)
+                while len(end_frames) < len(optimized_frames):
+                    end_frames.append(end_frames[-1] if end_frames else None)
+            elif len(end_frames) > len(optimized_frames):
+                print(f"  ⚠️ 警告: 尾帧数量({len(end_frames)})多于起始帧数量({len(optimized_frames)})")
+                print(f"  🔧 只使用前{len(optimized_frames)}个尾帧")
+                end_frames = end_frames[:len(optimized_frames)]
+        
+        print(f"  📊 最终数量: 起始帧={len(optimized_frames)}, 镜头={len(shots_to_use)}, 尾帧={len(end_frames) if end_frames else 0}")
         
         for i, (frame_path, shot) in enumerate(zip(optimized_frames, shots_to_use)):
             print(f"  生成视频 {i+1}/{len(optimized_frames)}...")
             
-            # 获取对应的尾帧（如果有）
-            end_frame_path = end_frames[i] if end_frames and i < len(end_frames) else None
+            # 获取对应的尾帧（如果有），安全检查索引
+            end_frame_path = None
+            if end_frames and i < len(end_frames):
+                end_frame_path = end_frames[i]
+            elif end_frames:
+                print(f"    ⚠️ 警告: 镜头{i+1}没有对应的尾帧（这不应该发生）")
             
             video_path = self._generate_single_video(
                 frame_path, shot, i + 1, timestamp, script, end_frame_path
@@ -292,6 +327,16 @@ class NewVideoGenerator:
         
         # 6. 质量要求
         prompt += self._add_quality_requirements()
+        
+        # 7. 内容安全检查和过滤（知名人物检测）
+        is_safe, found_words = self.content_filter.check_content(prompt)
+        if not is_safe:
+            print(f"    ⚠️ 检测到敏感内容: {', '.join(found_words)}")
+            original_prompt = prompt
+            prompt = self.content_filter.suggest_alternatives(prompt)
+            print(f"    🔄 已自动替换敏感内容")
+            print(f"    📝 原始提示词片段: {original_prompt[:100]}...")
+            print(f"    ✓ 修改后提示词片段: {prompt[:100]}...")
         
         return prompt
 

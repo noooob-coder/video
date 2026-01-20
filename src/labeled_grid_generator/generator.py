@@ -197,20 +197,28 @@ class LabeledGridGenerator:
             shots_description += shot_desc + "\n"
         
         prompt = f"""
-Create a professional 3x3 storyboard grid with 9 panels, each panel MUST have a clear label.
+Create a professional 3x3 storyboard grid with 9 panels, each panel MUST have a clear, UNIQUE label.
 
-CRITICAL LABELING REQUIREMENT:
+CRITICAL LABELING REQUIREMENT (HIGHEST PRIORITY):
 - Each panel MUST display its label prominently in the TOP-LEFT corner
-- Labels: KF1, KF2, KF3 (Row 1), KF4, KF5, KF6 (Row 2), KF7, KF8, KF9 (Row 3)
+- Labels MUST be UNIQUE and SEQUENTIAL: KF1, KF2, KF3, KF4, KF5, KF6, KF7, KF8, KF9
+- NEVER repeat a label - each number (1-9) appears EXACTLY ONCE
+- Label distribution:
+  * Row 1 (Top): KF1 (left), KF2 (center), KF3 (right)
+  * Row 2 (Middle): KF4 (left), KF5 (center), KF6 (right)
+  * Row 3 (Bottom): KF7 (left), KF8 (center), KF9 (right)
 - Label style: White text on semi-transparent dark background, highly visible
 - Label position: Consistent across all panels (top-left corner)
 - Label size: Large enough to be clearly readable
 - The labels are ESSENTIAL for identifying each panel during extraction
+- VERIFY: Count from KF1 to KF9 - no duplicates, no missing numbers
 
-GRID LAYOUT:
+GRID LAYOUT (VERIFY EACH POSITION):
 Row 1: [KF1] [KF2] [KF3]
 Row 2: [KF4] [KF5] [KF6]
 Row 3: [KF7] [KF8] [KF9]
+
+IMPORTANT: The bottom-right panel (position 9) MUST be labeled KF9, NOT KF7 or any other number.
 
 STORY THEME: {script.theme}
 
@@ -222,15 +230,18 @@ PANEL SPECIFICATIONS:
 - 3x3 grid layout (9 panels total)
 - Clear visual separation between panels (thin borders)
 - Sequential storytelling from KF1 to KF9
-- Each panel labeled with its identifier (KF1-KF9) in top-left corner
+- Each panel labeled with its UNIQUE identifier (KF1-KF9) in top-left corner
+- NO DUPLICATE LABELS - each number 1-9 appears exactly once
 
 VISUAL REQUIREMENTS:
-1. LABELING (CRITICAL):
-   - Every panel MUST have its label (KF1-KF9) clearly visible
+1. LABELING (CRITICAL - HIGHEST PRIORITY):
+   - Every panel MUST have its UNIQUE label (KF1-KF9) clearly visible
+   - NO DUPLICATE LABELS: KF1, KF2, KF3, KF4, KF5, KF6, KF7, KF8, KF9 (each appears once)
    - Labels positioned consistently in top-left corner of each panel
    - Labels use white text on dark semi-transparent background
    - Labels are large and highly readable
    - Labels do not obscure important visual content
+   - DOUBLE-CHECK: Bottom-right panel = KF9 (not KF7)
 
 2. REFERENCE ADHERENCE:
    - Use reference images (character views and mood board) to establish visual style
@@ -238,39 +249,71 @@ VISUAL REQUIREMENTS:
    - Visual style MUST follow mood board color palette and atmosphere
    - Maintain consistency across all 9 panels
 
-3. PHYSICAL CONTINUITY:
+3. SCENE CONSISTENCY (CRITICAL):
+   A. FIXED SCENE ELEMENTS MUST REMAIN IDENTICAL:
+      - Analyze the story and identify which scene elements are FIXED (permanent parts of the environment)
+      - Fixed elements include but not limited to:
+        * Architectural structures (walls, floors, ceilings, columns, arches)
+        * Furniture and fixtures (podiums, stages, platforms, railings)
+        * Permanent installations (lighting fixtures, decorative elements, built-in features)
+        * Room layout and spatial configuration
+        * Material textures (wood grain patterns, fabric textures, surface finishes)
+      - These fixed elements MUST appear IDENTICAL in every panel where they are visible
+      - Only the camera angle changes - the elements themselves never change
+   
+   B. CAMERA PERSPECTIVE CHANGES, BUT SCENE STAYS THE SAME:
+      - You may shoot the same scene from different angles (front, back, side, close-up, wide)
+      - But the scene itself (the physical space and its fixed elements) remains unchanged
+      - Example: A conductor's podium photographed from audience view vs. orchestra view
+        * The podium design, height, material, and position MUST be identical
+        * Only the viewing angle differs
+      - Think of it as filming in a real physical location - the location doesn't change, only the camera moves
+   
+   C. ESTABLISH AND MAINTAIN SCENE TYPE:
+      - In the first panel (KF1), establish the specific type of location
+      - Examples of scene types:
+        * Concert hall (with specific tier layout, balcony design, seating arrangement)
+        * Rehearsal room (with specific size, lighting, acoustic panels)
+        * Office (with specific desk, window, bookshelf arrangement)
+        * Street (with specific buildings, storefronts, street furniture)
+      - Once established in KF1, this EXACT scene type with its SPECIFIC features must continue through KF9
+      - Do NOT switch between different variations of the same scene type
+        * WRONG: KF4 shows a small rehearsal room, KF7 shows a grand concert hall
+        * RIGHT: KF1-KF9 all show the SAME concert hall, just from different camera angles
+
+4. PHYSICAL CONTINUITY:
    - Objects and characters maintain consistent size, position, and appearance
    - Gravity is consistent (objects fall down, not up or sideways)
    - Lighting direction remains consistent unless script changes it
    - Shadows cast in physically correct directions
    - Character clothing, hairstyle, and features remain identical
 
-4. SPATIAL LOGIC:
+5. SPATIAL LOGIC:
    - Consistent spatial relationships between objects and characters
    - Background elements stay in consistent positions
    - Camera angles follow logical progression
    - Respect 180-degree rule for character positioning
 
-5. TEMPORAL LOGIC:
+6. TEMPORAL LOGIC:
    - Actions follow logical sequence from panel to panel
    - Time progression is natural and believable
    - Character movements are physically possible
    - Environmental changes progress gradually
    - Clear cause and effect relationships
 
-6. CHARACTER CONSISTENCY:
+7. CHARACTER CONSISTENCY:
    - Same character looks identical in all panels
    - Character proportions remain consistent
    - Facial expressions change naturally based on story
    - Character positions follow logical movement patterns
 
-7. ENVIRONMENTAL CONSISTENCY:
+8. ENVIRONMENTAL CONSISTENCY:
    - Background setting remains consistent unless story changes location
    - Props and objects maintain positions unless moved
    - Architectural elements stay in same places
    - Natural elements don't randomly appear or disappear
 
-8. PROFESSIONAL QUALITY:
+9. PROFESSIONAL QUALITY:
    - Cinema-quality storyboard
    - Professional composition and framing
    - Clear narrative progression
