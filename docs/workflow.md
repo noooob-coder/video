@@ -49,18 +49,18 @@ Step 1      Step 2       Step 3      Step 4a          Step 4b        Step 5     
   - 结束帧意图精准定义
 
 ### **Step 2: 情绪板生成**
-- **模型**: `gpt-5.1-thinking-all` + `nano-banana-2`
+- **模型**: `gpt-5.1-thinking-all` + `nano-banana-2-4k`
 - **输出**: 情绪板参考图片 + 风格指导文档
 - **用途**: 为后续所有图像生成提供视觉风格基础
 
 ### **Step 3: 角色三视图生成（可选）**
-- **模型**: `nano-banana-2`
+- **模型**: `nano-banana-2-4k`
 - **触发条件**: 智能检测到主体角色
 - **输出**: 包含正面、侧面、背面的角色参考图
 - **用途**: 确保角色在所有镜头中的一致性
 
 ### **Step 4a: 生成带编号九宫格**
-- **模型**: `nano-banana-2`
+- **模型**: `nano-banana-2-4k`
 - **输入**: 情绪板 + 三视图 + 完整剧本（9个镜头）
 - **输出**: 一张包含9个16:9小图的九宫格
 - **特点**: 
@@ -70,7 +70,7 @@ Step 1      Step 2       Step 3      Step 4a          Step 4b        Step 5     
   - 使用 8 个关键字段（Subject、Environment、Shot Type 等）
 
 ### **Step 4b: 提取并高清化**
-- **模型**: `nano-banana-2`
+- **模型**: `nano-banana-2-4k`
 - **输入**: 带编号九宫格 + 单个镜头信息
 - **输出**: 9张高清16:9英雄帧
 - **特点**: 
@@ -119,7 +119,7 @@ video_generation:
 
 # 图像生成配置
 image_generation:
-  model: "nano-banana-2"
+  model: "nano-banana-2-4k"
   image_size: [1024, 1024]
   quality: "hd"
 

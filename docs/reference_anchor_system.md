@@ -374,5 +374,5 @@ CRITICAL CONSISTENCY REQUIREMENTS:
 
 - [剧本生成提示词 v3.6](script_generation_prompt_v3.5.md)
 - [Optical Rig 集成](optical_rig_integration.md)
-- [Narrative Action 改进](narrative_action_improvement.md)
+- [Narrative Intent 改进](narrative_intent_improvement.md)
 - [视频生成工作流](hero_frame_workflow.md)

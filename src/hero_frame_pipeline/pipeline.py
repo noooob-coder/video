@@ -11,7 +11,6 @@ from ..models import Script, MoodBoard, CharacterView, FinalVideo, ReviewStatus
 from ..script_generator.stage3_script import ScriptGeneratorWithCRAG
 from ..mood_board_generator import MoodBoardGenerator
 from ..character_view_generator import CharacterViewGenerator
-from ..hero_frame_generator import HeroFrameGenerator
 from ..labeled_grid_generator import LabeledGridGenerator
 from ..new_video_generator import NewVideoGenerator
 from ..reviewers import RAGScriptReviewer
@@ -26,7 +25,6 @@ class HeroFramePipelineConfig(BaseModel):
     enable_rag: bool = True
     auto_approve: bool = False
     max_retry: int = 3
-    use_labeled_grid: bool = True  # 是否使用带编号九宫格方式
     
 
 class HeroFramePipeline:
@@ -38,10 +36,9 @@ class HeroFramePipeline:
     2. 摄影器材选择
     3. 情绪板生成
     4. 角色三视图生成（可选）
-    5a. 【新方式】生成带编号九宫格 → 提取并高清化（use_labeled_grid=True）
-    5b. 【旧方式】直接为每个镜头生成英雄帧（use_labeled_grid=False）
-    6. 9个视频生成（每张英雄帧对应一个视频）
-    7. 视频合并（使用 moviepy）
+    5. 生成带编号九宫格 → 智能分割 → 高清化 → 生成尾帧
+    6. 9个视频生成（每张英雄帧对应一个视频，支持首尾帧约束）
+    7. 视频合并（使用 moviepy 或 ffmpeg）
     """
     
     def __init__(self, config: Optional[HeroFramePipelineConfig] = None):
@@ -54,14 +51,12 @@ class HeroFramePipeline:
         self.camera_rig_selector = CameraRigSelector()
         self.mood_board_generator = MoodBoardGenerator()
         self.character_view_generator = CharacterViewGenerator()
-        self.hero_frame_generator = HeroFrameGenerator()
         self.labeled_grid_generator = LabeledGridGenerator()
         self.video_generator = NewVideoGenerator()
         self.subject_analyzer = SubjectAnalyzer()
         
-        mode = "带编号九宫格" if self.config.use_labeled_grid else "直接生成"
         rag_status = "CRAG 已启用" if self.config.enable_rag else "CRAG 未启用"
-        print(f"✓ 英雄帧流水线初始化完成（{mode}模式，{rag_status}）")
+        print(f"✓ 英雄帧流水线初始化完成（带编号九宫格模式，{rag_status}）")
     
     async def generate_video_from_theme(
         self, 
@@ -292,22 +287,12 @@ class HeroFramePipeline:
             script.has_main_character = False
             logger.info("Stage 3跳过：无需生成主体参考视图")
         
-        # Stage 4: 生成英雄帧（两种方式）
-        if self.config.use_labeled_grid:
-            # 新方式：生成带编号九宫格 → 提取并高清化 → 生成尾帧
-            logger.info("Stage 4: 生成带编号九宫格并提取高清化（包含器材参数）")
-            hero_frames, end_frames = self.labeled_grid_generator.generate_labeled_grid_workflow(
-                script, mood_board, character_view
-            )
-            logger.info("Stage 4完成：带编号九宫格生成、提取和尾帧生成")
-        else:
-            # 旧方式：直接生成英雄帧（不生成尾帧）
-            logger.info("Stage 4: 直接生成英雄帧（包含器材参数）")
-            hero_frames = self.hero_frame_generator.generate_hero_frames(
-                script, mood_board, character_view
-            )
-            end_frames = None  # 旧方式不生成尾帧
-            logger.info("Stage 4完成：英雄帧生成")
+        # Stage 4: 生成带编号九宫格 → 智能分割 → 高清化 → 生成尾帧
+        logger.info("Stage 4: 生成带编号九宫格并提取高清化（包含器材参数）")
+        hero_frames, end_frames = self.labeled_grid_generator.generate_labeled_grid_workflow(
+            script, mood_board, character_view
+        )
+        logger.info("Stage 4完成：带编号九宫格生成、智能分割、高清化和尾帧生成")
         
         # Stage 5-6: 视频生成和合并（包含器材参数，使用首尾帧）
         logger.info("Stage 5-6: 视频生成和合并")

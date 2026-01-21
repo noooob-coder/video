@@ -1,7 +1,7 @@
 """
 图像生成API客户端
 使用 OpenAI 兼容的 API 接口调用图像生成模型
-支持 nano-banana-2, dall-e-3 等模型
+支持 nano-banana-2-4k, dall-e-3 等模型
 """
 import os
 import base64
@@ -30,7 +30,7 @@ class ImageGenerator:
         self.image_config = self.config['image_generation']
         self.base_url = self.image_config.get('base_url', 'https://ai.t8star.cn/v1')
         self.api_key = os.getenv(self.image_config.get('api_key_env', 'NANOBANANA_API_KEY'))
-        self.model = self.image_config.get('model', 'nano-banana-2')
+        self.model = self.image_config.get('model', 'nano-banana-2-4k')
         self.image_size = self.image_config.get('image_size', [1024, 1024])
         self.quality = self.image_config.get('quality', 'hd')
         self.timeout = self.image_config.get('timeout', 300)  # 默认5分钟

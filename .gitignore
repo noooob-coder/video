@@ -75,7 +75,4 @@ Thumbs.db
 .ipynb_checkpoints/
 *.ipynb
 
-**/node_modules/**
-**/.next
-
 **.gz

@@ -11,7 +11,7 @@ import subprocess
 import os
 import time
 
-from ..models import Script, VideoSegment, FinalVideo, ReviewStatus
+from ..models import Script, FinalVideo, ReviewStatus
 from ..core.video_generator_api import VideoGeneratorAPI
 from ..utils.video_merger import VideoMerger
 from ..utils.content_filter import ContentFilter
@@ -118,6 +118,15 @@ class NewVideoGenerator:
                 end_frames = end_frames[:len(optimized_frames)]
         
         print(f"  📊 最终数量: 起始帧={len(optimized_frames)}, 镜头={len(shots_to_use)}, 尾帧={len(end_frames) if end_frames else 0}")
+        
+        # 调试信息：打印每个镜头的信息
+        print(f"  🔍 调试信息:")
+        print(f"     - optimized_frames 长度: {len(optimized_frames)}")
+        print(f"     - shots_to_use 长度: {len(shots_to_use)}")
+        print(f"     - end_frames 长度: {len(end_frames) if end_frames else 0}")
+        if end_frames:
+            for i, ef in enumerate(end_frames, 1):
+                print(f"     - 尾帧{i}: {ef if ef else 'None'}")
         
         for i, (frame_path, shot) in enumerate(zip(optimized_frames, shots_to_use)):
             print(f"  生成视频 {i+1}/{len(optimized_frames)}...")

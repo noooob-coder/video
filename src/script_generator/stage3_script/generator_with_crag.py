@@ -197,7 +197,7 @@ class ScriptGeneratorWithCRAG(IGenerator):
 CRITICAL REQUIREMENTS:
 1. Generate EXACTLY 9 shots (no more, no less)
 2. Output ONLY a single Markdown table with these columns IN THIS ORDER:
-   | No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Optical Rig | Tri-Axis Movement | Narrative Action | Visual Description | End Frame Intention | Reference Anchor | Sound Design | Director's Note |
+   | No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Optical Rig | Tri-Axis Movement | Narrative Intent | Visual Description | End Frame Intention | Reference Anchor | Sound Design | Director's Note |
 3. Each row must have exactly 13 columns separated by |
 4. Duration must be 4 or 6 seconds only (MAXIMUM 6 SECONDS - NO 8 SECOND SHOTS)
 5. Total duration: 36-54 seconds
@@ -222,7 +222,7 @@ COLUMN DEFINITIONS:
   * Focal Length: 12mm-24mm (ultra-wide), 28mm-35mm (wide), 40mm-50mm (standard), 75mm-85mm (portrait), 100mm-200mm (telephoto)
   * Aperture: f/1.2-f/2.0 (extreme shallow), f/2.8-f/4.0 (cinematic), f/5.6-f/8.0 (balanced), f/11-f/16 (deep focus)
 - Tri-Axis Movement: Dolly/Pan/Tilt combinations (e.g., "Dolly In + Pan Right + Tilt Up")
-- Narrative Action: SPECIFIC ACTIONS that occur during the shot:
+- Narrative Intent: SPECIFIC ACTIONS that occur during the shot:
   * 4s shots: 1-2 concrete actions (e.g., "Character turns sharply, eyes widening in surprise")
   * 6s shots: 2-3 actions with progression (e.g., "Character approaches door, reaches for handle, hesitates hearing sound inside, slowly turns handle")
   * 8s shots: 3-4 actions forming micro-narrative (e.g., "Character enters room scanning nervously, notices photograph on wall, moves closer to examine it, expression shifts from curiosity to shock")
@@ -245,6 +245,8 @@ NARRATIVE STRUCTURE:
 - Shots 1-3: Setup & Context
 - Shots 4-6: Development & Action
 - Shots 7-9: Resolution & Conclusion
+
+IMPORTANT: The "Narrative Intent" column should contain detailed action descriptions (not simple labels), describing what specifically happens during the shot.
 
 Output the table header and exactly 9 data rows. NOTHING ELSE."""
         )
@@ -297,7 +299,7 @@ Output the table header and exactly 9 data rows. NOTHING ELSE."""
         self._llm_provider.chat(
             HumanMessage(content=f"""Generate a 9-shot storyboard script for: "{script.theme}"
 
-Using v3.5 Subject & Environment First architecture:
+Using v3.6 Subject & Environment First architecture:
 {{
   "meta": {{
     "role": "Professional Director & Cinematographer",
@@ -330,8 +332,8 @@ Using v3.5 Subject & Environment First architecture:
       "requirement": "Each shot must include tri-axis camera movement (max 3 simultaneous axes)",
       "format": "Primary Axis + Secondary Axis [+ Tertiary Axis]"
     }},
-    "narrative_action": {{
-      "requirement": "Each shot must describe specific narrative actions that occur during the shot duration",
+    "narrative_intent": {{
+      "requirement": "Each shot must describe specific narrative intent with concrete actions that occur during the shot duration",
       "content_by_duration": {{
         "4_seconds": "1-2 specific actions (e.g., 'Character turns sharply, eyes widening in surprise')",
         "6_seconds": "2-3 actions with progression (e.g., 'Character approaches door, reaches for handle, hesitates, slowly turns handle')"
@@ -344,7 +346,7 @@ Using v3.5 Subject & Environment First architecture:
   "output_format": {{
     "format_type": "Markdown Table",
     "critical_column_order": "Subject and Environment MUST be first columns",
-    "columns": ["No.", "Subject", "Environment", "Subject-Environment Relationship", "Duration", "Optical Rig", "Tri-Axis Movement", "Narrative Action", "Visual Description", "End Frame Intention", "Sound Design", "Director's Note"]
+    "columns": ["No.", "Subject", "Environment", "Subject-Environment Relationship", "Duration", "Optical Rig", "Tri-Axis Movement", "Narrative Intent", "Visual Description", "End Frame Intention", "Sound Design", "Director's Note"]
   }}
 }}
 
@@ -367,7 +369,7 @@ Please improve the storyboard script based on this feedback. Focus on:
 - Assign proper durations (4s or 6s only - MAXIMUM 6 SECONDS, NO 8 SECOND SHOTS)
 - Total duration: 36-54 seconds
 - **TRI-AXIS CAMERA MOVEMENTS**: Each shot must specify 2-3 simultaneous camera axes
-- **NARRATIVE ACTION**: Each shot must describe SPECIFIC ACTIONS that occur:
+- **NARRATIVE INTENT**: Each shot must describe SPECIFIC ACTIONS that occur:
   * 4s shots: 1-2 concrete, observable actions
   * 6s shots: 2-3 actions showing clear progression
   * 8s shots: 3-4 actions forming a complete micro-narrative
@@ -388,12 +390,12 @@ Please improve the storyboard script based on this feedback. Focus on:
 
 **Output Format** (CRITICAL COLUMN ORDER):
 Generate the improved single-section storyboard script with exactly 9 shots in 1 markdown table with columns:
-| No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Optical Rig | Tri-Axis Movement | Narrative Action | Visual Description | End Frame Intention | Reference Anchor | Sound Design | Director's Note |
+| No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Optical Rig | Tri-Axis Movement | Narrative Intent | Visual Description | End Frame Intention | Reference Anchor | Sound Design | Director's Note |
 
 Remember: 
 - Subject and Environment are the FOUNDATION of each shot
 - Optical Rig specifies professional camera equipment (Camera Body, Lens Class, Focal Length, Aperture)
-- Narrative Action describes SPECIFIC EVENTS that occur (not camera intent labels)
+- Narrative Intent describes SPECIFIC EVENTS that occur (detailed actions, not simple labels)
 - Visual Description focuses on composition, lighting, colors (not actions)
 - Reference Anchor specifies consistency features for video generation ONLY
 - All parameters serve the subject-environment story"""

@@ -173,16 +173,16 @@ modules:
 # ===========================================
 # 图像生成配置 (文生图) - nanobanana
 # 用于: 三视图、情绪板图像、分镜图、关键帧
-# 注意: nano-banana-2 生成时间较长，建议耐心等待
+# 注意: nano-banana-2-4k 生成时间较长，建议耐心等待
 # ===========================================
 image_generation:
   provider: "api"
   base_url: "https://ai.t8star.cn/v1"
   api_key_env: "OPENAI_API_KEY"  # 使用统一的API密钥
-  model: "nano-banana-2"
+  model: "nano-banana-2-4k"
   image_size: [1024, 1024]
   quality: "hd"
-  timeout: 600  # 10分钟超时，nano-banana-2 需要较长时间
+  timeout: 600  # 10分钟超时，nano-banana-2-4k 需要较长时间
 
 # ===========================================
 # 视频生成配置 (图生视频) - veo3.1

@@ -389,7 +389,7 @@ Your expertise includes:
       "Duration (Seconds)",
       "Optical Rig",
       "Tri-Axis Movement",
-      "Narrative Action",
+      "Narrative Intent",
       "Visual Description",
       "End Frame Intention",
       "Reference Anchor",
@@ -401,10 +401,10 @@ Your expertise includes:
       "Subject": "Primary subject type, state, position, and appearance",
       "Environment": "Location type, name, mood, key details, lighting condition",
       "Subject-Environment Relationship": "How subject interacts with and exists in environment",
-      "Duration (Seconds)": "4, 6, or 8 seconds only",
+      "Duration (Seconds)": "4 or 6 seconds only (MAXIMUM 6 SECONDS)",
       "Optical Rig": "Virtual camera equipment - Camera Body (e.g., ARRI Alexa 35 Xtreme); Lens Class (e.g., Cooke S4/i Primes); Focal Length (e.g., 50mm); Aperture (e.g., f/2.8 for cinematic bokeh)",
       "Tri-Axis Movement": "Primary + Secondary [+ Tertiary] axes with directions and speeds",
-      "Narrative Action": "Specific actions and events that occur during the shot (2-4 concrete actions based on duration)",
+      "Narrative Intent": "Specific actions and events that occur during the shot (1-2 actions for 4s, 2-3 actions for 6s)",
       "Visual Description": "Detailed visual composition, lighting, color palette, and atmospheric details",
       "End Frame Intention": "Precise subject and environment state at shot end",
       "Sound Design": "Audio elements, music, ambient sounds",
@@ -416,9 +416,9 @@ Your expertise includes:
       "Generate EXACTLY 9 shots (no more, no less)",
       "FIRST PRIORITY: Define clear Subject and Environment for each shot",
       "Each shot must have specific duration (4s, 6s, or 8s only)",
-      "Total duration: 45-60 seconds",
+      "Total duration: 36-54 seconds (9 shots × 4-6 seconds)",
       "Each shot must specify 2-3 simultaneous camera axes (tri-axis movement)",
-      "Each shot must describe specific narrative actions (2-4 concrete actions based on duration)",
+      "Each shot must describe specific narrative intent with concrete actions (1-2 for 4s, 2-3 for 6s)",
       "Each shot must define end frame intention for smooth video generation",
       "Maintain visual continuity in subject and environmental evolution",
       "Use professional cinematography terminology",
@@ -443,7 +443,7 @@ Your expertise includes:
 ## 输出表格格式（v3.5）
 
 ```markdown
-| No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Optical Rig | Tri-Axis Movement | Narrative Action | Visual Description | End Frame Intention | Reference Anchor | Sound Design | Director's Note |
+| No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Optical Rig | Tri-Axis Movement | Narrative Intent | Visual Description | End Frame Intention | Reference Anchor | Sound Design | Director's Note |
 |-----|---------|-------------|----------------------------------|-------------------|------------|-------------------|------------------|-------------------|-------------------|------------------|--------------|-----------------|
 | 1 | [Subject Type, State, Position, Appearance] | [Location Type, Name, Mood, Key Details, Lighting] | [Spatial/Scale/Interaction Relationship] | 6 | Camera: ARRI Alexa 35; Lens: Cooke S4/i; Focal: 50mm; Aperture: f/2.8 | Dolly In + Pan Right + Tilt Up | [2-3 specific actions: Character enters, pauses, looks around, notices something] | Foreground: Soft bokeh from doorway frame; Middle Ground: Character in sharp focus, curious expression, scanning environment; Background: Blurred interior with warm lighting | [Subject and environment end state] | Lock Target: Subject face and outfit using SoulID | [Audio elements] | [Connection logic] |
 | 2 | [Subject Type, State, Position, Appearance] | [Location Type, Name, Mood, Key Details, Lighting] | [Spatial/Scale/Interaction Relationship] | 4 | Camera: ARRI Alexa 35; Lens: Cooke S4/i; Focal: 85mm; Aperture: f/1.4 | Dolly In + Tilt Adjustment + Focus Shift | [1-2 specific actions: Character's eyes widen, expression shifts to shock] | Foreground: Extreme bokeh, out-of-focus elements; Middle Ground: Character's face in extreme close-up, sharp focus on eyes, shocked expression; Background: Completely blurred, warm tones | [Subject and environment end state] | Lock Target: Character facial features using SoulID | [Audio elements] | [Connection logic] |
@@ -578,9 +578,9 @@ Your expertise includes:
 | Subject定义 | 隐含在Visual Description中 | 显式独立列 | 显式独立列 |
 | Environment定义 | 隐含在Visual Description中 | 显式独立列 | 显式独立列 |
 | Subject-Environment关系 | 未明确定义 | 显式独立列 | 显式独立列 |
-| Narrative Intent | 简单标签 | 简单标签 | 改为Narrative Action，详细描述具体动作 |
+| Narrative Intent | 简单标签 | 简单标签 | 增强为详细动作描述（保持字段名） |
 | Visual Description | 包含所有信息 | 包含动作和视觉 | 专注于视觉构图、光线、色彩 |
-| 动作描述 | 混在Visual Description中 | 混在Narrative Intent中 | 独立的Narrative Action，2-4个具体动作 |
+| 动作描述 | 混在Visual Description中 | 混在Narrative Intent中 | 在Narrative Intent中详细描述（2-4个具体动作） |
 
 ---
 
@@ -588,5 +588,5 @@ Your expertise includes:
 
 - **v3.4**：添加三轴运动和结束帧意图
 - **v3.5**：重组架构，Subject & Environment优先
-- **v3.6**：将Narrative Intent改为Narrative Action，要求详细描述具体动作事件（当前版本）
+- **v3.6**：增强 Narrative Intent，要求详细描述具体动作事件（当前版本）
 

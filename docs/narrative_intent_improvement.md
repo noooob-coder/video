@@ -1,23 +1,25 @@
-# Narrative Action 改进说明
+# Narrative Intent 改进说明
 
 ## 问题背景
 
-在之前的版本中，"Narrative Intent"（叙事意图）字段只是一个简单的分类标签，例如：
+在 v3.5 及之前的版本中，"Narrative Intent"（叙事意图）字段只是一个简单的分类标签，例如：
 - "Character Follow - 镜头随人走"
 - "Space Reveal - 空间揭示"
 - "Emotional Intensify - 强化情感"
 
 这种设计存在以下问题：
 
-1. **信息量不足**：对于6秒甚至8秒的镜头，简单的标签无法充分描述镜头中发生的事件
+1. **信息量不足**：对于6秒的镜头，简单的标签无法充分描述镜头中发生的事件
 2. **缺乏具体性**：没有说明角色具体做了什么动作，发生了什么事件
 3. **不利于视频生成**：视频生成需要知道具体的动作序列，而不仅仅是抽象的意图
 
+**注意**：当前版本镜头时长限制为 4秒 或 6秒，最大不超过6秒。
+
 ## 改进方案
 
-### 1. 字段重命名
+### 1. 字段增强（保持名称）
 
-将 **Narrative Intent**（叙事意图）改为 **Narrative Action**（叙事动作）
+在 v3.6 中，我们保持 **Narrative Intent**（叙事意图）这个名称，但大幅增强其内容要求，从简单标签改为详细的动作描述。
 
 ### 2. 内容要求
 
@@ -35,11 +37,7 @@
   - "角色穿过茂密的森林灌木丛，树枝挂住衣服。他们停下来，喘着粗气，擦去额头的汗水，然后以新的决心继续前进"
   - "侦探检查犯罪现场，蹲下检查地板上的线索。他们的眼睛眯起来，拼凑证据，然后突然站起来，脸上露出恍然大悟的表情"
 
-#### 8秒镜头
-- **要求**：3-4个动作，形成完整的微叙事
-- **示例**：
-  - "老妇人坐在钢琴前，手指悬在琴键上方。她开始弹奏熟悉的旋律，闭上眼睛，回忆涌上心头。一滴泪水滑落脸颊，但嘴角露出温柔的微笑。她的演奏变得更加自信、更加情感化，完全沉浸在音乐中"
-  - "科学家在控制面板前疯狂工作，手指在按钮和开关上飞舞。周围的警告灯闪烁着红光。他们停下来，深吸一口气稳定情绪，然后做出最后的决定性调整。灯光从红色变为绿色，他们的肩膀松弛下来，缓缓呼气，如释重负"
+**注意**：当前版本最大时长限制为 **6秒**，不支持8秒镜头。这是为了确保视频生成质量和叙事节奏。
 
 ### 3. 质量标准
 
@@ -60,9 +58,9 @@
 
 ### 4. 与其他字段的关系
 
-#### Narrative Action vs Visual Description
+#### Narrative Intent vs Visual Description
 
-- **Narrative Action**：描述**发生了什么**
+- **Narrative Intent**：描述**发生了什么**
   - 角色的动作
   - 事件的进展
   - 情感的变化
@@ -78,7 +76,7 @@
 
 **镜头1：摄影师在森林中**
 
-**Narrative Action**（新）：
+**Narrative Intent**（v3.6 增强）：
 "摄影师缓慢地穿过晨雾，停下来观察光线穿过树叶的方式。他举起相机，通过取景器观察，微调角度寻找完美的构图。他的手指悬在快门按钮上，等待光线恰到好处的那一刻。"
 
 **Visual Description**：
@@ -91,25 +89,25 @@
 在 `generator_with_crag.py` 中，提示词已更新为：
 
 ```python
-"narrative_action": {
-    "requirement": "Each shot must describe specific narrative actions that occur during the shot duration",
+"narrative_intent": {
+    "requirement": "Each shot must describe specific narrative intent with concrete actions that occur during the shot duration",
     "content_by_duration": {
         "4_seconds": "1-2 specific actions",
-        "6_seconds": "2-3 actions with progression",
-        "8_seconds": "3-4 actions forming micro-narrative"
+        "6_seconds": "2-3 actions with progression"
     },
     "focus": "Describe WHAT HAPPENS - concrete actions, reactions, emotional shifts, physical movements",
-    "avoid": "Generic labels like 'Character Follow' or 'Space Reveal' without specific actions"
+    "avoid": "Generic labels like 'Character Follow' or 'Space Reveal' without specific actions",
+    "note": "Maximum shot duration is 6 seconds"
 }
 ```
 
 ### 列定义更新
 
 ```
-- Narrative Action: SPECIFIC ACTIONS that occur during the shot:
+- Narrative Intent: SPECIFIC ACTIONS that occur during the shot:
   * 4s shots: 1-2 concrete actions
   * 6s shots: 2-3 actions with progression
-  * 8s shots: 3-4 actions forming micro-narrative
+  * Note: Maximum duration is 6 seconds
 ```
 
 ## 预期效果
@@ -128,21 +126,24 @@
 
 ## 测试验证
 
-使用 `test_code/test_narrative_action.py` 可以验证生成的剧本是否包含详细的动作描述：
+使用 `test_code/test_narrative_intent.py` 可以验证生成的剧本是否包含详细的动作描述：
 
 ```bash
-python test_code/test_narrative_action.py
+python test_code/test_narrative_intent.py
 ```
 
-测试会分析每个镜头的 Narrative Action 字段，检查：
+测试会分析每个镜头的 Narrative Intent 字段，检查：
 - 是否包含具体动作描述
 - 动作数量是否符合时长要求
 - 是否避免了简单标签
 
 ## 版本历史
 
-- **v3.5**：使用 Narrative Intent 作为简单标签
-- **v3.6**：改为 Narrative Action，要求详细的动作描述（当前版本）
+- **v3.5 及之前**：Narrative Intent 只是简单的分类标签（如 "Character Follow"）
+- **v3.6**：增强 Narrative Intent，要求详细的动作描述（当前版本）
+  - 保持字段名称为 Narrative Intent
+  - 内容从简单标签改为详细的动作序列
+  - 根据镜头时长要求不同数量的具体动作
 
 ## 后续优化方向
 

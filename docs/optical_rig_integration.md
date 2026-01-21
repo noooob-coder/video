@@ -235,7 +235,7 @@ Camera: ARRI Alexa 35; Lens: Cooke S4/i; Focal: 85mm; Aperture: f/1.4
 
 - [剧本生成提示词 v3.6](script_generation_prompt_v3.5.md)
 - [虚拟摄影器材系统](camera_rig_system.md)
-- [Narrative Action 改进](narrative_action_improvement.md)
+- [Narrative Intent 改进](narrative_intent_improvement.md)
 
 ## 未来扩展
 

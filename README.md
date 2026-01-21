@@ -7,13 +7,14 @@
 ### 🚀 当前推荐：带编号九宫格工作流（v3.6 + CRAG）
 
 ```
-剧本(9镜头+CRAG) → 情绪板+三视图 → 生成带编号九宫格 → 提取并高清化 → 9个视频 → 合并(moviepy)
-     ↓                  ↓                  ↓                ↓            ↓           ↓
- CRAG知识增强      视觉基础建立    整体生成(KF1-KF9)   AI识别提取    独立视频   Python合并
+剧本(9镜头+CRAG) → 情绪板+三视图 → 直接生成带编号九宫格 → 提取并高清化 → 9个视频 → 合并(moviepy)
+     ↓                  ↓                    ↓                  ↓            ↓           ↓
+ CRAG知识增强      视觉基础建立      整体生成(KF1-KF9)      AI识别提取    独立视频   Python合并
 ```
 
 **核心特点**：
 - **CRAG 知识增强**：剧本生成使用知识检索，质量更高
+- **直接生成**：基于情绪板和三视图直接生成九宫格，信息传递更直接
 - **整体连贯性**：一次生成包含9个镜头的九宫格，确保整体视觉风格统一
 - **清晰编号**：每个小图都有清晰的编号标签（KF1-KF9）
 - **智能提取**：nanobanana识别编号并依次提取每个小图
@@ -23,7 +24,7 @@
 
 ## 核心功能
 
-### 1. 剧本生成模块 ✨ (v3.6 - Subject & Environment First + CRAG + Narrative Action + Optical Rig)
+### 1. 剧本生成模块 ✨ (v3.6 - Subject & Environment First + CRAG + Narrative Intent + Optical Rig)
 - **ScriptGeneratorWithCRAG**: 生成单段式剧本（9个镜头）(gpt-5.1-thinking-all + CRAG)
   - **CRAG 知识增强** ✨：使用知识检索增强剧本生成质量
   - **单段式设计**：生成完整的 9 个镜头，无需分段
@@ -31,10 +32,10 @@
   - 使用 v3.6 Subject & Environment First 架构
   - 每个镜头首先定义明确的主体（Subject）和环境（Environment）
   - 所有其他参数都基于主体-环境基础
-  - **Narrative Action** ✨ (v3.6 新增)：详细的动作描述替代简单标签
+  - **Narrative Intent** ✨ (v3.6 增强)：详细的动作描述替代简单标签
     - 4秒镜头：1-2个具体动作
     - 6秒镜头：2-3个动作展现进展
-    - 8秒镜头：3-4个动作形成完整微叙事
+    - **注意**：当前版本最大时长限制为6秒，不支持8秒镜头
     - 描述具体发生的事件，而不是抽象的意图标签
   - **Optical Rig** ✨ (v3.6 新增)：专业虚拟器材配置替代简单镜头类型
     - Camera Body：专业电影摄影机（如 ARRI Alexa 35 Xtreme）
@@ -56,28 +57,27 @@
 - **智能结构**: 自动生成9镜头结构，符合叙事规律
 
 ### 2. 情绪板生成模块 ✨
-- **MoodBoardGenerator**: 生成视觉风格指导和参考图片 (gpt-5.1-thinking-all + nano-banana-2)
+- **MoodBoardGenerator**: 生成视觉风格指导和参考图片 (gpt-5.1-thinking-all + nano-banana-2-4k)
 - **风格统一**: 为整个视频提供一致的色彩方案和视觉调性
 - **参考图片**: 生成高质量的情绪板参考图片
 
 ### 3. 角色三视图生成模块 🎭
-- **CharacterViewGenerator**: 基于情绪板生成风格统一的角色三视图 (nano-banana-2)
+- **CharacterViewGenerator**: 基于情绪板生成风格统一的角色三视图 (nano-banana-2-4k)
 - **智能主体分析**: 自动检测剧本中的主体类型(角色/物体/场所等)
 - **摄影级真实感**: 强调photorealistic、8k、National Geographic级别质量
 - **多图生图**: 基于情绪板图片生成风格一致的三视图
 
 ### 4. 带编号九宫格生成模块 🎨 (v3.6 - 当前推荐)
 - **LabeledGridGenerator**: 
-  - **生成带编号九宫格**: 一次生成包含9个16:9小图的九宫格
+  - **直接生成带编号九宫格**: 基于情绪板和三视图直接生成包含9个16:9小图的九宫格
   - **清晰编号标签**: 每个小图都有KF1-KF9标签（左上角）
   - **整体连贯性**: 一次生成确保9个镜头视觉风格统一
   - **智能提取**: nanobanana识别编号并依次提取
   - **高清化处理**: 每个小图被放大并高清化，移除标签
-  - **参考图片**: 基于情绪板+三视图生成
   - **完整数据流** ✨
     - 使用完整的镜头元数据（Subject、Environment、Shot Type 等）
     - 支持 v3.6 Subject & Environment First 架构
-    - 使用 8 个关键字段：Subject、Environment、Subject-Environment Relationship、Optical Rig、Tri-Axis Movement、Narrative Action、Visual Description、Visual Style
+    - 使用 8 个关键字段：Subject、Environment、Subject-Environment Relationship、Optical Rig、Tri-Axis Movement、Narrative Intent、Visual Description、Visual Style
     - **不使用的字段**（仅用于视频生成）：Duration、End Frame Intention、Sound Design、Director's Note
 
 ### 5. 视频生成模块 🎬
@@ -87,7 +87,7 @@
   - **veo3.1**: 使用最新的视频生成模型
   - **智能合并**: 优先使用moviepy（Python库），自动回退到ffmpeg
   - **VideoMerger**: 专门的视频合并工具类
-  - **使用字段**: Visual Description、Optical Rig、Tri-Axis Movement、Narrative Action、Reference Anchor、Director's Note、Duration
+  - **使用字段**: Visual Description、Optical Rig、Tri-Axis Movement、Narrative Intent、Reference Anchor、Director's Note、Duration
   - **Reference Anchor** ✨ (v3.6 新增)：一致性锚点，用于保持主体特征一致性
     - 指定需要锁定的主体特征（如面部、服装、发型等）
     - 使用 SoulID、Character Reference 等一致性方法
@@ -97,22 +97,12 @@
 ### 6. 流水线模块 🚀
 - **HeroFramePipeline** (v3.6 - 当前推荐): 带编号九宫格端到端流水线
   - **CRAG 集成**: 剧本生成使用知识检索增强
+  - **直接生成**: 基于情绪板和三视图直接生成九宫格
   - **带编号九宫格**: 一次生成整体九宫格，确保连贯性
   - **智能提取**: AI识别编号并提取高清化
   - **两全其美**: 既保证整体连贯性，又保证单帧高清质量
   - **moviepy集成**: 使用Python库合并视频
-  - **配置选项**: 支持启用/禁用 CRAG，支持切换生成模式
-
-### 7. Web界面系统 🌐
-#### 后端API服务
-- **FastAPI应用**: RESTful API接口
-- **Google OAuth**: 用户认证和授权
-- **任务管理**: 异步任务处理和状态跟踪
-
-#### 前端界面
-- **Next.js 13+**: 现代React框架，App Router
-- **TypeScript**: 类型安全的开发体验
-- **Tailwind CSS**: 响应式UI设计
+  - **配置选项**: 支持启用/禁用 CRAG
 
 ## 项目结构
 
@@ -151,10 +141,6 @@ video_generate/
 │   ├── utils/
 │   │   └── video_merger.py        # 视频合并工具（moviepy）
 │   └── reviewers/                 # 审核模块
-├── web/                           # Web界面
-│   ├── app.py                    # FastAPI后端服务
-│   ├── auth.py                   # Google OAuth认证
-│   └── frontend/                 # Next.js前端
 ├── test_code/
 │   ├── test_labeled_grid_workflow.py    # 带编号九宫格工作流测试（推荐）
 │   ├── test_hero_frame_workflow.py      # 直接生成英雄帧工作流测试
@@ -272,7 +258,7 @@ python test_code/test_hero_frame_workflow.py
 
 ### 带编号九宫格工作流（v3.6 + CRAG - 当前推荐）
 
-#### Stage 1: 剧本生成 + CRAG ✨
+#### Stage 1: 剧本生成 + CRAG
 - 使用 ScriptGeneratorWithCRAG
 - CRAG 知识检索增强剧本质量
 - 生成9个镜头的单段式剧本
@@ -303,23 +289,26 @@ python test_code/test_hero_frame_workflow.py
 - 基于情绪板生成摄影级真实感的三视图
 - 强调National Geographic级别质量
 
-#### Stage 4a: 生成带编号九宫格
-- **一次生成包含9个16:9小图的九宫格**
-- 基于情绪板+三视图+完整剧本（9个镜头）
-- 每个小图都有清晰的编号标签（KF1-KF9）
-- 标签位置一致（左上角）
-- 整体生成确保视觉连贯性
+#### Stage 4: 带编号九宫格工作流
+
+**4a. 直接生成带编号九宫格**
+- **输入**: 情绪板 + 三视图（如果有主体）+ 完整剧本（9个镜头）
+- **输出**: 一张包含9个16:9小图的九宫格
+- **特点**: 
+  - 每个小图都有清晰的编号标签（KF1-KF9）
+  - 一次生成确保整体视觉连贯性
+  - 使用8个关键字段（不包括Duration、End Frame Intention等）
 - **使用的字段**（8个）：
   - Subject（主体定义）
   - Environment（环境定义）
   - Subject-Environment Relationship（主体-环境关系）
-  - Shot Type（景别类型）
+  - Optical Rig（虚拟器材）
   - Tri-Axis Movement（三轴运动）
   - Narrative Intent（叙事意图）
   - Visual Description（视觉描述）
   - Visual Style（视觉风格）
 
-#### Stage 4b: 提取并高清化
+**4b. 提取并高清化**
 - **nanobanana识别编号并依次提取**
 - AI识别编号标签（KF1-KF9）
 - 精准提取对应小图
@@ -373,36 +362,17 @@ modules:
   
   mood_board_generator:
     text_model: "gpt-5.1-thinking-all"
-    image_model: "nano-banana-2"
+    image_model: "nano-banana-2-4k"
   
   character_view_generator:
-    model: "nano-banana-2"
+    model: "nano-banana-2-4k"
   
   simplified_grid_generator:
-    model: "nano-banana-2"
+    model: "nano-banana-2-4k"
   
   video_generator:
     model: "veo3.1"
 ```
-
-## Web界面使用
-
-### 启动后端服务
-
-```bash
-cd web
-python app.py
-```
-
-### 启动前端服务
-
-```bash
-cd web/frontend
-npm install
-npm run dev
-```
-
-访问 `http://localhost:3000` 使用Web界面。
 
 ## 提示词设计原则
 
@@ -450,9 +420,7 @@ A:
 - **LangChain**: AI应用框架
 - **OpenAI GPT**: 文本生成
 - **Google Gemini**: 图片和视频生成
-- **FastAPI**: Web后端框架
-- **Next.js**: Web前端框架
-- **FFmpeg**: 视频处理
+- **moviepy**: 视频处理
 
 ## 开发指南
 
@@ -489,10 +457,11 @@ MIT License
 
 - **v3.6**：带编号九宫格工作流（当前版本）
   - 新增 LabeledGridGenerator 模块
+  - 基于情绪板和三视图直接生成九宫格
   - 生成包含编号标签（KF1-KF9）的九宫格
   - AI识别编号并提取高清化
   - 既保证整体连贯性，又保证单帧高清质量
-  - 支持在 HeroFramePipeline 中切换生成模式
+  - 增强的错误处理和降级方案
 
 - **v3.5.1**：剧本生成提示词优化
   - 简化剧本生成提示词，移除冗余的 JSON 结构
