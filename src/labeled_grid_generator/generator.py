@@ -128,12 +128,21 @@ class LabeledGridGenerator:
             print(f"    🎨 添加情绪板作为参考图片")
         
         try:
-            # 使用 Wavespeed 专用API生成九宫格
-            if len(reference_image_paths) >= 1:
-                print(f"    🖼️ 使用 Wavespeed API 生成带编号九宫格（{len(reference_image_paths)}张参考图）...")
-                images = self.image_generator.generate_grid_with_wavespeed(
+            # 根据参考图片数量选择生成方式
+            if len(reference_image_paths) >= 2:
+                print(f"    🖼️ 使用多张参考图片生成带编号九宫格（{len(reference_image_paths)}张参考图）...")
+                images = self.image_generator.generate_with_multiple_references(
                     prompt=prompt,
                     reference_image_paths=reference_image_paths,
+                    output_path=str(grid_path),
+                    strength=0.7,
+                    n=1
+                )
+            elif len(reference_image_paths) == 1:
+                print(f"    🖼️ 使用单张参考图片生成带编号九宫格...")
+                images = self.image_generator.generate_with_reference(
+                    prompt=prompt,
+                    reference_image_path=reference_image_paths[0],
                     output_path=str(grid_path),
                     strength=0.7,
                     n=1
