@@ -245,6 +245,19 @@ class NewVideoGenerator:
                 last_error = e
                 error_msg = str(e)
                 
+                # 检查是否是不可重试的错误
+                if error_msg.startswith("UNRETRYABLE:"):
+                    print(f"    ⚠️ 镜头{shot_number}生成失败: {error_msg.replace('UNRETRYABLE: ', '')}")
+                    print(f"    ❌ 错误不可恢复（知名人物检测），停止重试")
+                    print(f"    💡 建议：")
+                    print(f"       1. 问题：Google Veo API 检测到内容中包含真实人物或名人")
+                    print(f"       2. 解决方案：")
+                    print(f"          - 修改主题，不要使用真实人物描述（如'白人指挥家'改为'虚拟指挥家'）")
+                    print(f"          - 使用抽象或风格化的描述（如'卡通风格的指挥家'）")
+                    print(f"          - 避免任何可能被识别为真实人物的特征描述")
+                    print(f"       3. 当前主题包含了真实人物特征，建议重新生成剧本")
+                    break
+                
                 # 判断是否应该重试
                 should_retry = False
                 if "技术错误" in error_msg or "TECHNICAL_ERROR" in error_msg:

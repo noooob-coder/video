@@ -133,21 +133,60 @@ class MoodBoardGenerator(IGenerator):
         mood_images = []
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         
+        # 提取剧本中的主要场景和物品
+        main_scenes = self._extract_main_scenes(script)
+        key_objects = self._extract_key_objects(script)
+        
         # 生成一张贴合剧本的情绪板图像
         # 基于剧本内容和风格指南生成提示词
         prompt = f"""
-Create a mood board image that captures the visual style and atmosphere for the following script:
+Create a comprehensive mood board image that captures the visual style and atmosphere for the following script.
 
-Script Theme: {script.theme}
-Script Content Summary: {script.content[:200]}...
+SCRIPT INFORMATION:
+Theme: {script.theme}
+Content: {script.content[:300]}...
 
-Visual Style Requirements:
-- Color palette that matches the script's emotional tone
-- Lighting and atmosphere appropriate for the story
-- Overall visual mood that supports the narrative
-- Cinematic quality suitable for video production
+CRITICAL REQUIREMENTS - MUST INCLUDE ALL OF THE FOLLOWING:
 
-Style: mood board, color palette, atmospheric reference, cinematic lighting, professional quality
+1. MAIN SCENES AND ENVIRONMENTS (REQUIRED):
+{main_scenes}
+   Requirements:
+   - Show the primary locations and settings from the script
+   - Include architectural elements, spatial layout, and environmental details
+   - Represent the atmosphere, lighting, and mood of these locations
+   - Display the scale and spatial relationships
+
+2. KEY OBJECTS AND PROPS (REQUIRED):
+{key_objects}
+   Requirements:
+   - Display important objects, props, and items mentioned in the script
+   - Show their design, texture, color, and visual characteristics
+   - Include any significant tools, equipment, furniture, or symbolic items
+   - Demonstrate how these objects fit within the scenes
+
+3. VISUAL STYLE ELEMENTS (REQUIRED):
+   - Color palette that matches the script's emotional tone
+   - Lighting style and atmosphere appropriate for the story
+   - Texture and material references (wood, metal, fabric, etc.)
+   - Overall visual mood that supports the narrative
+   - Cinematic quality suitable for professional video production
+
+COMPOSITION GUIDELINES:
+- Organize elements in a clear, professional mood board layout
+- Use a grid or collage format to show multiple references
+- Include both wide shots (scenes) and close-ups (objects)
+- Maintain visual hierarchy with the most important elements prominent
+- Ensure all elements work together cohesively
+
+OUTPUT FORMAT:
+A professional mood board that serves as a comprehensive visual reference including:
+- Scene environments and architectural elements
+- Key objects, props, and set pieces
+- Color schemes and lighting examples
+- Texture and material samples
+- Overall atmospheric mood and tone
+
+Style: professional mood board, visual reference sheet, scene design, prop design, color palette, atmospheric reference, cinematic lighting, high quality, detailed
 """
         
         image_filename = f"{timestamp}_mood_board.png"
@@ -174,3 +213,109 @@ Style: mood board, color palette, atmospheric reference, cinematic lighting, pro
         style_keywords = ["cinematic", "atmospheric", "dramatic"]
         
         return color_palette, style_keywords
+    
+    def _extract_main_scenes(self, script: Script) -> str:
+        """
+        从剧本中提取主要场景
+        
+        Args:
+            script: 剧本对象
+            
+        Returns:
+            str: 主要场景描述
+        """
+        scenes = []
+        
+        # 如果有结构化的镜头数据
+        if hasattr(script, 'shots') and script.shots:
+            # 提取所有环境描述
+            environments = set()
+            for shot in script.shots[:9]:  # 只看前9个镜头
+                if hasattr(shot, 'environment') and shot.environment:
+                    environments.add(shot.environment.strip())
+            
+            if environments:
+                scenes = list(environments)[:3]  # 最多取3个主要场景
+        
+        # 如果没有结构化数据，从剧本内容中提取
+        if not scenes:
+            # 简单的场景提取逻辑
+            content_lower = script.content.lower()
+            common_scenes = [
+                "concert hall", "theater", "stage", "auditorium",
+                "office", "room", "street", "outdoor", "indoor",
+                "restaurant", "cafe", "park", "building", "home"
+            ]
+            
+            for scene_type in common_scenes:
+                if scene_type in content_lower:
+                    scenes.append(scene_type)
+                    if len(scenes) >= 3:
+                        break
+        
+        # 如果还是没有，使用主题作为场景
+        if not scenes:
+            scenes = [f"scenes related to {script.theme}"]
+        
+        # 格式化输出
+        scene_list = "\n   ".join([f"- {scene}" for scene in scenes])
+        return scene_list
+    
+    def _extract_key_objects(self, script: Script) -> str:
+        """
+        从剧本中提取关键物品
+        
+        Args:
+            script: 剧本对象
+            
+        Returns:
+            str: 关键物品描述
+        """
+        objects = []
+        
+        # 如果有结构化的镜头数据
+        if hasattr(script, 'shots') and script.shots:
+            # 从视觉描述中提取物品
+            for shot in script.shots[:9]:
+                if hasattr(shot, 'visual_description') and shot.visual_description:
+                    desc = shot.visual_description.lower()
+                    
+                    # 常见物品关键词
+                    common_objects = [
+                        "podium", "baton", "music stand", "conductor's stand",
+                        "instrument", "violin", "piano", "guitar", "drum",
+                        "microphone", "speaker", "light", "spotlight",
+                        "chair", "table", "desk", "book", "paper",
+                        "door", "window", "curtain", "screen"
+                    ]
+                    
+                    for obj in common_objects:
+                        if obj in desc and obj not in objects:
+                            objects.append(obj)
+                            if len(objects) >= 5:
+                                break
+                
+                if len(objects) >= 5:
+                    break
+        
+        # 如果没有找到，从剧本内容中提取
+        if not objects:
+            content_lower = script.content.lower()
+            common_objects = [
+                "podium", "baton", "instrument", "microphone",
+                "chair", "table", "book", "light", "door"
+            ]
+            
+            for obj in common_objects:
+                if obj in content_lower:
+                    objects.append(obj)
+                    if len(objects) >= 5:
+                        break
+        
+        # 如果还是没有，使用通用描述
+        if not objects:
+            objects = [f"key props and objects from {script.theme}"]
+        
+        # 格式化输出
+        object_list = "\n   ".join([f"- {obj}" for obj in objects])
+        return object_list

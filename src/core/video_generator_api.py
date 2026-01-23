@@ -387,6 +387,10 @@ class VideoGeneratorAPI:
                         error_msg = "版权违规，请避免使用受版权保护的内容"
                     elif fail_reason == 'CELEBRITY_DETECTED':
                         error_msg = "检测到名人内容，请避免使用活着的名人"
+                    elif fail_reason == 'PUBLIC_ERROR_PROMINENT_PEOPLE_UPLOAD':
+                        error_msg = "检测到知名人物，Google Veo API 不允许使用包含名人或公众人物的图片。请使用不包含真实人物面孔的图片，或使用虚拟角色。"
+                    elif 'PUBLIC_ERROR_PROMINENT_PEOPLE' in fail_reason or 'PROMINENT_PEOPLE' in fail_reason:
+                        error_msg = "检测到知名人物内容，Google Veo API 不允许生成包含名人或公众人物的视频。请修改提示词，避免使用真实人物描述，改用虚拟角色或抽象描述。"
                     elif fail_reason == 'PUBLIC_ERROR_AUDIO_FILTERED':
                         error_msg = "音频内容被过滤，可能包含不合适的内容。请检查提示词中是否有敏感词汇。"
                     elif fail_reason == 'PUBLIC_ERROR_CONTENT_FILTERED':
@@ -399,6 +403,11 @@ class VideoGeneratorAPI:
                     print(f"    视频生成失败: {error_msg}")
                     print(f"    失败原因: {fail_reason}")
                     print(f"    完整响应: {result}")
+                    
+                    # 对于知名人物错误，标记为不可重试
+                    if 'PROMINENT_PEOPLE' in fail_reason:
+                        raise ValueError(f"UNRETRYABLE: {error_msg}")
+                    
                     raise ValueError(f"Video generation failed: {error_msg}")
                 
                 elif status in ['cancelled', 'canceled']:
@@ -418,12 +427,21 @@ class VideoGeneratorAPI:
                         error_msg = "输入格式错误，请检查图像和提示词"
                     elif fail_reason == 'TIMEOUT':
                         error_msg = "生成超时，请稍后重试"
+                    elif fail_reason == 'PUBLIC_ERROR_PROMINENT_PEOPLE_UPLOAD':
+                        error_msg = "检测到知名人物，Google Veo API 不允许使用包含名人或公众人物的图片。请使用不包含真实人物面孔的图片，或使用虚拟角色。"
+                    elif 'PUBLIC_ERROR_PROMINENT_PEOPLE' in fail_reason or 'PROMINENT_PEOPLE' in fail_reason:
+                        error_msg = "检测到知名人物内容，Google Veo API 不允许生成包含名人或公众人物的视频。请修改提示词，避免使用真实人物描述，改用虚拟角色或抽象描述。"
                     elif fail_reason:
                         error_msg = f"生成失败: {fail_reason} - {error_msg}"
                     
                     print(f"    任务完成但状态异常: {status}")
                     print(f"    失败原因: {fail_reason}")
                     print(f"    完整响应: {result}")
+                    
+                    # 对于知名人物错误，标记为不可重试
+                    if 'PROMINENT_PEOPLE' in fail_reason:
+                        raise ValueError(f"UNRETRYABLE: {error_msg}")
+                    
                     raise ValueError(f"Video generation completed with error status: {status}, error: {error_msg}")
                 
                 time.sleep(poll_interval)

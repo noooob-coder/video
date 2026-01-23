@@ -36,7 +36,7 @@ class HeroFramePipeline:
     2. 摄影器材选择
     3. 情绪板生成
     4. 角色三视图生成（可选）
-    5. 生成带编号九宫格 → 智能分割 → 高清化 → 生成尾帧
+    5. 生成3x3九宫格 → 智能分割 → 高清化 → 生成尾帧
     6. 9个视频生成（每张英雄帧对应一个视频，支持首尾帧约束）
     7. 视频合并（使用 moviepy 或 ffmpeg）
     """
@@ -56,7 +56,7 @@ class HeroFramePipeline:
         self.subject_analyzer = SubjectAnalyzer()
         
         rag_status = "CRAG 已启用" if self.config.enable_rag else "CRAG 未启用"
-        print(f"✓ 英雄帧流水线初始化完成（带编号九宫格模式，{rag_status}）")
+        print(f"✓ 英雄帧流水线初始化完成（九宫格模式，{rag_status}）")
     
     async def generate_video_from_theme(
         self, 
@@ -287,12 +287,12 @@ class HeroFramePipeline:
             script.has_main_character = False
             logger.info("Stage 3跳过：无需生成主体参考视图")
         
-        # Stage 4: 生成带编号九宫格 → 智能分割 → 高清化 → 生成尾帧
-        logger.info("Stage 4: 生成带编号九宫格并提取高清化（包含器材参数）")
+        # Stage 4: 生成九宫格 → 智能分割 → 高清化 → 生成尾帧
+        logger.info("Stage 4: 生成九宫格并智能分割高清化（包含器材参数）")
         hero_frames, end_frames = self.labeled_grid_generator.generate_labeled_grid_workflow(
             script, mood_board, character_view
         )
-        logger.info("Stage 4完成：带编号九宫格生成、智能分割、高清化和尾帧生成")
+        logger.info("Stage 4完成：九宫格生成、智能分割、高清化和尾帧生成")
         
         # Stage 5-6: 视频生成和合并（包含器材参数，使用首尾帧）
         logger.info("Stage 5-6: 视频生成和合并")

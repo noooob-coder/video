@@ -1,6 +1,6 @@
 """
-带编号九宫格生成器
-生成包含编号标签（KF1-KF9）的九宫格，然后提取并高清化每个小图
+九宫格生成器
+生成3x3九宫格布局, 然后智能分割并高清化每个小图
 """
 from typing import List, Optional
 import yaml
@@ -12,11 +12,11 @@ from ..core.image_generator import ImageGenerator
 
 
 class LabeledGridGenerator:
-    """带编号九宫格生成器"""
+    """九宫格生成器（3x3布局）"""
 
     def __init__(self, config_path: Optional[str] = None):
         """
-        初始化带编号九宫格生成器
+        初始化九宫格生成器
 
         Args:
             config_path: 配置文件路径
@@ -32,7 +32,7 @@ class LabeledGridGenerator:
         self.output_config = self.config['output']
         
         # 创建输出目录
-        self.grids_dir = Path(self.output_config.get('keyframes_dir', 'outputs/keyframes')) / "labeled_grids"
+        self.grids_dir = Path(self.output_config.get('keyframes_dir', 'outputs/keyframes')) / "grids"
         self.grids_dir.mkdir(parents=True, exist_ok=True)
         
         self.hero_frames_dir = Path(self.output_config.get('keyframes_dir', 'outputs/keyframes')) / "hero_frames"
@@ -41,7 +41,7 @@ class LabeledGridGenerator:
         # 初始化图像生成API客户端
         self.image_generator = ImageGenerator(self._config_path)
 
-        print(f"  ✓ 带编号九宫格生成器初始化完成")
+        print(f"  ✓ 九宫格生成器初始化完成")
 
     def generate_labeled_grid_workflow(
         self,
@@ -50,9 +50,9 @@ class LabeledGridGenerator:
         character_views: Optional[CharacterView] = None
     ) -> tuple[List[str], List[str]]:
         """
-        执行带编号九宫格工作流程：
-        1. 生成一张带编号的九宫格（每个小图都有KF1-KF9标签）
-        2. 用nanobanana依次识别编号并提取高清化
+        执行九宫格工作流程：
+        1. 生成一张带编号的3x3九宫格（KF1-KF9）
+        2. 使用nanobanana识别编号并直接生成高清版本
         3. 为每个镜头生成尾帧（基于end_frame_intention）
         
         Args:
@@ -63,7 +63,7 @@ class LabeledGridGenerator:
         Returns:
             tuple[List[str], List[str]]: (9张高清英雄帧路径列表, 9张尾帧路径列表)
         """
-        print("开始执行带编号九宫格工作流程...")
+        print("开始执行九宫格工作流程...")
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         
         # 只使用前9个镜头
@@ -71,18 +71,18 @@ class LabeledGridGenerator:
         print(f"📊 使用前{len(shots)}个镜头")
         
         # Step 1: 生成带编号的九宫格
-        print("\nStep 1: 生成带编号的九宫格...")
+        print("\nStep 1: 生成带编号的3x3九宫格（KF1-KF9）...")
         grid_path = self._generate_labeled_grid(
             mood_board, character_views, shots, script, timestamp
         )
         
-        # Step 2: 用nanobanana依次提取并高清化，并生成尾帧
-        print("\nStep 2: 用nanobanana依次提取、高清化并生成尾帧...")
-        hero_frames, end_frames = self._extract_and_upscale_frames(
+        # Step 2: 使用nanobanana识别编号并生成高清版本
+        print("\nStep 2: 使用nanobanana识别编号并生成高清版本...")
+        hero_frames, end_frames = self._extract_and_upscale_with_ai(
             grid_path, shots, script, timestamp
         )
         
-        print(f"\n✓ 带编号九宫格工作流程完成")
+        print(f"\n✓ 九宫格工作流程完成")
         print(f"  - 高清英雄帧: {len(hero_frames)}张")
         print(f"  - 尾帧: {len(end_frames)}张")
         return hero_frames, end_frames
@@ -96,7 +96,7 @@ class LabeledGridGenerator:
         timestamp: str
     ) -> str:
         """
-        生成带编号的九宫格（每个小图都标注KF1-KF9）
+        生成3x3九宫格（纯净布局，无标号）
         
         Args:
             mood_board: 情绪板
@@ -108,13 +108,13 @@ class LabeledGridGenerator:
         Returns:
             str: 九宫格路径
         """
-        grid_filename = f"{timestamp}_labeled_grid.png"
+        grid_filename = f"{timestamp}_grid.png"
         grid_path = self.grids_dir / grid_filename
         
-        # 构建九宫格生成提示词（强调编号标签）
+        # 构建九宫格生成提示词
         prompt = self._build_labeled_grid_prompt(shots, script)
         
-        # 收集参考图片
+        # 收集参考图片（只使用角色三视图）
         reference_image_paths = []
         
         # 添加角色三视图
@@ -122,24 +122,16 @@ class LabeledGridGenerator:
             reference_image_paths.append(character_views.character_view_path)
             print(f"    📸 添加角色三视图作为参考图片")
         
-        # 添加情绪板图片
-        if mood_board and hasattr(mood_board, 'mood_board_path') and mood_board.mood_board_path and Path(mood_board.mood_board_path).exists():
-            reference_image_paths.append(mood_board.mood_board_path)
-            print(f"    🎨 添加情绪板作为参考图片")
+        # 不再添加情绪板图片
+        # 情绪板主要用于风格指导，不直接作为九宫格的参考图
         
         try:
             # 根据参考图片数量选择生成方式
-            if len(reference_image_paths) >= 2:
-                print(f"    🖼️ 使用多张参考图片生成带编号九宫格（{len(reference_image_paths)}张参考图）...")
-                images = self.image_generator.generate_with_multiple_references(
-                    prompt=prompt,
-                    reference_image_paths=reference_image_paths,
-                    output_path=str(grid_path),
-                    strength=0.7,
-                    n=1
-                )
-            elif len(reference_image_paths) == 1:
-                print(f"    🖼️ 使用单张参考图片生成带编号九宫格...")
+            # 使用更大的尺寸以容纳3x3网格 (1920x1080 或更大)
+            grid_size = "1920x1080"  # 16:9 比例，适合容纳9个16:9的小图
+            
+            if len(reference_image_paths) >= 1:
+                print(f"    🖼️ 使用角色三视图生成九宫格（图生图）...")
                 images = self.image_generator.generate_with_reference(
                     prompt=prompt,
                     reference_image_path=reference_image_paths[0],
@@ -148,193 +140,173 @@ class LabeledGridGenerator:
                     n=1
                 )
             else:
-                print(f"    📝 使用纯文本生成带编号九宫格...")
+                print(f"    � 使用纯文本生成图九宫格...")
                 images = self.image_generator.generate(
                     prompt=prompt,
                     output_path=str(grid_path),
+                    size=grid_size,
                     n=1
                 )
             
             if not images or len(images) == 0:
-                raise ValueError("带编号九宫格生成失败，返回空结果")
+                raise ValueError("九宫格生成失败，返回空结果")
             
-            print(f"    ✓ 带编号九宫格生成成功: {grid_filename}")
+            print(f"    ✓ 九宫格生成成功: {grid_filename}")
             return str(grid_path)
             
         except Exception as e:
-            print(f"    ❌ 带编号九宫格生成失败: {e}")
+            print(f"    ❌ 九宫格生成失败: {e}")
             raise
 
     def _build_labeled_grid_prompt(self, shots: List, script: Script) -> str:
         """
-        构建带编号九宫格生成提示词
+        构建带编号九宫格生成提示词（专业版）
         
-        关键要求：
-        - 每个小图都是16:9比例
-        - 每个小图都有清晰的编号标签（KF1-KF9）
-        - 标签位置一致（左上角或右上角）
+        关键改进：
+        - 使用电影摄影专业术语
+        - 强调视觉连续性和叙事流畅性
+        - 明确标签格式和位置要求
+        - 针对 nano-banana-2-4k 优化
         
         Args:
             shots: 9个镜头
             script: 剧本
             
         Returns:
-            str: 英文提示词
+            str: 专业英文提示词
         """
-        # 构建镜头描述
+        # 构建镜头描述（包含摄影术语）
         shots_description = ""
         for i, shot in enumerate(shots, 1):
-            shot_desc = f"KF{i} (Row {(i-1)//3 + 1}, Col {(i-1)%3 + 1}): "
+            position = f"KF{i} [Row {(i-1)//3 + 1}, Col {(i-1)%3 + 1}]"
             
             # 提取镜头信息
+            shot_content = ""
             if hasattr(shot, 'visual_description'):
-                shot_desc += shot.visual_description
+                shot_content = shot.visual_description
             elif hasattr(shot, 'description'):
-                shot_desc += shot.description
+                shot_content = shot.description
             elif isinstance(shot, dict):
-                shot_desc += shot.get('visual_description', shot.get('description', f'Shot {i}'))
+                shot_content = shot.get('visual_description', shot.get('description', f'Shot {i}'))
             else:
-                shot_desc += f"Shot {i} of the story"
+                shot_content = f"Shot {i} of the story"
             
-            shots_description += shot_desc + "\n"
+            # 提取摄影信息（如果有）
+            camera_info = ""
+            if hasattr(shot, 'camera_movement'):
+                camera_info = f" | Camera: {shot.camera_movement}"
+            elif isinstance(shot, dict) and 'camera_movement' in shot:
+                camera_info = f" | Camera: {shot.get('camera_movement')}"
+            
+            shots_description += f"{position}: {shot_content}{camera_info}\n"
         
-        prompt = f"""
-Create a professional 3x3 storyboard grid with 9 panels, each panel MUST have a clear, UNIQUE label.
+        # 提取摄影器材信息（如果有）
+        camera_rig_info = ""
+        if hasattr(script, 'camera_rig') and script.camera_rig:
+            rig = script.camera_rig
+            camera_rig_info = f"\nCINEMATOGRAPHY SETUP:\n- Camera: {rig.camera_body}\n- Lens: {rig.lens}\n- Aspect Ratio: {rig.aspect_ratio}\n"
+        
+        prompt = f"""PROFESSIONAL STORYBOARD GENERATION TASK
 
-CRITICAL LABELING REQUIREMENT (HIGHEST PRIORITY):
-- Each panel MUST display its label prominently in the TOP-LEFT corner
-- Labels MUST be UNIQUE and SEQUENTIAL: KF1, KF2, KF3, KF4, KF5, KF6, KF7, KF8, KF9
-- NEVER repeat a label - each number (1-9) appears EXACTLY ONCE
-- Label distribution:
-  * Row 1 (Top): KF1 (left), KF2 (center), KF3 (right)
-  * Row 2 (Middle): KF4 (left), KF5 (center), KF6 (right)
-  * Row 3 (Bottom): KF7 (left), KF8 (center), KF9 (right)
-- Label style: White text on semi-transparent dark background, highly visible
-- Label position: Consistent across all panels (top-left corner)
-- Label size: Large enough to be clearly readable
-- The labels are ESSENTIAL for identifying each panel during extraction
-- VERIFY: Count from KF1 to KF9 - no duplicates, no missing numbers
+OBJECTIVE: Create a 3×3 labeled keyframe grid (KF1-KF9) for professional film pre-visualization.
 
-GRID LAYOUT (VERIFY EACH POSITION):
-Row 1: [KF1] [KF2] [KF3]
-Row 2: [KF4] [KF5] [KF6]
-Row 3: [KF7] [KF8] [KF9]
+═══════════════════════════════════════════════════════════════
+GRID STRUCTURE (MANDATORY)
+═══════════════════════════════════════════════════════════════
 
-IMPORTANT: The bottom-right panel (position 9) MUST be labeled KF9, NOT KF7 or any other number.
+┌─────────────┬─────────────┬─────────────┐
+│    KF1      │    KF2      │    KF3      │  ← Row 1
+├─────────────┼─────────────┼─────────────┤
+│    KF4      │    KF5      │    KF6      │  ← Row 2
+├─────────────┼─────────────┼─────────────┤
+│    KF7      │    KF8      │    KF9      │  ← Row 3
+└─────────────┴─────────────┴─────────────┘
 
-STORY THEME: {script.theme}
+Reading Order: Left-to-right, top-to-bottom (Western reading convention)
 
-SHOT DESCRIPTIONS:
+═══════════════════════════════════════════════════════════════
+NARRATIVE CONTEXT
+═══════════════════════════════════════════════════════════════
+
+Story Theme: {script.theme}
+{camera_rig_info}
+KEYFRAME DESCRIPTIONS:
 {shots_description}
 
-PANEL SPECIFICATIONS:
-- Each panel is in 16:9 aspect ratio
-- 3x3 grid layout (9 panels total)
-- Clear visual separation between panels (thin borders)
-- Sequential storytelling from KF1 to KF9
-- Each panel labeled with its UNIQUE identifier (KF1-KF9) in top-left corner
-- NO DUPLICATE LABELS - each number 1-9 appears exactly once
+═══════════════════════════════════════════════════════════════
+TECHNICAL SPECIFICATIONS
+═══════════════════════════════════════════════════════════════
 
-VISUAL REQUIREMENTS:
-1. LABELING (CRITICAL - HIGHEST PRIORITY):
-   - Every panel MUST have its UNIQUE label (KF1-KF9) clearly visible
-   - NO DUPLICATE LABELS: KF1, KF2, KF3, KF4, KF5, KF6, KF7, KF8, KF9 (each appears once)
-   - Labels positioned consistently in top-left corner of each panel
-   - Labels use white text on dark semi-transparent background
-   - Labels are large and highly readable
-   - Labels do not obscure important visual content
-   - DOUBLE-CHECK: Bottom-right panel = KF9 (not KF7)
+1. GRID ARCHITECTURE:
+   ✓ Exact 3×3 matrix layout (9 panels total)
+   ✓ Uniform panel dimensions with precise alignment
+   ✓ Clear separation borders (2-4px, neutral gray #808080 or black #000000)
+   ✓ Professional storyboard aesthetic (clean, technical, production-ready)
 
-2. REFERENCE ADHERENCE:
-   - Use reference images (character views and mood board) to establish visual style
-   - Character appearance MUST match character reference exactly
-   - Visual style MUST follow mood board color palette and atmosphere
-   - Maintain consistency across all 9 panels
+2. LABEL SYSTEM (CRITICAL):
+   ✓ Each panel MUST display its identifier: KF1, KF2, KF3, KF4, KF5, KF6, KF7, KF8, KF9
+   ✓ Label position: Top-left corner with 8-12px padding
+   ✓ Typography: Bold sans-serif font (Arial/Helvetica equivalent), 18-24pt
+   ✓ Color contrast: White text (#FFFFFF) on semi-transparent dark overlay (rgba(0,0,0,0.7))
+                     OR Black text (#000000) on semi-transparent light overlay (rgba(255,255,255,0.8))
+   ✓ Label format: Exactly "KF1", "KF2", etc. (no variations)
+   ✓ Visibility: Labels must be readable even at thumbnail size
 
-3. SCENE CONSISTENCY (CRITICAL):
-   A. FIXED SCENE ELEMENTS MUST REMAIN IDENTICAL:
-      - Analyze the story and identify which scene elements are FIXED (permanent parts of the environment)
-      - Fixed elements include but not limited to:
-        * Architectural structures (walls, floors, ceilings, columns, arches)
-        * Furniture and fixtures (podiums, stages, platforms, railings)
-        * Permanent installations (lighting fixtures, decorative elements, built-in features)
-        * Room layout and spatial configuration
-        * Material textures (wood grain patterns, fabric textures, surface finishes)
-      - These fixed elements MUST appear IDENTICAL in every panel where they are visible
-      - Only the camera angle changes - the elements themselves never change
-   
-   B. CAMERA PERSPECTIVE CHANGES, BUT SCENE STAYS THE SAME:
-      - You may shoot the same scene from different angles (front, back, side, close-up, wide)
-      - But the scene itself (the physical space and its fixed elements) remains unchanged
-      - Example: A conductor's podium photographed from audience view vs. orchestra view
-        * The podium design, height, material, and position MUST be identical
-        * Only the viewing angle differs
-      - Think of it as filming in a real physical location - the location doesn't change, only the camera moves
-   
-   C. ESTABLISH AND MAINTAIN SCENE TYPE:
-      - In the first panel (KF1), establish the specific type of location
-      - Examples of scene types:
-        * Concert hall (with specific tier layout, balcony design, seating arrangement)
-        * Rehearsal room (with specific size, lighting, acoustic panels)
-        * Office (with specific desk, window, bookshelf arrangement)
-        * Street (with specific buildings, storefronts, street furniture)
-      - Once established in KF1, this EXACT scene type with its SPECIFIC features must continue through KF9
-      - Do NOT switch between different variations of the same scene type
-        * WRONG: KF4 shows a small rehearsal room, KF7 shows a grand concert hall
-        * RIGHT: KF1-KF9 all show the SAME concert hall, just from different camera angles
+3. PANEL COMPOSITION:
+   ✓ Aspect ratio: 16:9 (cinematic widescreen) for each individual panel
+   ✓ Frame content: Each panel represents a distinct narrative beat
+   ✓ Cinematic quality: Professional film frame aesthetic
+   ✓ Depth of field: Appropriate bokeh and focus for each shot
+   ✓ Lighting: Consistent with story mood and time of day
 
-4. PHYSICAL CONTINUITY:
-   - Objects and characters maintain consistent size, position, and appearance
-   - Gravity is consistent (objects fall down, not up or sideways)
-   - Lighting direction remains consistent unless script changes it
-   - Shadows cast in physically correct directions
-   - Character clothing, hairstyle, and features remain identical
+4. VISUAL CONTINUITY (CRITICAL):
+   ✓ Character consistency: Same character design, costume, and appearance across all panels
+   ✓ Environment consistency: Fixed set pieces, props, and spatial relationships
+   ✓ Color grading: Unified color palette and mood throughout the sequence
+   ✓ Lighting continuity: Consistent light direction and quality (unless story requires change)
+   ✓ Style consistency: Same artistic style, rendering technique, and level of detail
+   ✓ Temporal logic: Visual progression should feel natural and sequential
+   ✓ Spatial logic: 180-degree rule, screen direction, and eyeline matches maintained
 
-5. SPATIAL LOGIC:
-   - Consistent spatial relationships between objects and characters
-   - Background elements stay in consistent positions
-   - Camera angles follow logical progression
-   - Respect 180-degree rule for character positioning
+5. CINEMATOGRAPHY PRINCIPLES:
+   ✓ Shot variety: Mix of shot sizes (wide, medium, close-up) for visual interest
+   ✓ Camera angles: Motivated angles that serve the narrative
+   ✓ Composition: Rule of thirds, leading lines, balanced framing
+   ✓ Headroom and look room: Proper framing for characters
+   ✓ Depth: Foreground, midground, background elements for dimensional composition
 
-6. TEMPORAL LOGIC:
-   - Actions follow logical sequence from panel to panel
-   - Time progression is natural and believable
-   - Character movements are physically possible
-   - Environmental changes progress gradually
-   - Clear cause and effect relationships
+═══════════════════════════════════════════════════════════════
+LABEL PLACEMENT REFERENCE
+═══════════════════════════════════════════════════════════════
 
-7. CHARACTER CONSISTENCY:
-   - Same character looks identical in all panels
-   - Character proportions remain consistent
-   - Facial expressions change naturally based on story
-   - Character positions follow logical movement patterns
+Correct label implementation:
+┌─────────────────────────┐
+│ ▓▓▓▓▓▓▓                 │ ← Semi-transparent overlay
+│ ▓ KF1 ▓                 │ ← White/Black bold text
+│ ▓▓▓▓▓▓▓                 │
+│                         │
+│    [Cinematic Frame]    │
+│                         │
+└─────────────────────────┘
 
-8. ENVIRONMENTAL CONSISTENCY:
-   - Background setting remains consistent unless story changes location
-   - Props and objects maintain positions unless moved
-   - Architectural elements stay in same places
-   - Natural elements don't randomly appear or disappear
+═══════════════════════════════════════════════════════════════
+OUTPUT REQUIREMENTS
+═══════════════════════════════════════════════════════════════
 
-9. PROFESSIONAL QUALITY:
-   - Cinema-quality storyboard
-   - Professional composition and framing
-   - Clear narrative progression
-   - Smooth visual flow from KF1 to KF9
+DELIVER: Single composite image containing:
+- 3×3 grid of professional storyboard panels
+- Each panel clearly labeled KF1 through KF9
+- Clean borders separating panels
+- Consistent visual style across all frames
+- Production-ready quality for film pre-visualization
 
-OUTPUT:
-Generate a professional 3x3 storyboard grid where:
-- Each of the 9 panels is clearly labeled (KF1-KF9) in the top-left corner
-- Each panel is in 16:9 aspect ratio
-- All panels follow the reference images for visual consistency
-- The sequence tells a complete story with smooth progression
-- Labels are highly visible and consistently positioned for easy identification
+STYLE KEYWORDS: professional storyboard grid, 3x3 labeled keyframe layout, film pre-visualization, sequential narrative panels, cinematic composition grid, keyframe markers KF1-KF9, production storyboard, visual continuity, panel numbers overlay, technical storyboard format
 
-The labels are CRITICAL - they will be used to identify and extract each panel for further processing.
-"""
+NEGATIVE PROMPT: unlabeled panels, missing keyframe numbers, single continuous image, no grid structure, overlapping frames, unclear borders, merged panels, inconsistent labeling, illegible text, wrong aspect ratio, amateur sketch quality, inconsistent character design, style breaks, temporal discontinuity"""
         
         return prompt.strip()
 
-    def _extract_and_upscale_frames(
+    def _extract_and_upscale_with_ai(
         self,
         grid_path: str,
         shots: List,
@@ -342,13 +314,12 @@ The labels are CRITICAL - they will be used to identify and extract each panel f
         timestamp: str
     ) -> tuple[List[str], List[str]]:
         """
-        智能分割九宫格，然后用nanobanana高清化每张图片，并生成尾帧
+        使用nanobanana AI识别编号并直接生成高清版本
         
-        新方法：使用OpenCV智能分割，不依赖编号标签
-        新增：为每个镜头生成尾帧，用于视频生成的首尾帧约束
+        新方法：让AI识别九宫格中的编号（KF1-KF9），然后直接生成对应的高清图片
         
         Args:
-            grid_path: 九宫格路径
+            grid_path: 带编号的九宫格路径
             shots: 9个镜头
             script: 剧本
             timestamp: 时间戳
@@ -356,66 +327,49 @@ The labels are CRITICAL - they will be used to identify and extract each panel f
         Returns:
             tuple[List[str], List[str]]: (9张高清英雄帧路径列表, 9张尾帧路径列表)
         """
-        print(f"    🔧 智能分割九宫格并高清化...")
+        print(f"    🤖 使用AI识别编号并生成高清版本...")
         
-        # 导入智能分割器
-        from ..utils.grid_splitter import GridSplitter
-        
-        # Step 1: 智能分割九宫格成9张图片
-        temp_split_dir = self.hero_frames_dir.parent / f"{timestamp}_temp_split"
-        temp_split_dir.mkdir(parents=True, exist_ok=True)
-        
-        try:
-            splitter = GridSplitter()
-            cropped_panels = splitter.split_grid(
-                grid_path, 
-                str(temp_split_dir)
-            )
-            print(f"    ✓ 九宫格智能分割完成，共{len(cropped_panels)}张")
-        except Exception as e:
-            print(f"    ❌ 九宫格分割失败: {e}")
-            raise
-        
-        # Step 2: 用nanobanana高清化每张裁剪后的图片
         hero_frames = []
         end_frames = []
         
+        # 对每个镜头，让AI识别对应编号的面板并生成高清版本
         for position in range(1, 10):
             shot_index = position - 1
             shot = shots[shot_index]
-            cropped_path = cropped_panels[shot_index]
             
-            print(f"      📸 高清化镜头{position}...")
+            print(f"      📸 识别并高清化镜头{position} (KF{position})...")
             
-            # 构建高清化提示词
-            prompt = self._build_upscale_prompt(shot, position, script)
+            # 构建AI识别+高清化提示词
+            prompt = self._build_ai_extract_and_upscale_prompt(shot, position, script)
             
             # 输出文件名
             hero_frame_filename = f"{timestamp}_shot_{position:02d}_hero.png"
             hero_frame_path = self.hero_frames_dir / hero_frame_filename
             
             try:
-                # 使用nanobanana基于裁剪图生成高清版本
-                # strength=0.3 表示只允许30%的变化，保持70%与原图一致
+                # 使用nanobanana基于九宫格图识别KF编号并生成高清版本
+                # strength=0.3 表示只允许30%的变化，主要是识别、提取和高清化
                 images = self.image_generator.generate_with_reference(
                     prompt=prompt,
-                    reference_image_path=cropped_path,
+                    reference_image_path=grid_path,
                     output_path=str(hero_frame_path),
-                    strength=0.3,  # 降低变化强度，更忠实于原图
-                    n=1
+                    strength=0.3,  # 低变化强度，主要做提取和高清化
+                    n=1,
+                    max_retries=3,
+                    retry_delay=2
                 )
                 
                 if not images or len(images) == 0:
-                    raise ValueError(f"镜头{position}高清化失败")
+                    raise ValueError(f"镜头{position}识别和高清化失败")
                 
-                print(f"      ✓ 镜头{position}高清化成功")
+                print(f"      ✓ 镜头{position}识别和高清化成功")
                 hero_frames.append(str(hero_frame_path))
                 
             except Exception as e:
-                print(f"      ❌ 镜头{position}高清化失败: {e}")
+                print(f"      ❌ 镜头{position}识别和高清化失败: {e}")
                 raise
             
-            # Step 3: 生成尾帧（基于高清英雄帧 + end_frame_intention）
+            # 生成尾帧（基于高清英雄帧 + end_frame_intention）
             print(f"      🎬 生成镜头{position}尾帧...")
             
             end_frame_filename = f"{timestamp}_shot_{position:02d}_end.png"
@@ -431,7 +385,9 @@ The labels are CRITICAL - they will be used to identify and extract each panel f
                     reference_image_path=str(hero_frame_path),
                     output_path=str(end_frame_path),
                     strength=0.5,  # 允许更多变化以体现end_frame_intention
-                    n=1
+                    n=1,
+                    max_retries=3,
+                    retry_delay=2
                 )
                 
                 if not end_images or len(end_images) == 0:
@@ -444,23 +400,23 @@ The labels are CRITICAL - they will be used to identify and extract each panel f
                 print(f"      ❌ 镜头{position}尾帧生成失败: {e}")
                 raise
         
-        # 清理临时文件
-        import shutil
-        shutil.rmtree(temp_split_dir, ignore_errors=True)
-        
         print(f"    ✓ 9张高清英雄帧和9张尾帧生成完成")
         return hero_frames, end_frames
     
-    def _build_upscale_prompt(
+    def _build_ai_extract_and_upscale_prompt(
         self, 
         shot: dict, 
         position: int,
         script: Script
     ) -> str:
         """
-        构建nanobanana高清化提示词（基于裁剪图生成高清版本）
+        构建AI识别编号+高清化提示词（专业图像处理版）
         
-        强调：严格保持原图，只做分辨率提升和去噪
+        关键改进：
+        - 使用专业图像处理术语
+        - 明确去噪、锐化、色彩校正要求
+        - 强调保真度和细节恢复
+        - 针对 nano-banana-2-4k 的 img2img 能力优化
         
         Args:
             shot: 镜头信息
@@ -468,7 +424,7 @@ The labels are CRITICAL - they will be used to identify and extract each panel f
             script: 剧本
             
         Returns:
-            str: 英文高清化提示词
+            str: 专业英文提示词
         """
         # 提取镜头描述
         shot_description = ""
@@ -479,50 +435,141 @@ The labels are CRITICAL - they will be used to identify and extract each panel f
         elif isinstance(shot, dict):
             shot_description = shot.get('visual_description', shot.get('description', ''))
         
-        # 简化提示词，强调"复制原图"而不是"增强"
-        prompt = f"""CRITICAL: This is an UPSCALING task, NOT a creative generation task.
-
-TASK: Convert this reference image to 16:9 aspect ratio at high resolution while preserving EVERYTHING from the original.
-
-STRICT REQUIREMENTS:
-1. COPY THE REFERENCE IMAGE EXACTLY:
-   - Same composition, same framing, same camera angle
-   - Same character positions, poses, and appearances
-   - Same objects, props, and environmental elements
-   - Same lighting direction, intensity, and color temperature
-   - Same color palette and visual style
-   - Same mood and atmosphere
-
-2. ONLY ALLOWED CHANGES:
-   - Increase resolution to 1920x1080 or higher
-   - Change aspect ratio to 16:9 (add content on sides if needed, but keep center identical)
-   - Remove text labels (KF1-KF9) if present
-   - Remove grid lines or borders
-   - Reduce noise and compression artifacts
-   - Sharpen details that already exist
-
-3. FORBIDDEN CHANGES:
-   - DO NOT change character positions or poses
-   - DO NOT change lighting or color grading significantly
-   - DO NOT add new objects or elements
-   - DO NOT remove existing elements (except labels/borders)
-   - DO NOT change the camera angle or perspective
-   - DO NOT alter the composition or framing
-   - DO NOT change the artistic style
-
-4. ASPECT RATIO CONVERSION (16:9):
-   - Keep the center content identical to the reference
-   - If adding width, extend the environment naturally on the sides
-   - Maintain visual consistency with the reference image
-
-REFERENCE CONTEXT:
-- Story: {script.theme}
-- Shot {position} of 9
-- Description: {shot_description[:200] if shot_description else 'See reference image'}
-
-OUTPUT: A 16:9 high-resolution version that looks like a direct upscale of the reference image, with minimal creative interpretation."""
+        # 计算网格位置
+        row = (position - 1) // 3 + 1
+        col = (position - 1) % 3 + 1
         
-        return prompt
+        prompt = f"""PROFESSIONAL IMAGE EXTRACTION & UPSCALING TASK
+
+═══════════════════════════════════════════════════════════════
+MISSION OBJECTIVE
+═══════════════════════════════════════════════════════════════
+
+Extract panel KF{position} from a 3×3 storyboard grid and generate a cinema-quality high-resolution version.
+
+REFERENCE INPUT: 3×3 labeled keyframe grid (KF1-KF9)
+Story Context: {script.theme}
+
+═══════════════════════════════════════════════════════════════
+TARGET IDENTIFICATION
+═══════════════════════════════════════════════════════════════
+
+GRID NAVIGATION MAP:
+┌─────────────┬─────────────┬─────────────┐
+│    KF1      │    KF2      │    KF3      │  ← Row 1
+├─────────────┼─────────────┼─────────────┤
+│    KF4      │    KF5      │    KF6      │  ← Row 2
+├─────────────┼─────────────┼─────────────┤
+│    KF7      │    KF8      │    KF9      │  ← Row 3
+└─────────────┴─────────────┴─────────────┘
+
+TARGET PANEL: KF{position}
+Grid Position: Row {row}, Column {col}
+Reading Order: Panel #{position} (left-to-right, top-to-bottom)
+
+Expected Visual Content:
+{shot_description[:300] if shot_description else 'Refer to the visual content in the reference grid panel'}
+
+═══════════════════════════════════════════════════════════════
+EXTRACTION PROTOCOL (PHASE 1)
+═══════════════════════════════════════════════════════════════
+
+1. PANEL IDENTIFICATION:
+   ✓ Locate the label "KF{position}" in the reference grid (top-left corner of target panel)
+   ✓ Verify position: Row {row}, Column {col}
+   ✓ Confirm panel boundaries (ignore adjacent panels)
+
+2. CONTENT ISOLATION:
+   ✓ Focus EXCLUSIVELY on panel KF{position}'s visual content
+   ✓ Preserve exact composition and framing from source panel
+   ✓ Maintain original camera angle and perspective
+   ✓ Keep character poses, positions, and expressions identical
+   ✓ Retain all environmental elements, props, and set pieces
+   ✓ Preserve lighting direction, intensity, and color temperature
+   ✓ Maintain depth of field and focus characteristics
+
+3. ARTIFACT REMOVAL:
+   ✓ Remove grid border lines (top, bottom, left, right edges)
+   ✓ Remove "KF{position}" label overlay
+   ✓ Remove any panel separators or dividing lines
+   ✓ Clean up any grid-related visual artifacts
+
+═══════════════════════════════════════════════════════════════
+UPSCALING PROTOCOL (PHASE 2)
+═══════════════════════════════════════════════════════════════
+
+4. RESOLUTION ENHANCEMENT:
+   ✓ Target output: 16:9 aspect ratio (1920×1080 minimum, 4K preferred)
+   ✓ Upscale from panel resolution to full HD/4K
+   ✓ Preserve aspect ratio integrity (no stretching or squashing)
+   ✓ Maintain original composition (no cropping or reframing)
+
+5. IMAGE QUALITY OPTIMIZATION:
+   ✓ Noise reduction: Apply professional denoising (preserve texture, remove compression artifacts)
+   ✓ Sharpening: Enhance edge definition and fine details (avoid over-sharpening halos)
+   ✓ Detail recovery: Reconstruct fine textures, fabric weaves, skin pores, hair strands
+   ✓ Clarity enhancement: Improve local contrast and micro-detail visibility
+   ✓ Anti-aliasing: Smooth jagged edges while preserving sharp boundaries
+
+6. COLOR & TONE REFINEMENT:
+   ✓ Color fidelity: Maintain original color palette and grading
+   ✓ Tonal balance: Preserve shadow, midtone, and highlight relationships
+   ✓ Contrast optimization: Enhance dynamic range without clipping
+   ✓ Saturation consistency: Keep color intensity faithful to source
+   ✓ White balance: Maintain original color temperature
+
+7. CINEMATIC QUALITY STANDARDS:
+   ✓ Professional film frame aesthetic
+   ✓ Broadcast-quality color depth and gradation
+   ✓ Clean, artifact-free output suitable for video production
+   ✓ Proper black levels and white point
+   ✓ Film-like texture and grain structure (if present in source)
+
+═══════════════════════════════════════════════════════════════
+STRICT CONSTRAINTS
+═══════════════════════════════════════════════════════════════
+
+FORBIDDEN MODIFICATIONS:
+✗ DO NOT extract the wrong panel (verify KF{position} label)
+✗ DO NOT alter composition, framing, or camera angle
+✗ DO NOT add new elements, characters, or objects
+✗ DO NOT remove existing elements (unless grid artifacts)
+✗ DO NOT change artistic style or rendering technique
+✗ DO NOT modify lighting setup or color grading significantly
+✗ DO NOT introduce creative reinterpretation
+✗ DO NOT change character appearance, costume, or pose
+✗ DO NOT alter environmental layout or spatial relationships
+
+REQUIRED FIDELITY:
+✓ 100% composition match to source panel
+✓ 100% content match (all elements present)
+✓ 95%+ color accuracy
+✓ 95%+ lighting consistency
+✓ Perceptually identical to source (just higher resolution and cleaner)
+
+═══════════════════════════════════════════════════════════════
+OUTPUT SPECIFICATION
+═══════════════════════════════════════════════════════════════
+
+DELIVERABLE: Clean, high-resolution 16:9 cinematic frame
+- Content: Exact visual match to panel KF{position} from reference grid
+- Resolution: 1920×1080 or higher (4K preferred)
+- Quality: Professional cinema-grade, production-ready
+- Artifacts: Zero grid lines, borders, or labels
+- Fidelity: Perceptually identical to source panel (enhanced resolution only)
+
+QUALITY BENCHMARKS:
+- Sharpness: Broadcast HD standard
+- Noise: Minimal (film grain acceptable, compression noise removed)
+- Color: Accurate, consistent, professional grading
+- Detail: Maximum recoverable detail from source panel
+- Cleanliness: No artifacts, halos, or processing errors
+
+STYLE KEYWORDS: high-resolution extraction, professional upscaling, cinema-quality frame, detail enhancement, noise reduction, color fidelity, broadcast quality, production-ready, clean extraction, artifact-free
+
+NEGATIVE PROMPT: wrong panel, incorrect keyframe, grid lines visible, label overlay remaining, composition changes, added elements, style alterations, color shifts, over-sharpening halos, noise amplification, compression artifacts, low resolution, blurry details, incorrect aspect ratio"""
+        
+        return prompt.strip()
 
     def _build_end_frame_prompt(
         self,
@@ -531,7 +578,13 @@ OUTPUT: A 16:9 high-resolution version that looks like a direct upscale of the r
         script: Script
     ) -> str:
         """
-        构建尾帧生成提示词（基于英雄帧 + end_frame_intention）
+        构建尾帧生成提示词（专业运动连续性版）
+        
+        关键改进：
+        - 强调物理运动连续性和时间流畅性
+        - 使用电影剪辑术语（temporal continuity）
+        - 明确首尾帧之间的过渡约束
+        - 针对视频生成的首尾帧约束优化
         
         Args:
             shot: 镜头信息
@@ -539,7 +592,7 @@ OUTPUT: A 16:9 high-resolution version that looks like a direct upscale of the r
             script: 剧本
             
         Returns:
-            str: 英文尾帧生成提示词
+            str: 专业英文尾帧生成提示词
         """
         # 提取 end_frame_intention
         end_frame_intention = ""
@@ -557,43 +610,179 @@ OUTPUT: A 16:9 high-resolution version that looks like a direct upscale of the r
         elif isinstance(shot, dict):
             shot_description = shot.get('visual_description', shot.get('description', ''))
         
-        prompt = f"""Generate the END FRAME for Shot {position} based on the reference START FRAME.
+        # 提取镜头时长（用于运动速度估算）
+        duration = 6  # 默认6秒
+        if hasattr(shot, 'duration'):
+            duration = shot.duration
+        elif isinstance(shot, dict):
+            duration = shot.get('duration', 6)
+        
+        # 提取摄影机运动信息
+        camera_movement = ""
+        if hasattr(shot, 'camera_movement'):
+            camera_movement = shot.camera_movement
+        elif isinstance(shot, dict):
+            camera_movement = shot.get('camera_movement', '')
+        
+        prompt = f"""PROFESSIONAL END FRAME GENERATION TASK
 
-TASK: Create the final frame of this shot that shows the END STATE described in the End Frame Intention.
+═══════════════════════════════════════════════════════════════
+MISSION OBJECTIVE
+═══════════════════════════════════════════════════════════════
 
-REFERENCE IMAGE: The START FRAME of Shot {position}
-Story: {script.theme}
+Generate the END FRAME for Shot {position} that creates a smooth, physically plausible transition from the reference START FRAME.
+
+REFERENCE INPUT: START FRAME (Hero Frame) of Shot {position}
+Story Context: {script.theme}
+Shot Duration: {duration} seconds
+Camera Movement: {camera_movement if camera_movement else 'Static or subtle movement'}
+
+═══════════════════════════════════════════════════════════════
+NARRATIVE CONTEXT
+═══════════════════════════════════════════════════════════════
+
+START FRAME DESCRIPTION:
+{shot_description[:300] if shot_description else 'See reference image'}
 
 END FRAME INTENTION (CRITICAL):
-{end_frame_intention if end_frame_intention else 'Natural progression from the start frame'}
+{end_frame_intention if end_frame_intention else 'Natural progression showing subtle character/camera movement while maintaining scene continuity'}
 
-REQUIREMENTS:
-1. MAINTAIN VISUAL CONTINUITY:
-   - Keep the same visual style, color palette, and lighting as the reference
-   - Preserve the same environment and setting
-   - Keep character appearance consistent
-   - Maintain the same aspect ratio (16:9)
+TEMPORAL RELATIONSHIP:
+- The end frame occurs {duration} seconds after the start frame
+- All changes must be physically achievable within this timeframe
+- Motion should feel natural, not teleported or jumped
 
-2. SHOW THE END STATE:
-   - Implement the changes described in the End Frame Intention
-   - Show character movement, pose changes, or position shifts
-   - Reflect any environmental changes or camera movements
-   - Ensure the end state is a natural progression from the start
+═══════════════════════════════════════════════════════════════
+CONTINUITY REQUIREMENTS (CRITICAL)
+═══════════════════════════════════════════════════════════════
 
-3. SMOOTH TRANSITION POTENTIAL:
-   - The end frame should be reachable from the start frame through smooth motion
-   - Avoid sudden jumps or impossible transitions
-   - Maintain physical and spatial logic
+1. VISUAL STYLE CONSISTENCY (100% Match):
+   ✓ Identical artistic style and rendering technique
+   ✓ Same color palette and color grading
+   ✓ Consistent film look (grain, contrast, saturation)
+   ✓ Matching image quality and resolution (16:9, HD/4K)
+   ✓ Same level of detail and texture fidelity
 
-4. PRESERVE QUALITY:
-   - High-definition 16:9 format (1920x1080 or higher)
-   - Cinema-quality rendering
-   - Professional composition and framing
+2. LIGHTING CONTINUITY (95%+ Match):
+   ✓ Same light source positions and directions
+   ✓ Consistent light color temperature and intensity
+   ✓ Matching shadow directions and lengths (unless time passes)
+   ✓ Preserved ambient lighting and fill light ratios
+   ✓ Consistent specular highlights and reflections
+   ✓ Only allow lighting changes if End Frame Intention explicitly requires it
 
-CONTEXT:
-- Shot Description: {shot_description[:200] if shot_description else 'See reference'}
-- This end frame will be used with the start frame to generate video
+3. ENVIRONMENT CONSISTENCY (100% Match):
+   ✓ Identical setting, location, and background
+   ✓ Same set pieces, furniture, and props (unless moved by action)
+   ✓ Consistent architectural elements and spatial layout
+   ✓ Matching weather conditions and atmospheric effects
+   ✓ Same depth of field and background blur characteristics
 
-OUTPUT: A high-quality 16:9 end frame that naturally progresses from the reference start frame while achieving the End Frame Intention."""
+4. CHARACTER CONSISTENCY (100% Match):
+   ✓ Identical character appearance, costume, and styling
+   ✓ Same character design, proportions, and features
+   ✓ Consistent hair, makeup, and accessories
+   ✓ Matching skin tone, texture, and lighting on character
+   ✓ Only pose, position, and expression may change (per End Frame Intention)
+
+═══════════════════════════════════════════════════════════════
+MOTION & TRANSFORMATION PROTOCOL
+═══════════════════════════════════════════════════════════════
+
+5. PHYSICAL MOTION CONSTRAINTS:
+   ✓ All movement must be physically plausible within {duration} seconds
+   ✓ Character motion: Natural human movement speed and acceleration
+   ✓ Object motion: Realistic physics (gravity, momentum, inertia)
+   ✓ Camera motion: Smooth, professional camera operator movements
+   ✓ No teleportation, jumping, or impossible speed changes
+
+6. CAMERA MOVEMENT EXECUTION:
+   Camera Action: {camera_movement if camera_movement else 'Minimal or static'}
+   
+   ✓ If static: Minimal to no camera movement (only subject moves)
+   ✓ If pan/tilt: Smooth horizontal/vertical camera rotation
+   ✓ If dolly/track: Smooth camera position translation
+   ✓ If zoom: Gradual focal length change
+   ✓ Maintain professional camera operation (no shaky, jerky movements)
+   ✓ Preserve framing logic and compositional balance
+
+7. CHARACTER/SUBJECT TRANSFORMATION:
+   End State Goal: {end_frame_intention if end_frame_intention else 'Subtle natural progression'}
+   
+   ✓ Position changes: Natural walking, running, or movement paths
+   ✓ Pose changes: Fluid body mechanics and weight shifts
+   ✓ Expression changes: Natural facial muscle transitions
+   ✓ Action execution: Believable timing and motion arcs
+   ✓ Interaction with environment: Realistic contact and physics
+
+8. SPATIAL & TEMPORAL LOGIC:
+   ✓ Maintain 3D spatial relationships and perspective
+   ✓ Preserve screen direction and 180-degree rule
+   ✓ Keep eyeline matches and look direction consistent
+   ✓ Ensure temporal causality (cause precedes effect)
+   ✓ Respect object permanence (things don't vanish/appear randomly)
+
+═══════════════════════════════════════════════════════════════
+TRANSITION SMOOTHNESS OPTIMIZATION
+═══════════════════════════════════════════════════════════════
+
+9. VIDEO GENERATION COMPATIBILITY:
+   ✓ The start→end transition will be interpolated by video AI
+   ✓ Ensure smooth interpolation path (no impossible jumps)
+   ✓ Avoid large discontinuities in:
+     - Character position (max ~2-3 meters movement for {duration}s)
+     - Camera angle (max ~30-45° rotation for {duration}s)
+     - Lighting (minimal changes unless story-driven)
+     - Focus/depth of field (gradual shifts only)
+   ✓ Provide clear motion vectors for AI interpolation
+
+10. QUALITY ASSURANCE:
+    ✓ End frame should "feel" like it naturally follows start frame
+    ✓ A human viewer should perceive smooth motion potential
+    ✓ No visual "pops" or discontinuities when transitioning
+    ✓ Professional cinematography standards maintained
+    ✓ Broadcast-quality output suitable for final production
+
+═══════════════════════════════════════════════════════════════
+STRICT CONSTRAINTS
+═══════════════════════════════════════════════════════════════
+
+FORBIDDEN CHANGES:
+✗ DO NOT change artistic style or rendering technique
+✗ DO NOT alter color grading or film look significantly
+✗ DO NOT change environment, setting, or location
+✗ DO NOT modify character appearance, costume, or design
+✗ DO NOT introduce new characters, objects, or elements (unless End Frame Intention requires)
+✗ DO NOT remove existing elements (unless End Frame Intention requires)
+✗ DO NOT create impossible motion (teleportation, super-speed)
+✗ DO NOT break spatial logic or 3D consistency
+✗ DO NOT change lighting setup drastically (unless time-of-day shift required)
+
+REQUIRED CHANGES (Per End Frame Intention):
+✓ Implement the specific transformation described in End Frame Intention
+✓ Show natural progression of character action/emotion
+✓ Execute camera movement smoothly and professionally
+✓ Maintain all continuity rules while achieving the end state
+
+═══════════════════════════════════════════════════════════════
+OUTPUT SPECIFICATION
+═══════════════════════════════════════════════════════════════
+
+DELIVERABLE: Professional cinema-quality END FRAME
+- Resolution: 16:9 aspect ratio (1920×1080 or 4K)
+- Quality: Matches start frame quality and style exactly
+- Content: Implements End Frame Intention while maintaining continuity
+- Transition: Smooth interpolation path from start to end
+- Purpose: Serves as end constraint for video generation AI
+
+QUALITY BENCHMARKS:
+- Visual continuity: 95%+ match to start frame (style, lighting, environment)
+- Motion plausibility: 100% physically realistic within {duration}s timeframe
+- Interpolation smoothness: Clear, natural motion path for video AI
+- Professional standard: Broadcast-quality, production-ready
+
+STYLE KEYWORDS: end frame generation, temporal continuity, smooth transition, physical motion, camera movement execution, character progression, lighting consistency, environmental continuity, professional cinematography, video interpolation ready
+
+NEGATIVE PROMPT: style breaks, lighting discontinuity, character design changes, environment alterations, impossible motion, teleportation, jerky movement, spatial logic violations, color grading shifts, quality degradation, temporal jumps, unrealistic physics"""
         
-        return prompt
+        return prompt.strip()

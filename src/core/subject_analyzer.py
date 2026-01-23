@@ -61,12 +61,12 @@ class SubjectAnalyzer:
         return """You are a professional visual content analyst specializing in analyzing main subjects in scripts that need to maintain visual consistency.
 
 Your tasks are:
-1. Identify the most important subjects in the script that need to maintain consistency across multiple scenes
+1. Identify the most important subjects in the script that appear in multiple scenes
 2. Determine subject types and key characteristics
 3. Provide detailed visual descriptions and consistency requirements
 
 Subject Type Definitions:
-- character: Human characters (humans, anthropomorphic characters)
+- character: Human characters (humans, anthropomorphic characters, virtual characters)
 - creature: Living beings (animals, monsters, aliens, mythical creatures)
 - object: Objects (robots, weapons, artifacts, vehicles, buildings)
 - location: Places (planets, cities, specific locations)
@@ -74,10 +74,20 @@ Subject Type Definitions:
 - abstract: Abstract concepts (energy bodies, phenomena, conceptual entities)
 - none: No subject (pure environmental descriptions, abstract scenes, content not requiring consistency)
 
-Important Judgment Criteria:
-- If there are no subjects in the script that need to maintain visual consistency across multiple scenes, please choose "none"
-- If it's purely environmental descriptions, weather changes, abstract emotions, etc., please choose "none"
-- Only when there are clear subjects that need to maintain consistent appearance across different scenes should you choose specific types
+CRITICAL Judgment Criteria:
+- If the SAME subject (person, character, object, creature) appears in MULTIPLE scenes/shots → MUST identify it and choose the appropriate type
+- Even if the subject's appearance or state changes across scenes, if it's the SAME entity, it needs consistency
+- Examples that NEED consistency:
+  * A conductor appearing in multiple shots (even in different poses/locations) → character
+  * A robot appearing throughout the story → object or character
+  * A specific vehicle used in multiple scenes → vehicle
+  * A recurring creature → creature
+- Examples that DON'T need consistency:
+  * Pure landscape descriptions with no recurring elements → none
+  * Abstract emotions or weather changes → none
+  * Each scene shows completely different, unrelated subjects → none
+
+IMPORTANT: Be PROACTIVE in identifying subjects. If you see repeated mentions of the same entity (like "conductor", "character", "person", "robot"), it DEFINITELY needs visual consistency.
 
 Please reply in JSON format with the following fields:
 {
@@ -92,17 +102,54 @@ Please reply in JSON format with the following fields:
 }
 
 reference_layout options:
-- "character_turnaround": Character turnaround views
-- "creature_study": Creature study images
-- "object_technical": Object technical drawings
-- "location_overview": Location overview images
-- "vehicle_blueprint": Vehicle blueprints
-- "abstract_concept": Abstract concept images
-- "none": No reference view needed (use when subject_type is none)"""
+- "character_turnaround": Character turnaround views (for human/humanoid characters)
+- "creature_study": Creature study images (for animals/creatures)
+- "object_technical": Object technical drawings (for objects/robots)
+- "location_overview": Location overview images (for places)
+- "vehicle_blueprint": Vehicle blueprints (for vehicles)
+- "abstract_concept": Abstract concept images (for abstract concepts)
+- "none": No reference view needed (only when subject_type is none)"""
 
     def _build_analysis_prompt(self, script: Script) -> str:
         """构建分析提示词"""
-        return f"""Please analyze the following script to determine if there are subjects that need to maintain visual consistency across multiple scenes:
+        # 优先使用结构化镜头数据（包含完整的主体信息）
+        if script.shots and len(script.shots) > 0:
+            shots_info = []
+            for i, shot in enumerate(script.shots, 1):
+                shot_desc = f"{i}. 主体: {shot.subject[:100]}..."
+                if hasattr(shot, 'environment') and shot.environment:
+                    shot_desc += f"\n   环境: {shot.environment[:100]}..."
+                shots_info.append(shot_desc)
+            
+            shots_text = "\n".join(shots_info)
+            
+            return f"""Please analyze the following script to determine if there are subjects that need to maintain visual consistency across multiple scenes:
+
+Script Theme: {script.theme}
+
+Structured Shot Information (with detailed subject descriptions):
+{shots_text}
+
+Full Script Content:
+{script.content[:1000]}...
+
+Please carefully analyze:
+1. Does this script contain subjects that need to maintain visual consistency across multiple scenes?
+2. The "Subject" field in each shot describes the main subject - if the same subject appears in multiple shots, it DEFINITELY needs consistency
+3. What type is this subject? (character, creature, object, location, vehicle, abstract concept)
+
+IMPORTANT: If you see the same subject (like "conductor", "character", "person") appearing in multiple shots, you MUST identify it as needing visual consistency and choose the appropriate type.
+
+Judgment Criteria:
+- Same subject appearing in multiple shots → MUST choose corresponding type and set has_main_subject=true
+- Clear characters, objects, creatures appearing repeatedly → choose corresponding type
+- Pure landscape descriptions with no recurring elements → choose "none"
+
+Please reply with analysis results in JSON format."""
+        
+        # 回退到使用scenes（如果没有结构化数据）
+        else:
+            return f"""Please analyze the following script to determine if there are subjects that need to maintain visual consistency across multiple scenes:
 
 Script Theme: {script.theme}
 

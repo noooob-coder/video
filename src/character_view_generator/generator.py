@@ -631,24 +631,42 @@ This reference sheet must be shot with the following professional camera equipme
         Returns:
             结构化提示词（强调真实感）
         """
-        # 基础主体信息 - 强调真实性
-        base_prompt = "CRITICAL: Generate subject reference sheet strictly based on the provided mood board style guide.\n\n"
-        base_prompt += f"[Subject]: {subject_analysis.subject_name}\n"
-        
         # 根据主体类型确定真实感描述
         subject_type_realistic = self._get_realistic_type_description(subject_analysis.subject_type)
-        base_prompt += f"[Type]: {subject_type_realistic}\n"
         
         # 增强描述的真实感
         realistic_description = self._enhance_realistic_description(
             subject_analysis.visual_description, 
             subject_analysis.subject_type
         )
-        base_prompt += f"[Description]: {realistic_description}"
+        
+        # 基础主体信息 - 强调真实性
+        base_prompt = f"""
+CRITICAL: Generate subject reference sheet strictly based on the provided mood board style guide.
+
+[Subject]: {subject_analysis.subject_name}
+[Type]: {subject_type_realistic}
+[Description]: {realistic_description}
+"""
         
         # 关键特征 - 强调生物学/物理准确性
         if subject_analysis.key_features:
             base_prompt += f"\n[Key Features]: {', '.join(subject_analysis.key_features)}, biologically/physically accurate"
+        
+        # **新增：主要背景要求**
+        base_prompt += f"""
+
+[BACKGROUND REQUIREMENT - MANDATORY]:
+The reference sheet MUST include the main background/environment from the story:
+- Show the subject in their primary environment/setting
+- Include key background elements (architecture, furniture, props, scenery)
+- Display the spatial relationship between subject and environment
+- Maintain environmental consistency across all views
+- Background should be detailed and realistic, not plain white
+- The environment is as important as the subject itself
+
+Example: If the subject is a conductor, show them in a concert hall with podium, music stands, and stage elements visible in the background.
+"""
         
         # 情绪板风格融合 - 强调真实感和摄影质量
         color_palette = ", ".join(mood_board.color_palette) if mood_board.color_palette else "natural, realistic colors"
@@ -738,11 +756,12 @@ This reference sheet must be shot with the following professional camera equipme
 
 [Technical Requirements]:
 - High resolution **photograph** quality reference sheet (confidence: {subject_analysis.confidence:.2f})
-- Clean, professional reference sheet style
+- Clean, professional reference sheet style WITH detailed background environment
 - Consistent studio lighting across all views
 - Clear details and distinctive features with **photographic aesthetics**
-- Pure white background, no distractions, **studio backdrop**
+- **Detailed background showing main environment/setting** (NOT plain white)
 - **National Geographic / BBC Earth level photography quality**
+- Subject and environment both clearly visible and detailed
 
 MANDATORY Style Integration:
 - Color Harmony: Use ONLY natural colors: {color_palette}
