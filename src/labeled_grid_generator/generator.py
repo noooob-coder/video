@@ -204,7 +204,8 @@ class LabeledGridGenerator:
         camera_rig_info = ""
         if hasattr(script, 'camera_rig') and script.camera_rig:
             rig = script.camera_rig
-            camera_rig_info = f"\nCINEMATOGRAPHY SETUP:\n- Camera: {rig.camera_body}\n- Lens: {rig.lens}\n- Aspect Ratio: {rig.aspect_ratio}\n"
+            lens_str = ', '.join(rig.lens) if isinstance(rig.lens, list) else str(rig.lens)
+            camera_rig_info = f"\nCINEMATOGRAPHY SETUP:\n- Camera: {rig.camera}\n- Lens: {lens_str}\n- Aspect Ratio: {rig.aspect_ratio}\n"
         
         prompt = f"""PROFESSIONAL STORYBOARD GENERATION TASK
 

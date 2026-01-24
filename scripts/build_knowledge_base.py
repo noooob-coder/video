@@ -88,7 +88,7 @@ def main():
     kb_configs = {
         "concept": "data/knowledge_base/concepts",
         "conceptual": "data/knowledge_base/conceptual",  # 存在主义等哲学思想
-        "script": "data/knowledge_base/scripts",
+        "script": "data/knowledge_base/script_design",  # 剧本设计知识库
         "character": "data/knowledge_base/characters",
         "camera": "data/knowledge_base/camera_techniques",
         "director": "data/knowledge_base/director_notes",
