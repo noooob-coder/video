@@ -241,12 +241,14 @@ COLUMN DEFINITIONS:
 - Sound Design: Audio elements and music
 - Director's Note: Connection logic and continuity notes
 
-NARRATIVE STRUCTURE:
-- Shots 1-3: Setup & Context
-- Shots 4-6: Development & Action
-- Shots 7-9: Resolution & Conclusion
+NARRATIVE STRUCTURE (NATURAL PROGRESSION - NOT A STORY ARC):
+- Shots 1-3: Beginning (arrival, preparation, start of action)
+- Shots 4-6: Middle (main action continues and develops)
+- Shots 7-9: End (action completes, natural conclusion)
 
-IMPORTANT: The "Narrative Intent" column should contain detailed action descriptions (not simple labels), describing what specifically happens during the shot.
+CRITICAL: This is NOT a dramatic story with conflicts and resolutions. Just show the action progressing naturally from beginning to end. Don't invent problems, conflicts, or dramatic tension.
+
+IMPORTANT: The "Narrative Intent" column should contain detailed PHYSICAL action descriptions (not emotions or interpretations), describing what specifically happens during the shot.
 
 Output the table header and exactly 9 data rows. NOTHING ELSE."""
         )
@@ -383,10 +385,12 @@ Please improve the storyboard script based on this feedback. Focus on:
 - Make each shot cinematically precise and achievable
 - Include realistic details and authentic moments
 
-**Narrative Structure**:
-- Shots 1-3: Setup & Context
-- Shots 4-6: Development & Action
-- Shots 7-9: Resolution & Conclusion
+**Narrative Structure** (NATURAL PROGRESSION - NOT A STORY ARC):
+- Shots 1-3: Beginning (arrival, preparation, start of action)
+- Shots 4-6: Middle (main action continues and develops)
+- Shots 7-9: End (action completes, natural conclusion)
+
+CRITICAL: Don't invent conflicts, problems, or dramatic resolutions. Just show the action naturally.
 
 **Output Format** (CRITICAL COLUMN ORDER):
 Generate the improved single-section storyboard script with exactly 9 shots in 1 markdown table with columns:

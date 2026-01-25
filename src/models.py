@@ -21,6 +21,8 @@ class CharacterView(BaseModel):
     """角色三视图"""
     character_view_path: Optional[str] = Field(default=None, description="三视图图像路径（包含正面、侧面、背面视图的单张图像）")
     character_description: str = Field(..., description="角色描述")
+    is_anime_style: bool = Field(default=False, description="是否为动漫风格（由GPT判断）")
+    style_analysis: Optional[str] = Field(default=None, description="风格分析说明")
 
 
 class MoodBoard(BaseModel):

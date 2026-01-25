@@ -184,7 +184,9 @@ class NewVideoGenerator:
         video_path = self.individual_videos_dir / video_filename
         
         # 构建视频生成提示词（包含器材参数）
-        prompt = self._build_video_prompt(shot, shot_number, script)
+        # 如果有尾帧，则使用首尾帧约束模式
+        is_transition = end_frame_path is not None
+        prompt = self._build_video_prompt(shot, shot_number, script, is_transition)
         
         # 获取镜头时长
         duration = self._get_shot_duration(shot)
@@ -316,7 +318,7 @@ class NewVideoGenerator:
             # 默认时长
             return 6
 
-    def _build_video_prompt(self, shot: dict, shot_number: int, script: Script) -> str:
+    def _build_video_prompt(self, shot: dict, shot_number: int, script: Script, is_transition: bool = False) -> str:
         """
         构建视频生成提示词
         
@@ -324,11 +326,24 @@ class NewVideoGenerator:
             shot: 镜头信息（ShotData 对象或 dict）
             shot_number: 镜头编号
             script: 剧本
+            is_transition: 是否是首尾帧约束模式
             
         Returns:
             str: 视频生成提示词
         """
         prompt = f"Generate a professional cinematic video for Shot {shot_number}/9.\n"
+        
+        # 如果是首尾帧约束模式，明确说明
+        if is_transition:
+            prompt += "\n⚠️ CRITICAL: START-END FRAME CONSTRAINT MODE"
+            prompt += "\n- You are provided with TWO keyframes: START frame and END frame"
+            prompt += "\n- MUST generate smooth transition video BETWEEN these two frames"
+            prompt += "\n- START frame: Initial state of the shot"
+            prompt += "\n- END frame: Final state of the shot (based on End Frame Intention)"
+            prompt += "\n- Your task: Create natural, smooth motion from START to END"
+            prompt += "\n- Preserve visual consistency: lighting, style, character appearance"
+            prompt += "\n- Follow the camera movement and narrative intent to guide the transition"
+            prompt += "\n"
         
         # 1. 主题和视觉风格
         prompt += f"\nSTORY THEME: {script.theme}"
@@ -339,7 +354,7 @@ class NewVideoGenerator:
         prompt += self._add_visual_content_section(shot)
         
         # 3. 摄像机运动和叙事意图
-        prompt += self._add_camera_movement_section(shot)
+        prompt += self._add_camera_movement_section(shot, is_transition)
         
         # 4. 导演备注
         prompt += self._add_director_note_section(shot)
@@ -348,7 +363,7 @@ class NewVideoGenerator:
         prompt += self._add_camera_rig_section(script)
         
         # 6. 质量要求
-        prompt += self._add_quality_requirements()
+        prompt += self._add_quality_requirements(is_transition)
         
         # 7. 内容安全检查和过滤（知名人物检测）
         is_safe, found_words = self.content_filter.check_content(prompt)
@@ -397,7 +412,7 @@ class NewVideoGenerator:
         
         return section
 
-    def _add_camera_movement_section(self, shot: dict) -> str:
+    def _add_camera_movement_section(self, shot: dict, is_transition: bool = False) -> str:
         """添加摄像机运动部分"""
         section = ""
         
@@ -409,11 +424,36 @@ class NewVideoGenerator:
             section += "\n- Simulate realistic camera rig operation (dolly, crane, pan-tilt head)"
             section += "\n- Ensure smooth, coordinated motion across all axes"
             section += "\n- Match movement speed and intensity to the narrative intent"
+            
+            if is_transition:
+                section += "\n- CRITICAL: Camera movement must guide the transition from START to END frame"
+                section += "\n- Use camera motion to create natural flow between the two keyframes"
         
         narrative_intent = self._extract_field(shot, 'narrative_intent')
         if narrative_intent:
             section += f"\n\nNARRATIVE INTENT: {narrative_intent}"
             section += "\n- Ensure the camera movement supports and reinforces this narrative intent"
+            
+            if is_transition:
+                section += "\n- CRITICAL: The transition from START to END frame must fulfill this narrative intent"
+        
+        # 添加 End Frame Intention（结束帧意图）- 在所有模式下都使用
+        end_frame_intention = self._extract_field(shot, 'end_frame_intention')
+        if end_frame_intention:
+            section += f"\n\nEND FRAME INTENTION (TARGET STATE):\n{end_frame_intention}"
+            
+            if is_transition:
+                section += "\n\nCRITICAL TRANSITION REQUIREMENTS:"
+                section += "\n- The END frame shows this specific state/composition"
+                section += "\n- Your video MUST smoothly transition from START frame to achieve this END state"
+                section += "\n- All motion (camera + subject) should naturally lead to this end state"
+                section += "\n- Maintain physical plausibility: no teleportation or impossible jumps"
+            else:
+                section += "\n\nCRITICAL VIDEO END STATE:"
+                section += "\n- The video MUST conclude with the subject and environment in this exact state"
+                section += "\n- Plan the camera movement and action progression to reach this end state"
+                section += "\n- The final frame of the video should match this intention precisely"
+                section += "\n- This ensures continuity with the next shot"
         
         # 添加 Reference Anchor（一致性锚点）
         reference_anchor = self._extract_field(shot, 'reference_anchor')
@@ -424,6 +464,9 @@ class NewVideoGenerator:
             section += "\n- Use the specified consistency method (SoulID, Character Reference, etc.)"
             section += "\n- Preserve subject identity and appearance throughout the video"
             section += "\n- Ensure locked features remain consistent from frame to frame"
+            
+            if is_transition:
+                section += "\n- CRITICAL: Maintain consistency while transitioning from START to END frame"
         
         return section
 
@@ -462,13 +505,22 @@ class NewVideoGenerator:
         
         return section
 
-    def _add_quality_requirements(self) -> str:
+    def _add_quality_requirements(self, is_transition: bool = False) -> str:
         """添加质量要求部分"""
         section = "\n\nQUALITY REQUIREMENTS:"
         section += "\n- Maintain high cinematic quality and smooth motion"
         section += "\n- Ensure professional video production standards"
         section += "\n- Coordinate all camera axes for natural, realistic movement"
         section += "\n- Preserve visual continuity with adjacent shots"
+        
+        if is_transition:
+            section += "\n\nSTART-END FRAME TRANSITION QUALITY:"
+            section += "\n- CRITICAL: Generate smooth, natural transition between START and END frames"
+            section += "\n- No sudden jumps, teleportation, or impossible motion"
+            section += "\n- Maintain consistent lighting, style, and character appearance"
+            section += "\n- The transition should feel physically plausible and cinematically smooth"
+            section += "\n- END frame state must match the provided END frame image"
+        
         return section
 
     def _merge_all_videos(self, video_paths: List[str], timestamp: str) -> str:

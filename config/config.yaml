@@ -118,10 +118,10 @@ modules:
     temperature: 0.3
     max_tokens: 500
 
-  # 视频审核 (视频生文) - 使用 gemini
+  # 视频审核 (视频生文) - 使用 gpt-5.2
   video_reviewer:
-    source: "google"
-    model: "gemini-3-flash-preview-nothinking"
+    source: "openai"
+    model: "gpt-5.2"
     temperature: 0.3
     max_tokens: 500
 
@@ -145,8 +145,8 @@ modules:
     max_tokens: 600
 
   rag_video_reviewer:
-    source: "google"
-    model: "gemini-3-flash-preview-thinking"
+    source: "openai"
+    model: "gpt-5.2"
     temperature: 0.3
     max_tokens: 800
 
@@ -191,7 +191,7 @@ image_generation:
 video_generation:
   provider: "api"
   base_url: "https://ai.t8star.cn"
-  api_key_env: "OPENAI_API_KEY"  # 使用统一的API密钥
+  api_key_env: "VEO_API_KEY"  # 使用独立的VEO API密钥
   model: "veo3.1"  # 更换为veo3.1
   aspect_ratio: "16:9"  # 16:9 或 9:16
   hd: false  # veo3.1支持高清

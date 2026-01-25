@@ -11,7 +11,7 @@ from ..models import Script, MoodBoard, CharacterView, FinalVideo, ReviewStatus
 from ..script_generator.stage3_script import ScriptGeneratorWithCRAG
 from ..mood_board_generator import MoodBoardGenerator
 from ..character_view_generator import CharacterViewGenerator
-from ..labeled_grid_generator import LabeledGridGenerator
+from ..hero_frame_generator import HeroFrameGenerator
 from ..new_video_generator import NewVideoGenerator
 from ..reviewers import RAGScriptReviewer
 from ..core.subject_analyzer import SubjectAnalyzer
@@ -36,8 +36,8 @@ class HeroFramePipeline:
     2. 摄影器材选择
     3. 情绪板生成
     4. 角色三视图生成（可选）
-    5. 生成3x3九宫格 → 智能分割 → 高清化 → 生成尾帧
-    6. 9个视频生成（每张英雄帧对应一个视频，支持首尾帧约束）
+    5. 直接生成英雄帧（逐个生成，基于三视图和情绪板）
+    6. 9个视频生成（每张英雄帧对应一个视频，不使用尾帧）
     7. 视频合并（使用 moviepy 或 ffmpeg）
     """
     
@@ -51,12 +51,12 @@ class HeroFramePipeline:
         self.camera_rig_selector = CameraRigSelector()
         self.mood_board_generator = MoodBoardGenerator()
         self.character_view_generator = CharacterViewGenerator()
-        self.labeled_grid_generator = LabeledGridGenerator()
+        self.hero_frame_generator = HeroFrameGenerator()
         self.video_generator = NewVideoGenerator()
         self.subject_analyzer = SubjectAnalyzer()
         
         rag_status = "CRAG 已启用" if self.config.enable_rag else "CRAG 未启用"
-        print(f"✓ 英雄帧流水线初始化完成（九宫格模式，{rag_status}）")
+        print(f"✓ 英雄帧流水线初始化完成（直接生成模式，{rag_status}）")
     
     async def generate_video_from_theme(
         self, 
@@ -287,24 +287,27 @@ class HeroFramePipeline:
             script.has_main_character = False
             logger.info("Stage 3跳过：无需生成主体参考视图")
         
-        # Stage 4: 生成九宫格 → 智能分割 → 高清化 → 生成尾帧
-        logger.info("Stage 4: 生成九宫格并智能分割高清化（包含器材参数）")
-        hero_frames, end_frames = self.labeled_grid_generator.generate_labeled_grid_workflow(
-            script, mood_board, character_view
-        )
-        logger.info("Stage 4完成：九宫格生成、智能分割、高清化和尾帧生成")
+        # Stage 4: 直接生成英雄帧（不使用九宫格）
+        logger.info("Stage 4: 直接生成英雄帧（逐个生成，基于三视图和情绪板）")
         
-        # Stage 5-6: 视频生成和合并（包含器材参数，使用首尾帧）
-        logger.info("Stage 5-6: 视频生成和合并")
+        hero_frames = self.hero_frame_generator.generate_hero_frames(
+            script=script,
+            mood_board=mood_board,
+            character_views=character_view
+        )
+        logger.info("Stage 4完成：英雄帧生成")
+        
+        # Stage 5: 视频生成和合并（不使用尾帧）
+        logger.info("Stage 5: 视频生成和合并（仅使用英雄帧）")
         final_video = self.video_generator.generate_all_videos(
-            hero_frames, script, end_frames=end_frames
+            hero_frames, script, end_frames=None  # 不使用尾帧
         )
         
         # 添加情绪板和角色视图信息到最终视频对象中
         final_video.mood_board = mood_board
         final_video.character_view = character_view
         
-        logger.info("Stage 5-6完成：视频生成和合并")
+        logger.info("Stage 5完成：视频生成和合并")
         logger.info("英雄帧工作流程全部完成")
         
         return final_video

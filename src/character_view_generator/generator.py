@@ -102,6 +102,17 @@ class CharacterViewGenerator(IGenerator):
             character_view_path=subject_view_path,
             character_description=subject_description
         )
+        
+        # 使用GPT判断是否为动漫风格
+        print("    🔍 使用GPT分析三视图风格...")
+        is_anime, style_analysis = self._analyze_style_with_gpt(subject_view_path)
+        character_view.is_anime_style = is_anime
+        character_view.style_analysis = style_analysis
+        
+        if is_anime:
+            print(f"    ⚠️ 检测到动漫风格: {style_analysis}")
+        else:
+            print(f"    ✓ 确认为真实风格: {style_analysis}")
 
         return character_view
 
@@ -475,60 +486,80 @@ Technical Parameters:
         timestamp: str
     ) -> str:
         """
-        基于智能分析、情绪板图片和摄影器材生成主体参考视图（支持图生图）
+        生成纯粹的主体参考视图 - 只关注主体本身
+        
+        不使用情绪板图片作为参考，避免风格干扰
+        只生成纯粹的角色三视图
 
         Args:
             subject_description: 主体描述
-            mood_board: 情绪板（包含图片路径）
+            mood_board: 情绪板（仅用于提取关键物品信息）
             subject_analysis: 智能分析结果
-            camera_rig: 摄影器材配置
+            camera_rig: 摄影器材配置（忽略）
             timestamp: 时间戳
 
         Returns:
             图像文件路径
         """
-        image_filename = f"{timestamp}_intelligent_subject_views_with_rig.png"
+        image_filename = f"{timestamp}_pure_subject_reference.png"
         image_path = self.character_views_dir / image_filename
         
-        # 构建包含器材参数的提示词
+        # 构建纯粹的角色参考提示词
         if subject_analysis:
             prompt = self._build_intelligent_subject_prompt_with_rig(
                 subject_description, mood_board, subject_analysis, camera_rig
             )
         else:
-            # 回退到原有方法
-            prompt = self._build_styled_subject_view_prompt(subject_description, mood_board)
+            # 回退到简单的三视图提示词
+            prompt = self._build_pure_three_view_prompt(subject_description)
         
         try:
-            # 检查情绪板是否有图片路径，优先使用图生图
-            if (hasattr(mood_board, 'mood_board_path') and 
-                mood_board.mood_board_path and 
-                Path(mood_board.mood_board_path).exists()):
-                
-                print(f"    🎨 使用情绪板图片生成三视图（图生图 + 器材参数）...")
-                # 使用图生图功能，基于情绪板图片生成三视图
-                images = self._image_generator.generate_with_reference(
-                    prompt=prompt,
-                    reference_image_path=mood_board.mood_board_path,
-                    output_path=str(image_path),
-                    n=1
-                )
-                # 验证生成结果
-                if not images or len(images) == 0:
-                    raise ValueError("智能主体参考视图生成失败，返回空结果")
-                print(f"    ✓ 基于情绪板图片生成智能主体参考视图（包含器材参数）: {image_filename}")
-            else:
-                print(f"    📝 情绪板图片不存在，使用纯文本生成三视图（包含器材参数）...")
-                # 回退到纯文本生成
-                self._image_generator.generate(prompt, str(image_path))
-                print(f"    ✓ 纯文本生成智能主体参考视图（包含器材参数）: {image_filename}")
+            # 不使用图生图，直接生成纯粹的角色参考
+            print(f"    📝 生成纯粹的角色三视图（不受情绪板风格影响）...")
+            self._image_generator.generate(prompt, str(image_path))
+            print(f"    ✓ 生成纯粹的角色参考视图: {image_filename}")
                 
         except Exception as e:
-            print(f"    ❌ 生成智能主体参考视图失败: {e}")
+            print(f"    ❌ 生成角色参考视图失败: {e}")
             # 创建占位文件
             image_path.touch()
         
         return str(image_path)
+    
+    def _build_pure_three_view_prompt(self, subject_description: str) -> str:
+        """
+        构建纯粹的三视图提示词（回退方法）
+        
+        Args:
+            subject_description: 主体描述
+            
+        Returns:
+            纯粹的三视图提示词
+        """
+        prompt = f"""
+Generate a PURE CHARACTER REFERENCE SHEET.
+
+[Character Description]: {subject_description}
+
+[Layout]: Three views in one image
+- LEFT: Side view
+- CENTER: Front view  
+- RIGHT: Back view
+
+[Requirements]:
+✓ Same character in all three views
+✓ Pure white background
+✓ Neutral lighting
+✓ Clear details
+✓ Professional reference quality
+
+❌ NO environment elements
+❌ NO artistic styling
+❌ NO mood effects
+
+OUTPUT: Clean character reference sheet for production use.
+"""
+        return prompt.strip()
     
     def _build_intelligent_subject_prompt_with_rig(
         self, 
@@ -538,67 +569,130 @@ Technical Parameters:
         camera_rig: Optional['CameraRigConfig']
     ) -> str:
         """
-        基于智能分析和摄影器材构建主体参考视图提示词
+        构建纯粹的主体参考视图提示词 - 只关注主体本身和关键物品
+        
+        不包含：情绪板风格、摄影器材、场景环境
+        只包含：主体外观、关键物品、清晰的三视图
 
         Args:
             subject_description: 主体描述
-            mood_board: 情绪板
+            mood_board: 情绪板（仅用于提取关键物品信息，不用于风格）
             subject_analysis: 智能分析结果
-            camera_rig: 摄影器材配置
+            camera_rig: 摄影器材配置（忽略）
 
         Returns:
-            结构化提示词（包含器材参数）
+            纯粹的角色参考提示词
         """
-        # 获取基础提示词
-        base_prompt = self._build_intelligent_subject_prompt(
-            subject_description, mood_board, subject_analysis
-        )
+        # 提取关键物品信息
+        key_props = self._extract_key_props(subject_description, subject_analysis)
         
-        # 如果有器材配置，添加器材参数
-        if camera_rig:
-            camera_rig_section = f"""
+        # 构建纯粹的三视图提示词
+        prompt = f"""
+Generate a PURE CHARACTER REFERENCE SHEET - Focus ONLY on the character itself.
 
-[CAMERA RIG SPECIFICATIONS - MANDATORY]:
-This reference sheet must be shot with the following professional camera equipment:
-- Camera: {camera_rig.camera}
-- Lens: {', '.join(camera_rig.lens)}
-- Aspect Ratio: {camera_rig.aspect_ratio}
+═══════════════════════════════════════════════════════════════
+CRITICAL: PURE REFERENCE ONLY
+═══════════════════════════════════════════════════════════════
+
+[Subject]: {subject_analysis.subject_name}
+[Type]: {subject_analysis.subject_type}
+[Description]: {subject_description}
+
+[Key Features]: {', '.join(subject_analysis.key_features) if subject_analysis.key_features else 'See description'}
+
+{key_props}
+
+═══════════════════════════════════════════════════════════════
+LAYOUT REQUIREMENTS
+═══════════════════════════════════════════════════════════════
+
+[Format]: Professional character reference sheet with THREE VIEWS in one image
+[View Arrangement]: 
+- LEFT: Side view (profile)
+- CENTER: Front view (facing forward)
+- RIGHT: Back view (facing away)
+
+[Background]: PURE WHITE background, absolutely NO environment elements
+[Lighting]: Neutral, even lighting - like a photography studio reference
+[Style]: Clean character design sheet, professional reference quality
+
+═══════════════════════════════════════════════════════════════
+WHAT TO INCLUDE (MANDATORY)
+═══════════════════════════════════════════════════════════════
+
+✓ Character's physical appearance (face, body, proportions)
+✓ Character's clothing and accessories
+✓ Character's hair style and color
+✓ Key props the character is holding or wearing
+✓ Clear, consistent details across all three views
+✓ Same character in all three views
+
+═══════════════════════════════════════════════════════════════
+WHAT TO EXCLUDE (MANDATORY)
+═══════════════════════════════════════════════════════════════
+
+❌ NO environment or background scenery
+❌ NO mood lighting or atmospheric effects
+❌ NO camera effects or film grain
+❌ NO artistic interpretation or stylization
+❌ NO multiple different characters
+❌ NO scene composition or storytelling elements
+
+═══════════════════════════════════════════════════════════════
+CONSISTENCY REQUIREMENTS
+═══════════════════════════════════════════════════════════════
+
+- Same character design across all three views
+- Same clothing and accessories in all views
+- Same proportions and body type
+- Same hair style and color
+- Same key props (if any)
+- Consistent lighting and clarity
+
+═══════════════════════════════════════════════════════════════
+TECHNICAL SPECIFICATIONS
+═══════════════════════════════════════════════════════════════
+
+- Aspect Ratio: 16:9 (wide format for three views)
+- Quality: High resolution, clear details
+- Style: Character design reference sheet
+- Background: Pure white, clean
+- Purpose: Visual reference for consistent character appearance
+
+OUTPUT: A single image containing three views of the SAME character on a pure white background, suitable for use as a visual reference in production.
 """
-            if camera_rig.film_stock:
-                camera_rig_section += f"- Film Stock: {camera_rig.film_stock}\n"
-            if camera_rig.focal_length:
-                camera_rig_section += f"- Focal Length: {camera_rig.focal_length}\n"
-            if camera_rig.aperture:
-                camera_rig_section += f"- Aperture: {camera_rig.aperture}\n"
-            if camera_rig.shutter:
-                camera_rig_section += f"- Shutter: {camera_rig.shutter}\n"
-            if camera_rig.texture:
-                camera_rig_section += f"- Texture: {', '.join(camera_rig.texture)}\n"
-            
-            camera_rig_section += f"""
-[CAMERA RIG ADHERENCE REQUIREMENTS]:
-- MUST simulate the exact optical characteristics of {camera_rig.camera}
-- Replicate the depth of field and bokeh of the specified lens
-- Match the film grain and color science of the camera system
-- Maintain the specified aspect ratio: {camera_rig.aspect_ratio}
-- Apply lens-appropriate distortion and perspective
-- Simulate the dynamic range and color response of the camera
-"""
-            
-            # 在技术要求之前插入器材参数
-            base_prompt = base_prompt.replace(
-                "[Technical Requirements]:",
-                camera_rig_section + "\n[Technical Requirements]:"
-            )
-            
-            # 更新技术参数标签
-            if "style_tags:" in base_prompt:
-                base_prompt = base_prompt.replace(
-                    "style_tags:",
-                    f"style_tags: shot with {camera_rig.camera}, {camera_rig.lens[0] if camera_rig.lens else 'professional lens'},"
-                )
         
-        return base_prompt
+        return prompt.strip()
+    
+    def _extract_key_props(self, subject_description: str, subject_analysis: 'SubjectAnalysis') -> str:
+        """
+        从描述中提取关键物品信息
+        
+        Args:
+            subject_description: 主体描述
+            subject_analysis: 智能分析结果
+            
+        Returns:
+            关键物品描述文本
+        """
+        # 常见的关键物品关键词
+        prop_keywords = [
+            '拿着', '持有', '携带', '佩戴', '手持', '背着',
+            'holding', 'carrying', 'wearing', 'with', 'has'
+        ]
+        
+        # 检查描述中是否包含物品信息
+        has_props = any(keyword in subject_description.lower() for keyword in prop_keywords)
+        
+        if has_props:
+            return f"""
+[Key Props]: Character is shown with their key items/props as described
+- Props should be clearly visible and consistent across all views
+- Props are part of the character reference, not separate objects
+- Show how the character holds or wears these items
+"""
+        else:
+            return "[Key Props]: No specific props mentioned"
     
     def _generate_intelligent_subject_view_image(
         self, 
@@ -652,21 +746,6 @@ CRITICAL: Generate subject reference sheet strictly based on the provided mood b
         # 关键特征 - 强调生物学/物理准确性
         if subject_analysis.key_features:
             base_prompt += f"\n[Key Features]: {', '.join(subject_analysis.key_features)}, biologically/physically accurate"
-        
-        # **新增：主要背景要求**
-        base_prompt += f"""
-
-[BACKGROUND REQUIREMENT - MANDATORY]:
-The reference sheet MUST include the main background/environment from the story:
-- Show the subject in their primary environment/setting
-- Include key background elements (architecture, furniture, props, scenery)
-- Display the spatial relationship between subject and environment
-- Maintain environmental consistency across all views
-- Background should be detailed and realistic, not plain white
-- The environment is as important as the subject itself
-
-Example: If the subject is a conductor, show them in a concert hall with podium, music stands, and stage elements visible in the background.
-"""
         
         # 情绪板风格融合 - 强调真实感和摄影质量
         color_palette = ", ".join(mood_board.color_palette) if mood_board.color_palette else "natural, realistic colors"
@@ -756,12 +835,12 @@ Example: If the subject is a conductor, show them in a concert hall with podium,
 
 [Technical Requirements]:
 - High resolution **photograph** quality reference sheet (confidence: {subject_analysis.confidence:.2f})
-- Clean, professional reference sheet style WITH detailed background environment
+- Clean, professional reference sheet style with NEUTRAL/CLEAN background
 - Consistent studio lighting across all views
 - Clear details and distinctive features with **photographic aesthetics**
-- **Detailed background showing main environment/setting** (NOT plain white)
+- **Clean white or neutral background** (NO distracting environment elements)
 - **National Geographic / BBC Earth level photography quality**
-- Subject and environment both clearly visible and detailed
+- Focus on subject details, not environment
 
 MANDATORY Style Integration:
 - Color Harmony: Use ONLY natural colors: {color_palette}
@@ -824,3 +903,111 @@ Technical Parameters:
         
         enhancement = realistic_keywords.get(subject_type, 'realistic and accurate')
         return f"{description}, {enhancement}."
+    
+    def _analyze_style_with_gpt(self, image_path: str) -> tuple[bool, str]:
+        """
+        使用GPT-4V分析三视图是否为动漫风格
+        
+        Args:
+            image_path: 三视图图片路径
+            
+        Returns:
+            tuple[bool, str]: (是否为动漫风格, 分析说明)
+        """
+        from pathlib import Path
+        import base64
+        from openai import OpenAI
+        import os
+        
+        # 检查文件是否存在
+        if not Path(image_path).exists():
+            print(f"    ⚠️ 图片文件不存在，跳过风格分析")
+            return False, "图片文件不存在，默认为真实风格"
+        
+        try:
+            # 读取图片并转换为base64
+            with open(image_path, 'rb') as f:
+                image_data = base64.b64encode(f.read()).decode('utf-8')
+            
+            # 初始化OpenAI客户端（使用GPT-4V）
+            client = OpenAI(
+                api_key=os.getenv('OPENAI_API_KEY'),
+                base_url=os.getenv('OPENAI_BASE_URL', 'https://api.openai.com/v1')
+            )
+            
+            # 构建分析提示词
+            prompt = """
+Analyze this character reference sheet and determine if it uses an ANIME/MANGA style or PHOTOREALISTIC style.
+
+ANIME/MANGA STYLE indicators:
+- Large, expressive eyes with highlights
+- Simplified facial features
+- Cel-shaded or flat coloring
+- Thick outlines or line art
+- Stylized proportions (e.g., large head, small body)
+- 2D illustration aesthetic
+- Manga/anime character design conventions
+
+PHOTOREALISTIC STYLE indicators:
+- Natural human proportions and anatomy
+- Realistic skin textures and details
+- Natural lighting and shadows
+- Photography-like rendering
+- Authentic materials and surfaces
+- 3D or real-world aesthetic
+
+Please respond in JSON format:
+{
+    "is_anime_style": true/false,
+    "confidence": 0.0-1.0,
+    "reasoning": "brief explanation of your analysis"
+}
+
+Be strict: if there are ANY anime/manga characteristics, mark it as anime style.
+"""
+            
+            # 调用GPT-5.2（支持视觉）
+            response = client.chat.completions.create(
+                model="gpt-5.2",  # 使用GPT-5.2
+                messages=[
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": prompt},
+                            {
+                                "type": "image_url",
+                                "image_url": {
+                                    "url": f"data:image/png;base64,{image_data}"
+                                }
+                            }
+                        ]
+                    }
+                ],
+                max_tokens=300,
+                temperature=0.1  # 低温度以获得更一致的判断
+            )
+            
+            # 解析响应
+            import json
+            result_text = response.choices[0].message.content.strip()
+            
+            # 尝试提取JSON
+            if "```json" in result_text:
+                result_text = result_text.split("```json")[1].split("```")[0].strip()
+            elif "```" in result_text:
+                result_text = result_text.split("```")[1].split("```")[0].strip()
+            
+            result = json.loads(result_text)
+            
+            is_anime = result.get('is_anime_style', False)
+            confidence = result.get('confidence', 0.0)
+            reasoning = result.get('reasoning', 'No reasoning provided')
+            
+            analysis = f"置信度: {confidence:.2f} - {reasoning}"
+            
+            return is_anime, analysis
+            
+        except Exception as e:
+            print(f"    ⚠️ GPT风格分析失败: {e}")
+            # 失败时默认为真实风格（保守策略）
+            return False, f"分析失败，默认为真实风格: {str(e)}"

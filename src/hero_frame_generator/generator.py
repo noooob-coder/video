@@ -50,8 +50,10 @@ class HeroFrameGenerator:
         为每个镜头生成英雄帧
         
         新逻辑：
-        - 第一张：使用三视图+情绪板（如果有三视图）或情绪板+第一分镜剧本（如果没有三视图）
-        - 后续镜头：使用前一张英雄帧+当前分镜剧本
+        - 第一张：使用三视图+情绪板+第一分镜剧本
+        - 后续镜头（2-9）：使用三视图+情绪板+当前分镜剧本（包括前一镜头的End Frame Intention）
+        
+        关键：不再使用前一张英雄帧图片作为参考，而是通过End Frame Intention来保持连续性
         
         使用完整的镜头元数据（Subject、Environment、Duration 等）
         
@@ -83,15 +85,14 @@ class HeroFrameGenerator:
             
             # 构建提示词
             if i == 1:
-                # 第一张：使用三视图+情绪板或情绪板+第一分镜剧本
+                # 第一张：使用三视图+情绪板+第一分镜剧本
                 prompt = self._build_first_hero_frame_prompt(shot, script, mood_board, character_views)
-                reference_image_paths = self._get_first_frame_references(mood_board, character_views)
+                reference_image_paths = self._get_reference_images(mood_board, character_views)
             else:
-                # 后续镜头：使用前一张英雄帧+当前分镜剧本
-                prev_hero_frame_path = hero_frames[i - 2]
+                # 后续镜头（2-9）：使用三视图+情绪板+当前分镜剧本（包括前一镜头的End Frame Intention）
                 prev_shot = shots[i - 2]  # 获取前一个镜头
-                prompt = self._build_sequential_hero_frame_prompt(shot, i, script, prev_shot, prev_hero_frame_path)
-                reference_image_paths = [prev_hero_frame_path]
+                prompt = self._build_sequential_hero_frame_prompt(shot, i, script, prev_shot, mood_board, character_views)
+                reference_image_paths = self._get_reference_images(mood_board, character_views)
             
             # 输出文件名
             hero_frame_filename = f"{timestamp}_shot_{i:02d}_hero.png"
@@ -116,7 +117,7 @@ class HeroFrameGenerator:
                 else:
                     images = self.image_generator.generate(
                         prompt=prompt,
-                        output_path=str(hero_frame_path),
+                        output=str(hero_frame_path),
                         n=1
                     )
                 
@@ -133,15 +134,15 @@ class HeroFrameGenerator:
         print(f"\n✓ 所有英雄帧生成完成，共{len(hero_frames)}张")
         return hero_frames
 
-    def _get_first_frame_references(
+    def _get_reference_images(
         self,
         mood_board: MoodBoard,
         character_views: Optional[CharacterView] = None
     ) -> List[str]:
         """
-        获取第一张英雄帧的参考图片
+        获取参考图片（三视图和情绪板）
         
-        优先级：三视图 > 情绪板
+        优先级：三视图 + 情绪板
         
         Args:
             mood_board: 情绪板
@@ -155,12 +156,12 @@ class HeroFrameGenerator:
         # 添加角色三视图（优先）
         if character_views and character_views.character_view_path and Path(character_views.character_view_path).exists():
             reference_image_paths.append(character_views.character_view_path)
-            print(f"    📸 第一张：使用角色三视图作为参考")
+            print(f"    📸 使用角色三视图作为参考")
         
         # 添加情绪板
         if mood_board and hasattr(mood_board, 'mood_board_path') and mood_board.mood_board_path and Path(mood_board.mood_board_path).exists():
             reference_image_paths.append(mood_board.mood_board_path)
-            print(f"    🎨 第一张：使用情绪板作为参考")
+            print(f"    🎨 使用情绪板作为参考")
         
         return reference_image_paths
 
@@ -230,12 +231,102 @@ class HeroFrameGenerator:
         
         # 构建角色信息
         character_text = ""
+        style_enforcement_text = ""
+        
         if character_views:
-            character_text = f"\n\nCHARACTER REFERENCE:\n"
-            if hasattr(character_views, 'character_description'):
-                character_text += f"- Description: {character_views.character_description}\n"
-            character_text += "- CRITICAL: Character appearance MUST match the character reference exactly\n"
-            character_text += "- Do NOT modify any aspect of the character's appearance\n"
+            # 根据风格判断结果调整提示词
+            if character_views.is_anime_style:
+                # 如果三视图是动漫风格，则允许动漫风格
+                style_enforcement_text = f"""
+⚠️⚠️⚠️ STYLE DETECTION: ANIME/MANGA STYLE DETECTED ⚠️⚠️⚠️
+
+The character reference uses ANIME/MANGA style.
+Analysis: {character_views.style_analysis}
+
+STYLE REQUIREMENT:
+✓ MATCH the anime/manga style of the character reference
+✓ Use anime/manga aesthetic consistently
+✓ Maintain the stylized characteristics from the reference
+✓ Keep the 2D illustration quality
+
+This overrides the default photorealistic requirement.
+"""
+                character_text = f"""
+CHARACTER REFERENCE (ANIME/MANGA STYLE):
+
+THE FIRST REFERENCE IMAGE IS THE CHARACTER REFERENCE - THIS IS YOUR PRIMARY TEMPLATE.
+
+CHARACTER DESCRIPTION:
+{character_views.character_description if hasattr(character_views, 'character_description') else 'See reference image'}
+
+MANDATORY REQUIREMENTS:
+✓ COPY the character's appearance EXACTLY from the reference image
+✓ MATCH the anime/manga style of the reference
+✓ COPY the character's face, hair, clothing, and all visual details EXACTLY
+✓ Maintain the same stylization level as the reference
+
+❌ DO NOT change the character's appearance
+❌ DO NOT change the style (keep anime if reference is anime)
+
+IF THERE IS ANY CONFLICT, THE CHARACTER REFERENCE WINS.
+"""
+            else:
+                # 如果三视图是真实风格，则强制photorealistic
+                style_enforcement_text = f"""
+⚠️⚠️⚠️ STYLE DETECTION: PHOTOREALISTIC STYLE CONFIRMED ⚠️⚠️⚠️
+
+The character reference uses PHOTOREALISTIC style.
+Analysis: {character_views.style_analysis}
+
+STYLE REQUIREMENT (HIGHEST PRIORITY):
+✓ MUST be photorealistic, NOT animated or illustrated
+✓ Real-world photography aesthetic, NOT cartoon or anime
+✓ Authentic materials and textures
+✓ Natural human anatomy and proportions
+✓ Realistic lighting and shadows
+
+❌ FORBIDDEN: anime, manga, cartoon, illustrated, 2D, cel-shaded, stylized
+
+This is NON-NEGOTIABLE and overrides all other style instructions.
+"""
+                character_text = f"""
+CHARACTER REFERENCE (PHOTOREALISTIC STYLE):
+
+THE FIRST REFERENCE IMAGE IS THE CHARACTER REFERENCE - THIS IS YOUR PRIMARY TEMPLATE.
+
+CHARACTER DESCRIPTION:
+{character_views.character_description if hasattr(character_views, 'character_description') else 'See reference image'}
+
+MANDATORY REQUIREMENTS:
+✓ COPY the character's face EXACTLY from the reference image
+✓ COPY the character's hair style and color EXACTLY
+✓ COPY the character's clothing EXACTLY
+✓ COPY the character's body type and proportions EXACTLY
+✓ COPY every visual detail EXACTLY - no modifications allowed
+✓ MAINTAIN photorealistic style throughout
+
+❌ DO NOT interpret, improve, or modify the character
+❌ DO NOT change any facial features
+❌ DO NOT change hair, clothing, or accessories
+❌ DO NOT add or remove any visual elements
+❌ DO NOT use anime/manga/cartoon style
+
+IF THERE IS ANY CONFLICT, THE CHARACTER REFERENCE WINS.
+"""
+        else:
+            # 没有角色参考时，默认使用photorealistic
+            style_enforcement_text = """
+⚠️⚠️⚠️ DEFAULT STYLE: PHOTOREALISTIC ⚠️⚠️⚠️
+
+No character reference provided. Using default photorealistic style.
+
+STYLE REQUIREMENT:
+✓ MUST be photorealistic, cinema-quality imagery
+✓ Real-world photography aesthetic
+✓ Natural lighting and materials
+
+❌ FORBIDDEN: anime, manga, cartoon, illustrated, 2D, stylized
+"""
         
         # 构建视觉风格信息
         visual_style_text = ""
@@ -243,7 +334,22 @@ class HeroFrameGenerator:
             visual_style_text = f"\nVISUAL STYLE: {script.visual_style}"
         
         prompt = f"""
-Create the FIRST professional, cinema-quality hero frame for Shot 1 of 9.
+⚠️⚠️⚠️ ABSOLUTE PRIORITY: STYLE CONSISTENCY ⚠️⚠️⚠️
+
+{style_enforcement_text}
+
+{character_text}
+
+IF A CHARACTER REFERENCE IMAGE IS PROVIDED (the first reference image):
+- This is your PRIMARY and ABSOLUTE visual template
+- COPY the character's appearance AND STYLE EXACTLY
+- Match the style (photorealistic OR anime) of the reference
+- This is NON-NEGOTIABLE - any deviation is a complete failure
+- The character reference overrides ALL other instructions if there's any conflict
+
+═══════════════════════════════════════════════════════════════
+
+Create the FIRST professional hero frame for Shot 1 of 9.
 
 STORY THEME: {script.theme}{visual_style_text}
 
@@ -265,41 +371,40 @@ VISUAL DESCRIPTION:
 {visual_description}
 
 {mood_board_text}
-{character_text}
 {camera_rig_text}
 
-CRITICAL REQUIREMENTS FOR FIRST FRAME:
+═══════════════════════════════════════════════════════════════
+CRITICAL REQUIREMENTS FOR FIRST FRAME
+═══════════════════════════════════════════════════════════════
 
-1. FIRST FRAME ESTABLISHMENT:
+1. CHARACTER REFERENCE ADHERENCE (ABSOLUTE PRIORITY - ALREADY STATED ABOVE):
+   - Refer to the CHARACTER REFERENCE section at the top
+   - This requirement overrides everything else
+
+2. FIRST FRAME ESTABLISHMENT:
    - This is the OPENING frame of the story
    - Establish the visual world, tone, and atmosphere
    - Introduce the main subject/character if applicable
    - Set the visual foundation for all subsequent shots
    - Create a strong, memorable opening image
 
-2. SUBJECT DEFINITION ADHERENCE:
+3. SUBJECT DEFINITION ADHERENCE:
    - Subject Type: {subject.split(chr(10))[0] if subject else 'Unknown'}
    - Position the subject exactly as specified in the Subject Definition
    - Match all visual characteristics (appearance, state, position)
    - Ensure the subject is the clear focal point of the frame
 
-3. ENVIRONMENT DEFINITION ADHERENCE:
+4. ENVIRONMENT DEFINITION ADHERENCE:
    - Create the exact environment specified in the Environment Definition
    - Match the location type, name, mood, and details
    - Ensure environmental elements support the subject
    - Apply the specified lighting and atmospheric conditions
 
-4. SUBJECT-ENVIRONMENT RELATIONSHIP:
+5. SUBJECT-ENVIRONMENT RELATIONSHIP:
    - Position the subject relative to the environment as specified
    - Maintain the correct spatial and scale relationships
    - Show how the subject interacts with environmental elements
    - Ensure the relationship supports the narrative intent
-
-5. CHARACTER CONSISTENCY (IF CHARACTER PRESENT):
-   - Character appearance MUST match the character reference exactly
-   - Every detail (face, hair, clothing, accessories) MUST be identical to reference
-   - Do NOT modify or interpret the character's appearance
-   - Use the character reference as the exact template
 
 6. VISUAL STYLE ADHERENCE:
    - Follow the specified visual style: {script.visual_style if script.visual_style else 'Professional cinematography'}
@@ -337,14 +442,40 @@ CRITICAL REQUIREMENTS FOR FIRST FRAME:
     - Sharp focus and clarity appropriate for the lens
     - Aspect ratio as specified in camera rig (or 16:9 if not specified)
 
-REFERENCE GUIDANCE:
-- Use the character reference to ensure character consistency and accurate appearance
-- Use the mood board reference to establish overall visual style, color palette, and atmosphere
-- Blend both references seamlessly into this opening shot
-- Apply the camera rig specifications to achieve the authentic look of the specified equipment
+12. PHOTOREALISTIC STYLE (MANDATORY):
+    - MUST be photorealistic, NOT animated or illustrated
+    - Real-world photography aesthetic, NOT cartoon or anime
+    - Authentic materials and textures, NOT stylized or simplified
+    - Natural human anatomy and proportions (if character present)
+    - Realistic lighting and shadows, NOT cel-shaded or flat
+
+REFERENCE PRIORITY ORDER:
+1. CHARACTER REFERENCE (if provided) - ABSOLUTE PRIORITY for character appearance
+2. MOOD BOARD - Overall visual style, color palette, and atmosphere
+3. CAMERA RIG - Technical specifications for authentic equipment simulation
+
+STYLE REQUIREMENTS:
+✓ Photorealistic, cinema-quality imagery
+✓ Real-world photography aesthetic
+✓ Natural lighting and materials
+✓ Authentic camera simulation
+
+❌ FORBIDDEN STYLES (DO NOT USE):
+❌ Anime, manga, or Japanese animation style
+❌ Cartoon, animated, or illustrated look
+❌ 2D, cel-shaded, or flat rendering
+❌ Stylized, semi-realistic, or artistic interpretation
+❌ Thick outlines, comic book style, or graphic novel aesthetic
+❌ Non-photographic rendering
 
 OUTPUT:
-Generate a single, professional hero frame that perfectly establishes this story, maintaining visual consistency with references while authentically simulating the specified camera equipment. The frame must embody the Subject, Environment, and their relationship as specified, supporting the narrative intent and visual style.
+Generate a single, professional hero frame that:
+- EXACTLY matches the character reference (if provided) - this is NON-NEGOTIABLE
+- Establishes the story's visual world
+- Maintains visual consistency with mood board style
+- Authentically simulates the specified camera equipment
+- Embodies the Subject, Environment, and their relationship as specified
+- Uses PHOTOREALISTIC style ONLY (never anime/cartoon/illustrated)
 """
         
         return prompt.strip()
@@ -355,26 +486,25 @@ Generate a single, professional hero frame that perfectly establishes this story
         shot_number: int,
         script: Script,
         prev_shot: dict,
-        prev_hero_frame_path: str
+        mood_board: MoodBoard,
+        character_views: Optional[CharacterView] = None
     ) -> str:
         """
-        构建后续英雄帧的提示词
+        构建后续英雄帧的提示词（第2-9张）
+        
+        新逻辑：基于三视图+情绪板+当前镜头剧本（包括前一镜头的End Frame Intention）
+        
+        关键：不再使用前一张英雄帧图片，而是通过前一镜头的End Frame Intention来保持连续性
         
         使用完整的镜头元数据（Subject、Environment、Duration 等）
-        
-        逻辑：根据前一张英雄帧 + 前一个镜头的结束帧信息 + 当前镜头剧本生成当前英雄帧
-        
-        关键输入：
-        1. 前一个英雄帧的图像（参考）
-        2. 前一个镜头的结束帧意图（End Frame Intention）- 定义前一帧的结束状态
-        3. 当前镜头的完整剧本信息 - 定义当前帧的内容
         
         Args:
             shot: 当前镜头信息（ShotData 或 dict）
             shot_number: 镜头编号
             script: 完整剧本
             prev_shot: 前一个镜头信息（ShotData 或 dict）
-            prev_hero_frame_path: 前一张英雄帧的路径
+            mood_board: 情绪板
+            character_views: 角色三视图（可选）
             
         Returns:
             str: 英文提示词
@@ -395,6 +525,121 @@ Generate a single, professional hero frame that perfectly establishes this story
         
         # 获取前一个镜头的结束帧意图（关键：定义前一帧的结束状态）
         prev_end_frame_intention = getattr(prev_shot, 'end_frame_intention', prev_shot.get('end_frame_intention', '')) if isinstance(prev_shot, dict) else getattr(prev_shot, 'end_frame_intention', '')
+        
+        # 构建情绪板信息
+        mood_board_text = ""
+        if mood_board:
+            mood_board_text = f"\n\nMOOD BOARD REFERENCE:\n"
+            if hasattr(mood_board, 'visual_style_guide'):
+                mood_board_text += f"- Visual Style: {mood_board.visual_style_guide}\n"
+            if hasattr(mood_board, 'lighting_style'):
+                mood_board_text += f"- Lighting Style: {mood_board.lighting_style}\n"
+            if hasattr(mood_board, 'color_palette'):
+                mood_board_text += f"- Color Palette: {', '.join(mood_board.color_palette)}\n"
+        
+        # 构建角色信息和风格强制要求
+        character_text = ""
+        style_enforcement_text = ""
+        
+        if character_views:
+            # 根据风格判断结果调整提示词
+            if character_views.is_anime_style:
+                # 如果三视图是动漫风格，则允许动漫风格
+                style_enforcement_text = f"""
+⚠️⚠️⚠️ STYLE DETECTION: ANIME/MANGA STYLE DETECTED ⚠️⚠️⚠️
+
+The character reference uses ANIME/MANGA style.
+Analysis: {character_views.style_analysis}
+
+STYLE REQUIREMENT:
+✓ MATCH the anime/manga style of the character reference
+✓ Use anime/manga aesthetic consistently
+✓ Maintain the stylized characteristics from the reference
+✓ Keep the 2D illustration quality
+✓ Consistent with previous frame's anime style
+
+This overrides the default photorealistic requirement.
+"""
+                character_text = f"""
+CHARACTER REFERENCE (ANIME/MANGA STYLE):
+
+THE FIRST REFERENCE IMAGE IS THE CHARACTER REFERENCE - THIS IS YOUR PRIMARY TEMPLATE.
+
+CHARACTER DESCRIPTION:
+{character_views.character_description if hasattr(character_views, 'character_description') else 'See reference image'}
+
+MANDATORY REQUIREMENTS:
+✓ COPY the character's appearance EXACTLY from the reference image
+✓ MATCH the anime/manga style of the reference
+✓ COPY the character's face, hair, clothing, and all visual details EXACTLY
+✓ Maintain the same stylization level as the reference
+✓ Keep consistent with previous frame's anime style
+
+❌ DO NOT change the character's appearance
+❌ DO NOT change the style (keep anime if reference is anime)
+
+IF THERE IS ANY CONFLICT, THE CHARACTER REFERENCE WINS.
+"""
+            else:
+                # 如果三视图是真实风格，则强制photorealistic
+                style_enforcement_text = f"""
+⚠️⚠️⚠️ STYLE DETECTION: PHOTOREALISTIC STYLE CONFIRMED ⚠️⚠️⚠️
+
+The character reference uses PHOTOREALISTIC style.
+Analysis: {character_views.style_analysis}
+
+STYLE REQUIREMENT (HIGHEST PRIORITY):
+✓ MUST be photorealistic, NOT animated or illustrated
+✓ Real-world photography aesthetic, NOT cartoon or anime
+✓ Authentic materials and textures
+✓ Natural human anatomy and proportions
+✓ Realistic lighting and shadows
+✓ Consistent with previous frame's photorealistic style
+
+❌ FORBIDDEN: anime, manga, cartoon, illustrated, 2D, cel-shaded, stylized
+
+This is NON-NEGOTIABLE and overrides all other style instructions.
+"""
+                character_text = f"""
+CHARACTER REFERENCE (PHOTOREALISTIC STYLE):
+
+THE FIRST REFERENCE IMAGE IS THE CHARACTER REFERENCE - THIS IS YOUR PRIMARY TEMPLATE.
+
+CHARACTER DESCRIPTION:
+{character_views.character_description if hasattr(character_views, 'character_description') else 'See reference image'}
+
+MANDATORY REQUIREMENTS:
+✓ COPY the character's face EXACTLY from the reference image
+✓ COPY the character's hair style and color EXACTLY
+✓ COPY the character's clothing EXACTLY
+✓ COPY the character's body type and proportions EXACTLY
+✓ COPY every visual detail EXACTLY - no modifications allowed
+✓ MAINTAIN photorealistic style throughout
+✓ Keep consistent with previous frame's photorealistic style
+
+❌ DO NOT interpret, improve, or modify the character
+❌ DO NOT change any facial features
+❌ DO NOT change hair, clothing, or accessories
+❌ DO NOT add or remove any visual elements
+❌ DO NOT use anime/manga/cartoon style
+
+IF THERE IS ANY CONFLICT, THE CHARACTER REFERENCE WINS.
+"""
+        else:
+            # 没有角色参考时，默认使用photorealistic
+            style_enforcement_text = """
+⚠️⚠️⚠️ DEFAULT STYLE: PHOTOREALISTIC ⚠️⚠️⚠️
+
+No character reference provided. Using default photorealistic style.
+
+STYLE REQUIREMENT:
+✓ MUST be photorealistic, cinema-quality imagery
+✓ Real-world photography aesthetic
+✓ Natural lighting and materials
+✓ Consistent with previous frame's photorealistic style
+
+❌ FORBIDDEN: anime, manga, cartoon, illustrated, 2D, stylized
+"""
         
         # 构建摄影器材参数
         camera_rig_text = ""
@@ -423,22 +668,52 @@ Generate a single, professional hero frame that perfectly establishes this story
         prev_end_frame_text = ""
         if prev_end_frame_intention:
             prev_end_frame_text = f"""
-PREVIOUS SHOT END FRAME STATE (CRITICAL FOR CONTINUITY):
-- End Frame Intention: {prev_end_frame_intention}
-- This defines the exact state of the subject and environment at the END of Shot {shot_number - 1}
-- Your current frame MUST BEGIN from this exact end state
+═══════════════════════════════════════════════════════════════
+CRITICAL: PREVIOUS SHOT END FRAME STATE (CONTINUITY ANCHOR)
+═══════════════════════════════════════════════════════════════
+
+PREVIOUS SHOT {shot_number - 1} END FRAME INTENTION:
+{prev_end_frame_intention}
+
+THIS IS YOUR STARTING POINT:
+- This defines the EXACT state of the subject and environment at the END of Shot {shot_number - 1}
+- Your current frame (Shot {shot_number}) MUST BEGIN from this exact end state
 - The subject's position, expression, and state MUST match this end frame intention
 - The environment MUST reflect the state described in the end frame intention
+- This ensures SEAMLESS VISUAL CONTINUITY between shots
+
+CONTINUITY REQUIREMENTS:
+- Subject position and state: Match the end frame intention exactly
+- Environment state: Continue from the described end state
+- Lighting and atmosphere: Maintain consistency
+- Character appearance: Preserve all visual characteristics
+- No unexplained jumps or discontinuities
 """
         
         prompt = f"""
-Create the NEXT professional, cinema-quality hero frame for Shot {shot_number} of 9.
+⚠️⚠️⚠️ ABSOLUTE PRIORITY: STYLE CONSISTENCY ⚠️⚠️⚠️
+
+{style_enforcement_text}
+
+{character_text}
+
+IF A CHARACTER REFERENCE IMAGE IS PROVIDED (the first reference image):
+- This is your PRIMARY and ABSOLUTE visual template
+- COPY the character's appearance AND STYLE EXACTLY
+- Match the style (photorealistic OR anime) of the reference
+- This is NON-NEGOTIABLE - any deviation is a complete failure
+- The character reference overrides ALL other instructions if there's any conflict
+
+═══════════════════════════════════════════════════════════════
+
+Create the NEXT professional hero frame for Shot {shot_number} of 9.
 
 GENERATION BASIS:
-This frame is generated based on THREE key inputs:
-1. Previous Hero Frame Image: The visual output of Shot {shot_number - 1} (provided as reference)
-2. Previous Shot End Frame Intention: The defined end state of Shot {shot_number - 1}
-3. Current Shot Script: The complete specifications for Shot {shot_number}
+This frame is generated based on FOUR key inputs:
+1. **Character Reference (Three-View)**: Visual consistency anchor (ABSOLUTE PRIORITY if character present)
+2. **Previous Shot End Frame Intention**: The defined end state of Shot {shot_number - 1} (CRITICAL FOR CONTINUITY)
+3. **Mood Board**: Overall visual style, color palette, and atmosphere
+4. **Current Shot Script**: The complete specifications for Shot {shot_number}
 
 STORY THEME: {script.theme}
 {visual_style_text}
@@ -472,107 +747,111 @@ VISUAL DESCRIPTION:
 
 CRITICAL REQUIREMENTS FOR SEQUENTIAL FRAME:
 
-1. PREVIOUS FRAME AS STARTING POINT:
-   - Use the previous hero frame image as the visual foundation
-   - The current frame MUST logically follow from the previous frame
-   - Subject position, appearance, and state MUST align with previous frame's end state
-   - Environment MUST show logical progression from previous frame
+1. CHARACTER REFERENCE CONSISTENCY (ABSOLUTE PRIORITY - ALREADY STATED ABOVE):
+   - Refer to the CHARACTER REFERENCE section at the top
+   - This requirement overrides everything else including continuity and mood board
 
-2. END FRAME INTENTION ADHERENCE (CRITICAL):
-   - The previous shot's End Frame Intention defines the starting state for this frame
-   - Subject state at the END of Shot {shot_number - 1}: {prev_end_frame_intention if prev_end_frame_intention else 'See previous hero frame'}
+2. END FRAME INTENTION AS STARTING POINT (CONTINUITY ANCHOR):
+   - The previous shot's End Frame Intention is your PRIMARY continuity anchor
+   - Subject state at the END of Shot {shot_number - 1}: {prev_end_frame_intention if prev_end_frame_intention else 'See previous shot context'}
    - Your frame MUST BEGIN from this exact state
    - Do NOT create discontinuity or unexplained changes
    - Ensure smooth visual transition from previous frame's end state
 
-3. CURRENT SHOT SUBJECT DEFINITION:
+3. MOOD BOARD STYLE ADHERENCE:
+   - Follow the mood board's visual style, color palette, and atmosphere
+   - Maintain consistent lighting approach established in previous frames
+   - Preserve the visual language and aesthetic from Shot 1
+   - Apply the specified camera rig characteristics
+
+4. CURRENT SHOT SUBJECT DEFINITION:
    - Subject Type: {subject.split(chr(10))[0] if subject else 'Unknown'}
    - Position the subject exactly as specified in the current Subject Definition
    - Match all visual characteristics (appearance, state, position)
    - Ensure the subject is the clear focal point of the frame
-   - Maintain character consistency with the previous frame
 
-4. CURRENT SHOT ENVIRONMENT DEFINITION:
+5. CURRENT SHOT ENVIRONMENT DEFINITION:
    - Create the exact environment specified in the current Environment Definition
    - Match the location type, name, mood, and details
    - Ensure environmental elements support the subject
    - Apply the specified lighting and atmospheric conditions
    - Show logical environmental progression from previous frame
 
-5. SUBJECT-ENVIRONMENT RELATIONSHIP:
+6. SUBJECT-ENVIRONMENT RELATIONSHIP:
    - Position the subject relative to the environment as specified
    - Maintain the correct spatial and scale relationships
    - Show how the subject interacts with environmental elements
    - Ensure the relationship supports the narrative intent
-   - Maintain continuity with the previous shot's relationship
 
-6. CHARACTER CONSISTENCY:
-   - Character appearance MUST match the previous frame exactly
-   - Do NOT modify any aspect of the character's appearance
-   - Maintain the same facial features, hair, clothing, and accessories
-   - Preserve the character's physical state and condition
-   - Ensure seamless visual continuity
-
-7. VISUAL CONTINUITY WITH PREVIOUS FRAME:
-   - Use the previous hero frame as the primary visual reference
-   - Maintain character appearance exactly as shown in previous frame
-   - Preserve environment consistency unless script indicates change
-   - Ensure smooth visual progression from previous shot
-   - Maintain consistent lighting and color grading
-
-8. VISUAL STYLE ADHERENCE:
-   - Follow the specified visual style: {script.visual_style if script.visual_style else 'Professional cinematography'}
-   - Maintain the visual style, color palette, and atmosphere established in previous frames
-   - Apply the specified camera rig specifications
-   - Preserve the visual language and aesthetic from Shot 1
-
-9. NARRATIVE PROGRESSION:
+7. NARRATIVE PROGRESSION:
    - Advance the story from the previous shot
    - Implement the visual description for this specific shot
    - Support the narrative intent of this moment: {narrative_intent}
    - Create smooth visual storytelling progression
    - Show clear cause-and-effect relationship with previous frame
 
-10. TRI-AXIS CAMERA MOVEMENT INTERPRETATION:
-    - Frame the hero image to support the specified camera movement: {tri_axis_movement}
-    - Ensure composition allows for smooth, coordinated motion across all axes
-    - Position key elements to guide the camera path naturally
-    - Consider how this movement flows from the previous shot
+8. TRI-AXIS CAMERA MOVEMENT INTERPRETATION:
+   - Frame the hero image to support the specified camera movement: {tri_axis_movement}
+   - Ensure composition allows for smooth, coordinated motion across all axes
+   - Position key elements to guide the camera path naturally
 
-11. SINGLE, UNIFIED IMAGE:
-    - Generate ONLY ONE image
-    - Do NOT create multiple perspectives, reflections, or time moments
-    - Do NOT generate split-screen or multi-panel layouts
-    - Show the scene from ONE camera angle only
+9. SINGLE, UNIFIED IMAGE:
+   - Generate ONLY ONE image
+   - Do NOT create multiple perspectives, reflections, or time moments
+   - Do NOT generate split-screen or multi-panel layouts
+   - Show the scene from ONE camera angle only
 
-12. PHYSICAL REALISM:
+10. PHYSICAL REALISM:
     - Respect laws of physics (gravity, lighting, shadows)
     - Realistic proportions and spatial relationships
     - Believable character poses and expressions
     - Natural lighting direction and shadow casting
-    - Maintain consistent lighting from previous frame
 
-13. CINEMATOGRAPHY QUALITY:
+11. CINEMATOGRAPHY QUALITY:
     - Cinema-quality, high definition
     - Professional color grading matching the camera system
     - Sharp focus and clarity appropriate for the lens
     - Aspect ratio as specified in camera rig (or 16:9 if not specified)
-    - Maintain visual style consistency with previous frame
 
-REFERENCE GUIDANCE:
-- PRIMARY REFERENCE: Use the previous hero frame image as the visual foundation
-- CONTINUITY ANCHOR: The previous shot's End Frame Intention defines where this frame begins
-- CURRENT SPECIFICATIONS: Implement the current shot's Subject, Environment, and specifications
-- PROGRESSION: Show logical narrative and visual progression from previous frame to current frame
-- CONSISTENCY: Maintain character, environment, and visual style consistency throughout
+12. PHOTOREALISTIC STYLE (MANDATORY):
+    - MUST be photorealistic, NOT animated or illustrated
+    - Real-world photography aesthetic, NOT cartoon or anime
+    - Authentic materials and textures, NOT stylized or simplified
+    - Natural human anatomy and proportions (if character present)
+    - Realistic lighting and shadows, NOT cel-shaded or flat
 
+{mood_board_text}
+{character_text}
+{camera_rig_text}
+
+REFERENCE PRIORITY ORDER:
+1. CHARACTER REFERENCE (if provided) - ABSOLUTE PRIORITY for character appearance
+2. PREVIOUS SHOT END FRAME INTENTION - Continuity anchor for subject/environment state
+3. MOOD BOARD - Overall visual style, color palette, and atmosphere
+4. CAMERA RIG - Technical specifications for authentic equipment simulation
+
+STYLE REQUIREMENTS:
+✓ Photorealistic, cinema-quality imagery
+✓ Real-world photography aesthetic
+✓ Natural lighting and materials
+✓ Authentic camera simulation
+✓ Consistent with previous frame's photorealistic style
+
+❌ FORBIDDEN STYLES (DO NOT USE):
+❌ Anime, manga, or Japanese animation style
+❌ Cartoon, animated, or illustrated look
+❌ 2D, cel-shaded, or flat rendering
+❌ Stylized, semi-realistic, or artistic interpretation
+❌ Thick outlines, comic book style, or graphic novel aesthetic
+❌ Non-photographic rendering
 OUTPUT:
 Generate a single, professional hero frame that:
-1. Begins from the exact end state of the previous frame (as defined by End Frame Intention)
-2. Implements the current shot's complete specifications (Subject, Environment, Shot Type, etc.)
-3. Maintains seamless visual continuity with the previous frame
-4. Advances the narrative while preserving visual consistency
-5. Supports the specified camera movement and narrative intent
+1. EXACTLY matches the character reference (if provided) - this is NON-NEGOTIABLE
+2. Begins from the exact end state defined by the previous shot's End Frame Intention
+3. Maintains the mood board's visual style and atmosphere
+4. Implements the current shot's complete specifications (Subject, Environment, Shot Type, etc.)
+5. Advances the narrative while preserving visual consistency
+6. Supports the specified camera movement and narrative intent
 """
         
         return prompt.strip()

@@ -178,15 +178,36 @@ COMPOSITION GUIDELINES:
 - Maintain visual hierarchy with the most important elements prominent
 - Ensure all elements work together cohesively
 
+═══════════════════════════════════════════════════════════════
+CRITICAL: PHOTOREALISTIC STYLE ONLY
+═══════════════════════════════════════════════════════════════
+
+STYLE REQUIREMENTS (MANDATORY):
+✓ Photorealistic, cinema-quality imagery
+✓ Real-world photography aesthetic
+✓ Natural lighting and authentic materials
+✓ Professional cinematography references
+✓ Realistic textures and surfaces
+
+❌ FORBIDDEN STYLES (DO NOT USE):
+❌ Anime, manga, or Japanese animation style
+❌ Cartoon, animated, or illustrated look
+❌ 2D, cel-shaded, or flat rendering
+❌ Stylized, semi-realistic, or artistic interpretation
+❌ Thick outlines, comic book style, or graphic novel aesthetic
+❌ Non-photographic rendering
+❌ Digital art or concept art style
+
 OUTPUT FORMAT:
 A professional mood board that serves as a comprehensive visual reference including:
-- Scene environments and architectural elements
-- Key objects, props, and set pieces
-- Color schemes and lighting examples
-- Texture and material samples
-- Overall atmospheric mood and tone
+- Scene environments and architectural elements (photorealistic)
+- Key objects, props, and set pieces (photorealistic)
+- Color schemes and lighting examples (from real photography)
+- Texture and material samples (realistic)
+- Overall atmospheric mood and tone (cinematic, photorealistic)
 
-Style: professional mood board, visual reference sheet, scene design, prop design, color palette, atmospheric reference, cinematic lighting, high quality, detailed
+Style: professional mood board, photorealistic visual reference sheet, cinema photography, scene design, prop design, color palette, atmospheric reference, cinematic lighting, high quality, detailed, realistic photography
+Negative: anime, cartoon, illustration, drawing, painting, 2d art, stylized, non-photographic
 """
         
         image_filename = f"{timestamp}_mood_board.png"

@@ -349,12 +349,12 @@ NEGATIVE PROMPT: unlabeled panels, missing keyframe numbers, single continuous i
             
             try:
                 # 使用nanobanana基于九宫格图识别KF编号并生成高清版本
-                # strength=0.3 表示只允许30%的变化，主要是识别、提取和高清化
+                # strength=0.5 允许AI去除标签和网格线，同时保持内容一致性
                 images = self.image_generator.generate_with_reference(
                     prompt=prompt,
                     reference_image_path=grid_path,
                     output_path=str(hero_frame_path),
-                    strength=0.3,  # 低变化强度，主要做提取和高清化
+                    strength=0.5,  # 提高到0.5，允许AI去除标签和网格线
                     n=1,
                     max_retries=3,
                     retry_delay=2
@@ -442,11 +442,13 @@ NEGATIVE PROMPT: unlabeled panels, missing keyframe numbers, single continuous i
         
         prompt = f"""PROFESSIONAL IMAGE EXTRACTION & UPSCALING TASK
 
+⚠️ CRITICAL REQUIREMENT: The output MUST be a clean cinematic frame with NO "KF{position}" label, NO text, NO grid lines, NO borders. Remove ALL storyboard markers.
+
 ═══════════════════════════════════════════════════════════════
 MISSION OBJECTIVE
 ═══════════════════════════════════════════════════════════════
 
-Extract panel KF{position} from a 3×3 storyboard grid and generate a cinema-quality high-resolution version.
+Extract panel KF{position} from a 3×3 storyboard grid and generate a cinema-quality high-resolution version WITHOUT any labels or grid artifacts.
 
 REFERENCE INPUT: 3×3 labeled keyframe grid (KF1-KF9)
 Story Context: {script.theme}
@@ -489,11 +491,13 @@ EXTRACTION PROTOCOL (PHASE 1)
    ✓ Preserve lighting direction, intensity, and color temperature
    ✓ Maintain depth of field and focus characteristics
 
-3. ARTIFACT REMOVAL:
-   ✓ Remove grid border lines (top, bottom, left, right edges)
-   ✓ Remove "KF{position}" label overlay
-   ✓ Remove any panel separators or dividing lines
+3. ARTIFACT REMOVAL (CRITICAL):
+   ✓ **MANDATORY: Remove ALL "KF{position}" text labels and overlays**
+   ✓ **MANDATORY: Remove ALL grid border lines (top, bottom, left, right edges)**
+   ✓ **MANDATORY: Remove ALL panel separators or dividing lines**
+   ✓ **MANDATORY: Remove ALL semi-transparent label backgrounds**
    ✓ Clean up any grid-related visual artifacts
+   ✓ The output MUST be a clean cinematic frame with NO text, NO labels, NO borders
 
 ═══════════════════════════════════════════════════════════════
 UPSCALING PROTOCOL (PHASE 2)
@@ -556,19 +560,19 @@ DELIVERABLE: Clean, high-resolution 16:9 cinematic frame
 - Content: Exact visual match to panel KF{position} from reference grid
 - Resolution: 1920×1080 or higher (4K preferred)
 - Quality: Professional cinema-grade, production-ready
-- Artifacts: Zero grid lines, borders, or labels
-- Fidelity: Perceptually identical to source panel (enhanced resolution only)
+- **CRITICAL: ZERO text labels, ZERO "KF{position}" markers, ZERO grid lines, ZERO borders**
+- Fidelity: Perceptually identical to source panel content (enhanced resolution, NO labels)
 
 QUALITY BENCHMARKS:
 - Sharpness: Broadcast HD standard
 - Noise: Minimal (film grain acceptable, compression noise removed)
 - Color: Accurate, consistent, professional grading
 - Detail: Maximum recoverable detail from source panel
-- Cleanliness: No artifacts, halos, or processing errors
+- Cleanliness: No artifacts, halos, processing errors, text overlays, or labels
 
-STYLE KEYWORDS: high-resolution extraction, professional upscaling, cinema-quality frame, detail enhancement, noise reduction, color fidelity, broadcast quality, production-ready, clean extraction, artifact-free
+STYLE KEYWORDS: high-resolution extraction, professional upscaling, cinema-quality frame, detail enhancement, noise reduction, color fidelity, broadcast quality, production-ready, clean extraction, artifact-free, label-free, text-free, border-free
 
-NEGATIVE PROMPT: wrong panel, incorrect keyframe, grid lines visible, label overlay remaining, composition changes, added elements, style alterations, color shifts, over-sharpening halos, noise amplification, compression artifacts, low resolution, blurry details, incorrect aspect ratio"""
+NEGATIVE PROMPT: KF label visible, KF{position} text, text overlay, label remaining, grid lines visible, panel borders, composition changes, added elements, style alterations, color shifts, over-sharpening halos, noise amplification, compression artifacts, low resolution, blurry details, incorrect aspect ratio, any text or numbers, storyboard markers"""
         
         return prompt.strip()
 
