@@ -449,9 +449,33 @@ CRITICAL REQUIREMENTS FOR FIRST FRAME
     - Natural human anatomy and proportions (if character present)
     - Realistic lighting and shadows, NOT cel-shaded or flat
 
+═══════════════════════════════════════════════════════════════
+⚠️⚠️⚠️ CRITICAL: SINGLE FRAME ONLY - NO EXTRA ELEMENTS ⚠️⚠️⚠️
+═══════════════════════════════════════════════════════════════
+
+OUTPUT MUST BE:
+✓ A SINGLE cinematic frame showing the scene
+✓ ONE unified image from ONE camera angle
+✓ Direct scene capture, like a movie still
+
+OUTPUT MUST NOT INCLUDE:
+❌ NO mood board layouts or reference sheets
+❌ NO text labels, titles, or annotations
+❌ NO color palette swatches or style guides
+❌ NO multiple panels, split screens, or grids
+❌ NO "MAIN SCENES" or "VISUAL STYLE ELEMENTS" sections
+❌ NO lighting/texture reference samples
+❌ NO collage or compilation layouts
+
+THINK OF IT AS:
+- A single frame from a movie
+- A photograph taken by the camera
+- ONE moment in time, ONE perspective
+- Pure scene content, no meta-information
+
 REFERENCE PRIORITY ORDER:
 1. CHARACTER REFERENCE (if provided) - ABSOLUTE PRIORITY for character appearance
-2. MOOD BOARD - Overall visual style, color palette, and atmosphere
+2. MOOD BOARD - Overall visual style, color palette, and atmosphere (APPLY the style, DON'T SHOW the mood board)
 3. CAMERA RIG - Technical specifications for authentic equipment simulation
 
 STYLE REQUIREMENTS:
@@ -467,15 +491,17 @@ STYLE REQUIREMENTS:
 ❌ Stylized, semi-realistic, or artistic interpretation
 ❌ Thick outlines, comic book style, or graphic novel aesthetic
 ❌ Non-photographic rendering
+❌ Mood board layouts, reference sheets, or style guides
 
 OUTPUT:
 Generate a single, professional hero frame that:
 - EXACTLY matches the character reference (if provided) - this is NON-NEGOTIABLE
 - Establishes the story's visual world
-- Maintains visual consistency with mood board style
+- Maintains visual consistency with mood board style (APPLY it, don't SHOW it)
 - Authentically simulates the specified camera equipment
 - Embodies the Subject, Environment, and their relationship as specified
 - Uses PHOTOREALISTIC style ONLY (never anime/cartoon/illustrated)
+- Is a SINGLE UNIFIED SCENE, not a mood board or reference sheet
 """
         
         return prompt.strip()
@@ -820,6 +846,32 @@ CRITICAL REQUIREMENTS FOR SEQUENTIAL FRAME:
     - Natural human anatomy and proportions (if character present)
     - Realistic lighting and shadows, NOT cel-shaded or flat
 
+═══════════════════════════════════════════════════════════════
+⚠️⚠️⚠️ CRITICAL: SINGLE FRAME ONLY - NO EXTRA ELEMENTS ⚠️⚠️⚠️
+═══════════════════════════════════════════════════════════════
+
+OUTPUT MUST BE:
+✓ A SINGLE cinematic frame showing the scene
+✓ ONE unified image from ONE camera angle
+✓ Direct scene capture, like a movie still
+✓ Continuation of the previous shot
+
+OUTPUT MUST NOT INCLUDE:
+❌ NO mood board layouts or reference sheets
+❌ NO text labels, titles, or annotations
+❌ NO color palette swatches or style guides
+❌ NO multiple panels, split screens, or grids
+❌ NO "MAIN SCENES" or "VISUAL STYLE ELEMENTS" sections
+❌ NO lighting/texture reference samples
+❌ NO collage or compilation layouts
+
+THINK OF IT AS:
+- A single frame from a movie (Shot {shot_number})
+- A photograph taken by the camera
+- ONE moment in time, ONE perspective
+- Pure scene content, no meta-information
+- Natural continuation from the previous shot
+
 {mood_board_text}
 {character_text}
 {camera_rig_text}
@@ -827,7 +879,7 @@ CRITICAL REQUIREMENTS FOR SEQUENTIAL FRAME:
 REFERENCE PRIORITY ORDER:
 1. CHARACTER REFERENCE (if provided) - ABSOLUTE PRIORITY for character appearance
 2. PREVIOUS SHOT END FRAME INTENTION - Continuity anchor for subject/environment state
-3. MOOD BOARD - Overall visual style, color palette, and atmosphere
+3. MOOD BOARD - Overall visual style, color palette, and atmosphere (APPLY the style, DON'T SHOW the mood board)
 4. CAMERA RIG - Technical specifications for authentic equipment simulation
 
 STYLE REQUIREMENTS:

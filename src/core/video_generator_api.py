@@ -1,7 +1,6 @@
 """
 视频生成API客户端
-使用 veo3.1 模型进行图生视频
-根据第三方API文档重写
+支持 MiniMax-Hailuo-2.3 和 Google Veo 3.1 模型进行图生视频
 """
 import os
 import base64
@@ -14,7 +13,7 @@ from dotenv import load_dotenv
 
 
 class VideoGeneratorAPI:
-    """视频生成器 - 调用 veo3.1 API"""
+    """视频生成器 - 支持多种视频生成模型"""
     
     def __init__(self, config_path: Optional[str] = None):
         load_dotenv()
@@ -26,11 +25,11 @@ class VideoGeneratorAPI:
             self.config = yaml.safe_load(f)
         
         self.video_config = self.config['video_generation']
-        self.base_url = self.video_config.get('base_url', 'https://ai.t8star.cn')
+        self.provider = self.video_config.get('provider', 'minimax')
+        self.base_url = self.video_config.get('base_url', 'https://ai.t8star.cn/minimax/v1/video_generation')
         self.api_key = os.getenv(self.video_config.get('api_key_env', 'VEO_API_KEY'))
-        self.model = self.video_config.get('model', 'veo3.1')
-        self.duration = self.video_config.get('duration_between_keyframes', 5)
-        self.fps = self.video_config.get('fps', 24)
+        self.model = self.video_config.get('model', 'hailuo-2.3')
+        self.duration = self.video_config.get('duration', 6)
         self.timeout = self.video_config.get('timeout', 3600)
         
         # 重试配置
@@ -50,6 +49,8 @@ class VideoGeneratorAPI:
         
         if not self.api_key:
             raise ValueError(f"API key not found. Please set {self.video_config.get('api_key_env')} environment variable.")
+        
+        print(f"  ✓ 视频生成器初始化完成 (模型: {self.model}, 提供商: {self.provider})")
     
     def generate_transition(
         self,
@@ -79,32 +80,46 @@ class VideoGeneratorAPI:
         from PIL import Image
         import io
         
-        # 处理起始帧
+        # 处理起始帧 - 使用更小的尺寸和更低的质量
         img_start = Image.open(from_image_path)
-        if img_start.size[0] > 1920 or img_start.size[1] > 1080:
-            img_start.thumbnail((1920, 1080), Image.Resampling.LANCZOS)
+        if img_start.size[0] > 1280 or img_start.size[1] > 720:
+            img_start.thumbnail((1280, 720), Image.Resampling.LANCZOS)
         
         buffer_start = io.BytesIO()
         if img_start.mode in ('RGBA', 'LA', 'P'):
             background = Image.new('RGB', img_start.size, (255, 255, 255))
             background.paste(img_start, mask=img_start.split()[-1] if img_start.mode in ('RGBA', 'LA') else None)
             img_start = background
-        img_start.save(buffer_start, format='JPEG', quality=85, optimize=True)
+        img_start.save(buffer_start, format='JPEG', quality=60, optimize=True)
         start_bytes = buffer_start.getvalue()
+        
+        # 如果还是太大，进一步压缩
+        if len(start_bytes) > 150 * 1024:
+            buffer_start = io.BytesIO()
+            img_start.save(buffer_start, format='JPEG', quality=45, optimize=True)
+            start_bytes = buffer_start.getvalue()
+        
         start_base64 = base64.b64encode(start_bytes).decode('utf-8')
         
-        # 处理结束帧
+        # 处理结束帧 - 使用更小的尺寸和更低的质量
         img_end = Image.open(to_image_path)
-        if img_end.size[0] > 1920 or img_end.size[1] > 1080:
-            img_end.thumbnail((1920, 1080), Image.Resampling.LANCZOS)
+        if img_end.size[0] > 1280 or img_end.size[1] > 720:
+            img_end.thumbnail((1280, 720), Image.Resampling.LANCZOS)
         
         buffer_end = io.BytesIO()
         if img_end.mode in ('RGBA', 'LA', 'P'):
             background = Image.new('RGB', img_end.size, (255, 255, 255))
             background.paste(img_end, mask=img_end.split()[-1] if img_end.mode in ('RGBA', 'LA') else None)
             img_end = background
-        img_end.save(buffer_end, format='JPEG', quality=85, optimize=True)
+        img_end.save(buffer_end, format='JPEG', quality=60, optimize=True)
         end_bytes = buffer_end.getvalue()
+        
+        # 如果还是太大，进一步压缩
+        if len(end_bytes) > 150 * 1024:
+            buffer_end = io.BytesIO()
+            img_end.save(buffer_end, format='JPEG', quality=45, optimize=True)
+            end_bytes = buffer_end.getvalue()
+        
         end_base64 = base64.b64encode(end_bytes).decode('utf-8')
         
         print(f"    📦 起始帧大小: {len(start_bytes) / 1024:.1f} KB")
@@ -201,67 +216,85 @@ class VideoGeneratorAPI:
         if duration is None:
             duration = self.duration
         
-        # 读取图像并压缩（减小payload大小）
+        # 读取图像并压缩
         from PIL import Image
         import io
         
-        # 打开图片
         img = Image.open(image_path)
         
-        # 如果图片太大，调整尺寸
-        max_size = (1920, 1080)  # 最大1080p
+        # 调整尺寸 - 使用更小的尺寸以减小 payload
+        max_size = (1280, 720)  # 从 1920x1080 降到 1280x720
         if img.size[0] > max_size[0] or img.size[1] > max_size[1]:
             img.thumbnail(max_size, Image.Resampling.LANCZOS)
             print(f"    📐 图片已调整尺寸: {img.size}")
         
-        # 压缩为JPEG格式（质量85%）以减小大小
+        # 压缩为JPEG - 降低质量以减小文件大小
         buffer = io.BytesIO()
         if img.mode in ('RGBA', 'LA', 'P'):
-            # 转换透明图片为RGB
             background = Image.new('RGB', img.size, (255, 255, 255))
             background.paste(img, mask=img.split()[-1] if img.mode in ('RGBA', 'LA') else None)
             img = background
         
-        img.save(buffer, format='JPEG', quality=85, optimize=True)
+        # 降低质量从 85 到 60，并启用优化
+        img.save(buffer, format='JPEG', quality=60, optimize=True)
         image_bytes = buffer.getvalue()
+        
+        # 如果还是太大，进一步降低质量
+        if len(image_bytes) > 150 * 1024:  # 如果超过 150KB
+            buffer = io.BytesIO()
+            img.save(buffer, format='JPEG', quality=45, optimize=True)
+            image_bytes = buffer.getvalue()
+            print(f"    📦 进一步压缩（质量=45）")
+        
         image_base64 = base64.b64encode(image_bytes).decode('utf-8')
         
         print(f"    📦 压缩后图片大小: {len(image_bytes) / 1024:.1f} KB")
+        print(f"    📦 Base64 编码后大小: {len(image_base64) / 1024:.1f} KB")
         print(f"    调用 {self.model} 生成视频...")
-        print(f"    请求URL: {self.base_url}/v2/videos/generations")
         
-        # 根据veo3.1 API文档构建请求
+        # 根据提供商构建不同的请求
+        if self.provider == 'minimax':
+            return self._generate_minimax(image_base64, prompt, output_path, duration)
+        else:
+            return self._generate_veo(image_base64, prompt, output_path, duration)
+    
+    def _generate_minimax(
+        self,
+        image_base64: str,
+        prompt: str,
+        output_path: str,
+        duration: int
+    ) -> str:
+        """使用 MiniMax-Hailuo API 生成视频"""
         payload = {
-            "prompt": prompt,
             "model": self.model,
-            "images": [f"data:image/jpeg;base64,{image_base64}"],  # 使用JPEG格式
-            "aspect_ratio": "16:9",
-            "watermark": self.video_config.get('watermark', False),
-            "private": self.video_config.get('private', True)
+            "prompt": prompt,
+            "first_frame_image": f"data:image/jpeg;base64,{image_base64}"
         }
         
-        # veo3.1 支持的参数
-        if self.model == "veo3.1":
-            payload["hd"] = self.video_config.get('hd', False)
-            payload["duration"] = str(duration or self.video_config.get('duration', '15'))
-        # 保持对sora-2的兼容性
-        elif self.model == "sora-2-pro":
-            payload["hd"] = self.video_config.get('hd', False)
-            payload["duration"] = str(duration or self.video_config.get('duration', '10'))
+        # 添加可选参数
+        if duration:
+            payload["duration"] = duration
         
-        # 添加通知回调（如果配置了）
-        notify_hook = self.video_config.get('notify_hook')
-        if notify_hook:
-            payload["notify_hook"] = notify_hook
+        # 添加分辨率参数
+        resolution = self.video_config.get('resolution', '1080P')
+        if resolution:
+            payload["resolution"] = resolution
+        
+        # 添加 prompt 优化参数
+        prompt_optimizer = self.video_config.get('prompt_optimizer', True)
+        payload["prompt_optimizer"] = prompt_optimizer
         
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json"
         }
         
+        print(f"    请求URL: {self.base_url}")
+        print(f"    模型: {self.model}, 分辨率: {resolution}, Prompt优化: {prompt_optimizer}")
         print(f"    请求payload大小: {len(str(payload))} 字符")
         
-        # 发送请求，带重试机制
+        # 发送请求
         max_retries = 3
         for attempt in range(max_retries):
             try:
@@ -275,7 +308,7 @@ class VideoGeneratorAPI:
                     )
                 ) as client:
                     response = client.post(
-                        f"{self.base_url}/v2/videos/generations",  # 正确的端点
+                        self.base_url,
                         headers=headers,
                         json=payload
                     )
@@ -283,13 +316,79 @@ class VideoGeneratorAPI:
                     response.raise_for_status()
                     result = response.json()
                     print(f"    响应内容: {result}")
-                    break  # 成功则跳出重试循环
+                    break
                     
             except (httpx.TimeoutException, httpx.ConnectError) as e:
                 print(f"    尝试 {attempt + 1}/{max_retries} 失败: {e}")
                 if attempt == max_retries - 1:
                     raise e
-                time.sleep(5)  # 等待5秒后重试
+                time.sleep(5)
+        
+        # 检查响应
+        task_id = result.get('task_id')
+        if not task_id:
+            raise ValueError(f"API返回格式错误，未找到task_id: {result}")
+        
+        print(f"    任务已提交: {task_id}")
+        
+        # 轮询任务状态并下载
+        return self._poll_and_download_minimax(task_id, output_path)
+    
+    def _generate_veo(
+        self,
+        image_base64: str,
+        prompt: str,
+        output_path: str,
+        duration: int
+    ) -> str:
+        """使用 Google Veo API 生成视频"""
+        payload = {
+            "prompt": prompt,
+            "model": self.model,
+            "images": [f"data:image/jpeg;base64,{image_base64}"],
+            "aspect_ratio": "16:9",
+            "watermark": self.video_config.get('watermark', False),
+            "private": self.video_config.get('private', True)
+        }
+        
+        if self.model == "veo3.1":
+            payload["hd"] = self.video_config.get('hd', False)
+            payload["duration"] = str(duration)
+        
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json"
+        }
+        
+        # 发送请求
+        max_retries = 3
+        for attempt in range(max_retries):
+            try:
+                print(f"    尝试 {attempt + 1}/{max_retries}...")
+                with httpx.Client(
+                    timeout=httpx.Timeout(
+                        connect=self.connect_timeout,
+                        read=self.read_timeout,
+                        write=60.0,
+                        pool=60.0
+                    )
+                ) as client:
+                    response = client.post(
+                        f"{self.base_url}/v2/videos/generations",
+                        headers=headers,
+                        json=payload
+                    )
+                    print(f"    响应状态码: {response.status_code}")
+                    response.raise_for_status()
+                    result = response.json()
+                    print(f"    响应内容: {result}")
+                    break
+                    
+            except (httpx.TimeoutException, httpx.ConnectError) as e:
+                print(f"    尝试 {attempt + 1}/{max_retries} 失败: {e}")
+                if attempt == max_retries - 1:
+                    raise e
+                time.sleep(5)
         
         # 检查响应
         task_id = result.get('task_id')
@@ -300,6 +399,87 @@ class VideoGeneratorAPI:
         
         # 轮询任务状态并下载
         return self._poll_and_download(task_id, output_path)
+    
+    def _poll_and_download_minimax(
+        self, 
+        task_id: str, 
+        output_path: str,
+        max_wait: Optional[int] = None,
+        poll_interval: Optional[int] = None
+    ) -> str:
+        """轮询 MiniMax 任务状态并下载结果"""
+        if max_wait is None:
+            max_wait = self.max_wait
+        if poll_interval is None:
+            poll_interval = self.poll_interval
+        
+        start_time = time.time()
+        
+        headers = {"Authorization": f"Bearer {self.api_key}"}
+        
+        # MiniMax 查询端点：使用 /query/video_generation
+        query_url = "https://ai.t8star.cn/minimax/v1/query/video_generation"
+        
+        with httpx.Client(timeout=60.0) as client:
+            while time.time() - start_time < max_wait:
+                try:
+                    # 使用 GET 请求，task_id 作为查询参数
+                    response = client.get(f"{query_url}?task_id={task_id}", headers=headers)
+                    response.raise_for_status()
+                    result = response.json()
+                except Exception as e:
+                    elapsed = int(time.time() - start_time)
+                    print(f"    等待任务完成... ({elapsed}s/{max_wait}s) - 查询失败: {e}")
+                    time.sleep(poll_interval)
+                    continue
+                
+                # 解析响应
+                base_resp = result.get('base_resp', {})
+                status_code = base_resp.get('status_code', -1)
+                status_msg = base_resp.get('status_msg', '')
+                status = result.get('status', '').lower()
+                
+                elapsed = int(time.time() - start_time)
+                
+                print(f"    视频生成中... 状态: {status}, 状态码: {status_code}, 消息: {status_msg}, 已等待: {elapsed}s/{max_wait}s")
+                
+                # 检查是否成功
+                if status in ['success', 'completed', 'succeeded', 'finished']:
+                    # 获取 file_id
+                    file_id = result.get('file_id')
+                    
+                    if file_id:
+                        # 使用 file_id 获取视频 URL
+                        retrieve_url = f"https://ai.t8star.cn/minimax/v1/files/retrieve?file_id={file_id}"
+                        print(f"    获取视频链接: {retrieve_url}")
+                        
+                        retrieve_response = client.get(retrieve_url, headers=headers)
+                        retrieve_response.raise_for_status()
+                        retrieve_result = retrieve_response.json()
+                        
+                        video_url = retrieve_result.get('file', {}).get('download_url')
+                        
+                        if video_url:
+                            return self._download_video(video_url, output_path)
+                        else:
+                            print(f"    未找到视频URL，完整响应: {retrieve_result}")
+                            raise ValueError(f"Video URL not found in retrieve response: {retrieve_result}")
+                    else:
+                        print(f"    视频完成但未找到file_id，完整响应: {result}")
+                        raise ValueError(f"Video completed but no file_id found: {result}")
+                
+                elif status in ['failed', 'error', 'failure'] or status_code != 0:
+                    error_msg = status_msg or result.get('error', 'Unknown error')
+                    print(f"    视频生成失败: {error_msg}")
+                    print(f"    完整响应: {result}")
+                    raise ValueError(f"Video generation failed: {error_msg}")
+                
+                elif status in ['cancelled', 'canceled']:
+                    raise ValueError(f"Video generation was cancelled")
+                
+                time.sleep(poll_interval)
+        
+        raise TimeoutError(f"Video generation timed out after {max_wait} seconds")
     
     def _poll_and_download(
         self, 

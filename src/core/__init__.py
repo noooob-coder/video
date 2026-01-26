@@ -9,6 +9,7 @@ from .llm_provider import LangChainLLMProvider
 from .prompt_builder import StructuredPromptBuilder, ImageGenerationParams, VideoGenerationParams
 from .image_generator import ImageGenerator
 from .video_generator_api import VideoGeneratorAPI
+from .style_manager import StyleManager, VisualStyle, StyleDecision
 
 __all__ = [
     'ConfigManager',
@@ -18,5 +19,8 @@ __all__ = [
     'ImageGenerationParams',
     'VideoGenerationParams',
     'ImageGenerator',
-    'VideoGeneratorAPI'
+    'VideoGeneratorAPI',
+    'StyleManager',
+    'VisualStyle',
+    'StyleDecision'
 ]

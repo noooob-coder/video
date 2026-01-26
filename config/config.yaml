@@ -185,23 +185,19 @@ image_generation:
   timeout: 600  # 10分钟超时，nano-banana-2-4k 需要较长时间
 
 # ===========================================
-# 视频生成配置 (图生视频) - veo3.1
-# 用于: 基于九宫格图片生成视频
+# 视频生成配置 (图生视频) - MiniMax-Hailuo-2.3
+# 用于: 基于四宫格图片生成视频
 # ===========================================
 video_generation:
-  provider: "api"
-  base_url: "https://ai.t8star.cn"
-  api_key_env: "VEO_API_KEY"  # 使用独立的VEO API密钥
-  model: "veo3.1"  # 更换为veo3.1
-  aspect_ratio: "16:9"  # 16:9 或 9:16
-  hd: false  # veo3.1支持高清
-  duration: "15"  # 默认15秒，veo3.1支持更灵活的时长
-  watermark: false
-  private: true
-  fps: 24
-  duration_between_keyframes: 5
+  provider: "minimax"
+  base_url: "https://ai.t8star.cn/minimax/v1/video_generation"
+  api_key_env: "VEO_API_KEY"  # 使用相同的 VEO_API_KEY
+  model: "MiniMax-Hailuo-2.3"  # MiniMax-Hailuo-2.3
+  resolution: "768P"  # 分辨率：768P 或 1080P（768P 更快）
+  prompt_optimizer: true  # 是否自动优化 prompt
+  duration: 6  # 默认6秒
   output_format: "mp4"
-  timeout: 3600  # 60分钟超时，veo3.1生成时间可能较长
+  timeout: 3600  # 60分钟超时
   
   # 重试机制配置
   retry:
@@ -211,7 +207,7 @@ video_generation:
     
   # 轮询配置
   polling:
-    interval: 20  # 轮询间隔（秒），延长等待时间减少API调用
+    interval: 20  # 轮询间隔（秒）
     max_wait: 3600  # 最大等待时间（秒），60分钟
 
 # ===========================================

@@ -61,6 +61,262 @@ class NewVideoGenerator:
 
         print(f"  ✓ 新视频生成器初始化完成")
 
+    def generate_videos_from_quad_grids(
+        self,
+        quad_grids: List[str],
+        script: Script
+    ) -> FinalVideo:
+        """
+        基于9个四宫格生成完整视频（新工作流 v4.0）
+        
+        Args:
+            quad_grids: 9个四宫格图片路径列表
+            script: 分镜脚本（9个镜头）
+            
+        Returns:
+            FinalVideo: 最终合成的视频对象
+        """
+        print(f"开始基于四宫格生成{len(quad_grids)}个独立视频...")
+        print(f"  使用四宫格模式（每个四宫格包含连续序列）")
+        
+        # 调试信息
+        print(f"  剧本信息: shots={len(script.shots) if script.shots else 0}, scenes={len(script.scenes) if script.scenes else 0}")
+        
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        
+        # Step 1: 为每个四宫格生成独立视频
+        individual_videos = []
+        
+        # 使用 script.shots（结构化数据）而不是 script.scenes（字符串）
+        shots_to_use = list(script.shots) if script.shots else list(script.scenes)
+        
+        # 确保镜头数量匹配
+        if len(shots_to_use) < len(quad_grids):
+            print(f"  ⚠️ 警告: 镜头数量({len(shots_to_use)})少于四宫格数量({len(quad_grids)})")
+            while len(shots_to_use) < len(quad_grids):
+                shots_to_use.append(shots_to_use[-1] if shots_to_use else {})
+        
+        print(f"  📊 最终数量: 四宫格={len(quad_grids)}, 镜头={len(shots_to_use)}")
+        
+        for i, (quad_grid_path, shot) in enumerate(zip(quad_grids, shots_to_use)):
+            print(f"  生成视频 {i+1}/{len(quad_grids)}...")
+            
+            video_path = self._generate_video_from_quad_grid(
+                quad_grid_path, shot, i + 1, timestamp, script
+            )
+            individual_videos.append(video_path)
+        
+        # Step 2: 合并所有视频
+        print("开始合并所有视频...")
+        final_video_path = self._merge_all_videos(individual_videos, timestamp)
+        
+        # 创建FinalVideo对象
+        final_video = FinalVideo(
+            script=script,
+            segments=[],
+            final_video_path=final_video_path
+        )
+        
+        print(f"✓ 视频生成完成: {final_video_path}")
+        return final_video
+
+    def _generate_video_from_quad_grid(
+        self,
+        quad_grid_path: str,
+        shot: dict,
+        shot_number: int,
+        timestamp: str,
+        script: Script
+    ) -> str:
+        """
+        基于四宫格生成单个视频（带重试机制）
+        
+        Args:
+            quad_grid_path: 四宫格图片路径
+            shot: 镜头信息
+            shot_number: 镜头编号
+            timestamp: 时间戳
+            script: 剧本
+            
+        Returns:
+            str: 生成的视频路径
+        """
+        video_filename = f"{timestamp}_shot_{shot_number:02d}.mp4"
+        video_path = self.individual_videos_dir / video_filename
+        
+        # 构建视频生成提示词（基于四宫格）
+        prompt = self._build_quad_grid_video_prompt(shot, shot_number, script)
+        
+        # 获取镜头时长
+        duration = self._get_shot_duration(shot)
+        
+        # 获取重试配置
+        retry_config = self.config['video_generation'].get('retry', {})
+        max_retries = retry_config.get('max_retries', 3)
+        retry_delay = retry_config.get('retry_delay', 10)
+        backoff_multiplier = retry_config.get('backoff_multiplier', 1.5)
+        
+        # 重试循环
+        last_error = None
+        for attempt in range(max_retries):
+            try:
+                if attempt > 0:
+                    delay = retry_delay * (backoff_multiplier ** (attempt - 1))
+                    print(f"    ⏳ 等待 {delay:.1f} 秒后重试...")
+                    time.sleep(delay)
+                    print(f"    🔄 重试 {attempt + 1}/{max_retries}...")
+                
+                print(f"    🎬 生成镜头{shot_number}视频（{duration}秒，基于四宫格）...")
+                
+                # 使用单帧生成视频（四宫格作为参考）
+                result_video_path = self.video_api.generate_from_image(
+                    image_path=quad_grid_path,
+                    prompt=prompt,
+                    output_path=str(video_path),
+                    duration=duration
+                )
+                
+                if result_video_path and Path(result_video_path).exists():
+                    print(f"    ✓ 镜头{shot_number}视频生成成功")
+                    return result_video_path
+                else:
+                    raise ValueError(f"镜头{shot_number}视频生成失败：文件不存在")
+                
+            except TimeoutError as e:
+                last_error = e
+                print(f"    ⚠️ 镜头{shot_number}生成超时: {e}")
+                if attempt < max_retries - 1:
+                    print(f"    🔄 将在延长等待后重试...")
+                    continue
+                else:
+                    print(f"    ❌ 镜头{shot_number}在{max_retries}次尝试后仍然超时")
+                    
+            except ValueError as e:
+                last_error = e
+                error_msg = str(e)
+                
+                # 检查是否是不可重试的错误
+                if error_msg.startswith("UNRETRYABLE:"):
+                    print(f"    ⚠️ 镜头{shot_number}生成失败: {error_msg.replace('UNRETRYABLE: ', '')}")
+                    print(f"    ❌ 错误不可恢复（知名人物检测），停止重试")
+                    print(f"    💡 建议：修改主题，避免使用真实人物描述")
+                    break
+                
+                # 判断是否应该重试
+                should_retry = False
+                if "技术错误" in error_msg or "TECHNICAL_ERROR" in error_msg:
+                    should_retry = True
+                elif "生成超时" in error_msg or "TIMEOUT" in error_msg:
+                    should_retry = True
+                elif "无响应" in error_msg or "no URL found" in error_msg:
+                    should_retry = True
+                
+                print(f"    ⚠️ 镜头{shot_number}生成失败: {e}")
+                
+                if should_retry and attempt < max_retries - 1:
+                    print(f"    🔄 错误可恢复，将重试...")
+                    continue
+                else:
+                    if not should_retry:
+                        print(f"    ❌ 错误不可恢复，停止重试")
+                    else:
+                        print(f"    ❌ 镜头{shot_number}在{max_retries}次尝试后仍然失败")
+                    break
+                    
+            except Exception as e:
+                last_error = e
+                print(f"    ⚠️ 镜头{shot_number}生成异常: {e}")
+                if attempt < max_retries - 1:
+                    print(f"    🔄 将重试...")
+                    continue
+                else:
+                    print(f"    ❌ 镜头{shot_number}在{max_retries}次尝试后仍然失败")
+        
+        # 所有重试都失败了 - 终止程序
+        error_message = f"镜头{shot_number}最终生成失败: {last_error}"
+        print(f"    ❌ {error_message}")
+        print(f"    💡 建议：检查API配额、网络连接或提示词内容")
+        print(f"    🛑 程序终止")
+        
+        raise RuntimeError(error_message)
+
+    def _build_quad_grid_video_prompt(self, shot: dict, shot_number: int, script: Script) -> str:
+        """
+        构建基于四宫格的视频生成提示词
+        
+        Args:
+            shot: 镜头信息
+            shot_number: 镜头编号
+            script: 剧本
+            
+        Returns:
+            str: 视频生成提示词
+        """
+        prompt = f"""⚠️⚠️⚠️ CRITICAL LANGUAGE REQUIREMENT ⚠️⚠️⚠️
+
+YOU MUST RESPOND IN ENGLISH ONLY.
+- ALL content MUST be in English
+- This is NON-NEGOTIABLE for video generation compatibility
+
+═══════════════════════════════════════════════════════════════
+
+Generate a professional cinematic video for Shot {shot_number}/9 based on the provided QUAD GRID.
+
+QUAD GRID REFERENCE:
+The provided image is a 2x2 QUAD GRID showing 4 consecutive frames:
+- Frame 1 (Top-Left): Beginning of the shot
+- Frame 2 (Top-Right): Early progression
+- Frame 3 (Bottom-Left): Mid-to-late progression
+- Frame 4 (Bottom-Right): End of the shot
+
+YOUR TASK:
+Generate a smooth, continuous video that follows the sequence shown in the quad grid.
+The video should naturally progress from Frame 1 to Frame 4.
+
+STORY THEME: {script.theme}
+"""
+        
+        if script.visual_style:
+            prompt += f"VISUAL STYLE: {script.visual_style}\n"
+        
+        # 添加视觉内容
+        prompt += self._add_visual_content_section(shot)
+        
+        # 添加摄像机运动
+        prompt += self._add_camera_movement_section(shot, is_transition=False)
+        
+        # 添加导演备注
+        prompt += self._add_director_note_section(shot)
+        
+        # 添加摄影器材
+        prompt += self._add_camera_rig_section(script)
+        
+        # 添加四宫格特定要求
+        prompt += """
+
+QUAD GRID VIDEO GENERATION REQUIREMENTS:
+1. FOLLOW THE SEQUENCE: The video must match the progression shown in the quad grid
+2. SMOOTH TRANSITIONS: Create natural, fluid motion between the 4 key moments
+3. VISUAL CONSISTENCY: Maintain the same subject, environment, and style throughout
+4. TIMING: Distribute the 4 key moments evenly across the video duration
+5. CONTINUITY: Ensure the video flows naturally from beginning to end
+
+QUALITY REQUIREMENTS:
+- High cinematic quality and smooth motion
+- Professional video production standards
+- Natural, realistic camera movement
+- Preserve visual continuity with adjacent shots
+"""
+        
+        # 内容安全检查
+        is_safe, found_words = self.content_filter.check_content(prompt)
+        if not is_safe:
+            print(f"    ⚠️ 检测到敏感内容: {', '.join(found_words)}")
+            prompt = self.content_filter.suggest_alternatives(prompt)
+            print(f"    🔄 已自动替换敏感内容")
+        
+        return prompt
+
     def generate_all_videos(
         self,
         optimized_frames: List[str],
@@ -331,7 +587,17 @@ class NewVideoGenerator:
         Returns:
             str: 视频生成提示词
         """
-        prompt = f"Generate a professional cinematic video for Shot {shot_number}/9.\n"
+        prompt = f"""⚠️⚠️⚠️ CRITICAL LANGUAGE REQUIREMENT ⚠️⚠️⚠️
+
+YOU MUST RESPOND IN ENGLISH ONLY.
+- ALL content MUST be in English
+- ALL descriptions MUST be in English
+- This is NON-NEGOTIABLE for video generation compatibility
+
+═══════════════════════════════════════════════════════════════
+
+Generate a professional cinematic video for Shot {shot_number}/9.
+"""
         
         # 如果是首尾帧约束模式，明确说明
         if is_transition:

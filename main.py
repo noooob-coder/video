@@ -1,5 +1,5 @@
 """
-主程序入口 - 使用带编号九宫格工作流（v3.6）
+主程序入口 - 使用 Hero Frame Pipeline（v3.6）
 """
 import sys
 import asyncio
@@ -17,16 +17,17 @@ from src.hero_frame_pipeline import generate_video_with_hero_frames, HeroFramePi
 
 async def main():
     """主函数"""
-    print("AI视频生成系统 v3.6 (带编号九宫格工作流)")
+    print("AI视频生成系统 v4.0 (四宫格模式)")
     print("=" * 60)
-    print("🚀 带编号九宫格工作流特性:")
-    print("- 9个镜头精准控制")
-    print("- 生成包含编号标签（KF1-KF9）的九宫格")
-    print("- 整体生成确保视觉连贯性")
-    print("- AI识别编号并依次提取")
-    print("- 每个小图被放大并高清化")
-    print("- 既保证整体连贯性，又保证单帧高清质量")
-    print("- moviepy Python库合并视频")
+    print("🚀 新工作流特性:")
+    print("- Stage 1a: 完整剧本生成（CRAG知识增强）")
+    print("- Stage 1b: 节拍拆解（9个分镜，专业编剧）")
+    print("- Stage 2: 专业摄影器材自动配置")
+    print("- Stage 3: 情绪板生成")
+    print("- Stage 4: 智能主体分析和三视图生成")
+    print("- Stage 5: 四宫格生成（每个分镜一个2x2四宫格）")
+    print("- Stage 6: 基于四宫格生成视频")
+    print("- Stage 7: 视频合并")
     print("=" * 60)
 
     # 获取用户输入
@@ -42,12 +43,11 @@ async def main():
     # 可选：特殊要求
     special_requests = input("请输入特殊要求 (可选): ").strip()
 
-    # 创建带编号九宫格流程配置
+    # 创建 Hero Frame Pipeline 配置
     config = HeroFramePipelineConfig(
         enable_rag=True,
         auto_approve=False,
-        max_retry=3,
-        use_labeled_grid=True  # 使用带编号九宫格方式
+        max_retry=3
     )
 
     print(f"\n开始生成视频...")
@@ -58,7 +58,7 @@ async def main():
     print("\n" + "=" * 60)
 
     try:
-        # 执行带编号九宫格工作流程
+        # 执行四宫格工作流程
         final_video = await generate_video_with_hero_frames(
             theme=theme,
             style=style,
@@ -76,13 +76,12 @@ async def main():
         if final_video.character_view:
             print(f"👤 角色三视图: {final_video.character_view.character_view_path}")
         
-        print("\n✨ 带编号九宫格工作流程特点:")
-        print("- 9个镜头，每个都有独立的高清视频")
-        print("- 生成包含编号标签的九宫格，确保整体连贯性")
-        print("- AI识别编号并依次提取每个小图")
-        print("- 每个小图被放大并高清化处理")
-        print("- 既保证整体连贯性，又保证单帧高清质量")
-        print("- 使用moviepy Python库合并视频")
+        print("\n✨ 四宫格工作流特点:")
+        print("- Stage 1a: 完整剧本（CRAG知识增强）")
+        print("- Stage 1b: 节拍拆解（9个分镜，专业编剧）")
+        print("- Stage 5: 每个分镜生成一个2x2四宫格（连续序列）")
+        print("- Stage 6: 基于四宫格生成视频")
+        print("- 保持视觉连续性和整体风格统一")
         print("=" * 60)
 
     except Exception as e:

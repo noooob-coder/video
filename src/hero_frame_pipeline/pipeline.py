@@ -7,8 +7,9 @@ from pydantic import BaseModel
 import logging
 from datetime import datetime
 
-from ..models import Script, MoodBoard, CharacterView, FinalVideo, ReviewStatus
-from ..script_generator.stage3_script import ScriptGeneratorWithCRAG
+from ..models import Script, MoodBoard, CharacterView, FinalVideo, ReviewStatus, FullScript
+from ..script_generator.full_script_generator import FullScriptGenerator
+from ..script_generator.beat_breakdown_generator import BeatBreakdownGenerator
 from ..mood_board_generator import MoodBoardGenerator
 from ..character_view_generator import CharacterViewGenerator
 from ..hero_frame_generator import HeroFrameGenerator
@@ -16,6 +17,7 @@ from ..new_video_generator import NewVideoGenerator
 from ..reviewers import RAGScriptReviewer
 from ..core.subject_analyzer import SubjectAnalyzer
 from ..camera_rig_selector import CameraRigSelector
+from ..core.style_manager import StyleManager, VisualStyle
 
 logger = logging.getLogger(__name__)
 
@@ -29,24 +31,29 @@ class HeroFramePipelineConfig(BaseModel):
 
 class HeroFramePipeline:
     """
-    英雄帧AI视频生成流水线
-    
+    英雄帧AI视频生成流水线（新工作流 v5.0）
+
     工作流程：
-    1. 剧本生成（9个镜头）
-    2. 摄影器材选择
-    3. 情绪板生成
-    4. 角色三视图生成（可选）
-    5. 直接生成英雄帧（逐个生成，基于三视图和情绪板）
-    6. 9个视频生成（每张英雄帧对应一个视频，不使用尾帧）
-    7. 视频合并（使用 moviepy 或 ffmpeg）
+    Stage 0: 风格决策
+    Stage 1a: 完整剧本生成（CRAG增强）
+    Stage 1b: 节拍拆解（9个分镜）
+    Stage 2: 摄影器材选择
+    Stage 3: 情绪板生成
+    Stage 4: 角色三视图生成（可选）
+    Stage 5: 英雄帧生成（每个分镜一张英雄帧）
+    Stage 6: 视频生成（基于英雄帧）
+    Stage 7: 视频合并
     """
-    
+
     def __init__(self, config: Optional[HeroFramePipelineConfig] = None):
         self.config = config or HeroFramePipelineConfig()
-        
+
+        # 初始化风格管理器
+        self.style_manager = StyleManager()
+
         # 初始化各个组件
-        # 使用 CRAG 增强的剧本生成器
-        self.script_generator = ScriptGeneratorWithCRAG(use_crag=self.config.enable_rag)
+        self.full_script_generator = FullScriptGenerator(use_crag=self.config.enable_rag)
+        self.beat_breakdown_generator = BeatBreakdownGenerator()
         self.script_reviewer = RAGScriptReviewer()
         self.camera_rig_selector = CameraRigSelector()
         self.mood_board_generator = MoodBoardGenerator()
@@ -54,9 +61,10 @@ class HeroFramePipeline:
         self.hero_frame_generator = HeroFrameGenerator()
         self.video_generator = NewVideoGenerator()
         self.subject_analyzer = SubjectAnalyzer()
-        
+
         rag_status = "CRAG 已启用" if self.config.enable_rag else "CRAG 未启用"
-        print(f"✓ 英雄帧流水线初始化完成（直接生成模式，{rag_status}）")
+        print(f"✓ 英雄帧流水线初始化完成（英雄帧模式 v5.0，{rag_status}）")
+        print(f"✓ 风格管理器已初始化")
     
     async def generate_video_from_theme(
         self, 
@@ -78,6 +86,15 @@ class HeroFramePipeline:
             FinalVideo: 最终生成的视频
         """
         logger.info("开始英雄帧视频生成流程")
+        
+        # Stage 0: 风格决策
+        print("\n" + "=" * 60)
+        print("Stage 0: 风格决策")
+        print("=" * 60)
+        self.style_manager.set_user_preference(style)
+        style_decision = self.style_manager.make_decision()
+        print(f"✓ 风格决策完成: {style_decision.style.value}")
+        print("=" * 60 + "\n")
         
         # Stage 1: 生成剧本（9个镜头）
         script = await self._generate_script(theme, style, special_requests)
@@ -110,20 +127,34 @@ class HeroFramePipeline:
         return final_video
     
     async def _generate_script(self, theme: str, style: str, special_requests: str) -> Script:
-        """生成单段式剧本（9个镜头）"""
-        logger.info("Stage 1: 生成单段式剧本（9个镜头）")
+        """
+        生成剧本（新工作流 v4.0）
+        Stage 1a: 生成完整剧本（CRAG）
+        Stage 1b: 节拍拆解（9个分镜）
+        """
+        logger.info("Stage 1a: 生成完整剧本（CRAG）")
         
-        # 使用专门的单段式生成方法
-        script = self.script_generator.generate_single_section(theme, style, special_requests)
+        # Step 1: 生成完整剧本
+        full_script = self.full_script_generator.generate(theme, style, special_requests)
         
-        # 立即保存原始剧本（在验证之前），确保即使后续失败也能查看
-        self._save_script_to_file(script, suffix="raw")
+        # 保存完整剧本
+        self._save_full_script_to_file(full_script)
+        
+        logger.info("Stage 1b: 节拍拆解（9个分镜）")
+        
+        # Step 2: 节拍拆解
+        script = self.beat_breakdown_generator.generate(full_script)
+        
+        # 立即保存拆解后的剧本
+        self._save_script_to_file(script, suffix="breakdown")
         
         # 验证镜头数量
         if len(script.scenes) != 9:
             logger.warning(f"生成的镜头数量不是9个，实际为{len(script.scenes)}个，将截取或填充")
             if len(script.scenes) > 9:
                 script.scenes = script.scenes[:9]
+            if len(script.shots) > 9:
+                script.shots = script.shots[:9]
             script.total_shots = 9
         
         # 保存验证后的剧本
@@ -139,14 +170,58 @@ class HeroFramePipeline:
                 return script
             elif attempt < self.config.max_retry - 1:
                 logger.info(f"剧本被拒绝，第{attempt + 1}次重试: {feedback}")
-                script = self.script_generator.regenerate_single_section_with_feedback(script, feedback)
+                # 重新生成完整剧本和拆解
+                full_script = self.full_script_generator.generate(theme, style, f"{special_requests}\n\nFeedback: {feedback}")
+                script = self.beat_breakdown_generator.generate(full_script)
                 if len(script.scenes) > 9:
                     script.scenes = script.scenes[:9]
-                    script.total_shots = 9
+                if len(script.shots) > 9:
+                    script.shots = script.shots[:9]
+                script.total_shots = 9
             else:
                 raise Exception(f"剧本审核失败，已重试{self.config.max_retry}次")
         
         return script
+    
+    def _save_full_script_to_file(self, full_script: FullScript, suffix: str = "") -> None:
+        """
+        保存完整剧本到文本文件
+        
+        Args:
+            full_script: 完整剧本对象
+            suffix: 文件名后缀（可选）
+        """
+        from pathlib import Path
+        
+        # 创建输出目录
+        scripts_dir = Path("outputs/scripts")
+        scripts_dir.mkdir(parents=True, exist_ok=True)
+        
+        # 生成文件名（使用时间戳）
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        filename = f"{timestamp}_full_script_{suffix}.txt" if suffix else f"{timestamp}_full_script.txt"
+        script_file = scripts_dir / filename
+        
+        # 构建文件内容
+        content_lines = []
+        content_lines.append("=" * 80)
+        content_lines.append("AI 视频生成系统 - 完整剧本")
+        content_lines.append("=" * 80)
+        content_lines.append(f"生成时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+        content_lines.append(f"主题: {full_script.theme}")
+        if full_script.visual_style:
+            content_lines.append(f"视觉风格: {full_script.visual_style}")
+        content_lines.append("=" * 80)
+        content_lines.append("")
+        content_lines.append(full_script.content)
+        content_lines.append("")
+        content_lines.append("=" * 80)
+        
+        # 写入文件
+        with open(script_file, 'w', encoding='utf-8') as f:
+            f.write('\n'.join(content_lines))
+        
+        print(f"  ✓ 完整剧本已保存到: {script_file}")
     
     def _save_script_to_file(self, script: Script, suffix: str = "") -> None:
         """
@@ -224,92 +299,94 @@ class HeroFramePipeline:
         print(f"  ✓ 剧本已保存到: {script_file}")
     
     async def _execute_hero_frame_workflow(
-        self, 
+        self,
         script: Script,
         style_preferences: Optional[Dict[str, Any]] = None
     ) -> FinalVideo:
         """
-        执行英雄帧完整工作流程
-        
+        执行英雄帧工作流程（新工作流 v5.0）
+
         Args:
-            script: 剧本（只使用前9个镜头）
+            script: 剧本（9个镜头）
             style_preferences: 风格偏好设置
-            
+
         Returns:
             FinalVideo: 最终视频
         """
         logger.info("开始执行英雄帧工作流程")
-        
+
         # 确保只使用前9个镜头
         if len(script.scenes) > 9:
             script.scenes = script.scenes[:9]
             script.total_shots = 9
-        
-        # Stage 1.5: 选择摄影器材
-        logger.info("Stage 1.5: 选择摄影器材")
+        if script.shots and len(script.shots) > 9:
+            script.shots = script.shots[:9]
+
+        # Stage 2: 选择摄影器材
+        logger.info("Stage 2: 选择摄影器材")
         camera_rig = self.camera_rig_selector.select_rig_for_script(script)
         script.camera_rig = camera_rig
-        logger.info("Stage 1.5完成：摄影器材选择")
-        
-        # Stage 2: 生成情绪板
-        logger.info("Stage 2: 生成情绪板")
+        logger.info("Stage 2完成：摄影器材选择")
+
+        # Stage 3: 生成情绪板
+        logger.info("Stage 3: 生成情绪板")
         user_style_preference = None
         if style_preferences and "style_prefix" in style_preferences:
             user_style_preference = style_preferences["style_prefix"]
-        
+
         mood_board = self.mood_board_generator.generate(
             script, None, user_style_preference
         )
-        logger.info("Stage 2完成：情绪板生成")
-        
-        # Stage 3: 智能主体分析和参考视图生成
-        logger.info("Stage 3: 智能主体分析")
+        logger.info("Stage 3完成：情绪板生成")
+
+        # Stage 4: 智能主体分析和参考视图生成
+        logger.info("Stage 4: 智能主体分析")
         character_view = None
-        
+
         subject_analysis = self.subject_analyzer.analyze_main_subject(script)
-        
+
         logger.info(f"主体分析完成: {subject_analysis.subject_type} - {subject_analysis.subject_name}")
         logger.info(f"置信度: {subject_analysis.confidence:.2f}")
         logger.info(f"是否有主体: {subject_analysis.has_main_subject}")
-        
+
         if subject_analysis.has_main_subject:
             subject_description = self.subject_analyzer.generate_detailed_description(subject_analysis, script)
-            
+
             # 传递器材配置到三视图生成器
             character_view = self.character_view_generator.generate_with_style_and_rig(
                 subject_description, mood_board, subject_analysis, script.camera_rig
             )
-            
+
             script.has_main_character = True
-            logger.info("Stage 3完成：主体参考视图生成（包含器材参数）")
+            logger.info("Stage 4完成：主体参考视图生成（包含器材参数）")
         else:
             character_view = None
             script.has_main_character = False
-            logger.info("Stage 3跳过：无需生成主体参考视图")
-        
-        # Stage 4: 直接生成英雄帧（不使用九宫格）
-        logger.info("Stage 4: 直接生成英雄帧（逐个生成，基于三视图和情绪板）")
-        
+            logger.info("Stage 4跳过：无需生成主体参考视图")
+
+        # Stage 5: 生成英雄帧（每个分镜一张）
+        logger.info("Stage 5: 生成英雄帧（每个分镜一张高清英雄帧）")
+
         hero_frames = self.hero_frame_generator.generate_hero_frames(
             script=script,
             mood_board=mood_board,
             character_views=character_view
         )
-        logger.info("Stage 4完成：英雄帧生成")
-        
-        # Stage 5: 视频生成和合并（不使用尾帧）
-        logger.info("Stage 5: 视频生成和合并（仅使用英雄帧）")
+        logger.info("Stage 5完成：英雄帧生成")
+
+        # Stage 6: 视频生成和合并（基于英雄帧）
+        logger.info("Stage 6: 视频生成和合并（基于英雄帧）")
         final_video = self.video_generator.generate_all_videos(
-            hero_frames, script, end_frames=None  # 不使用尾帧
+            hero_frames, script
         )
-        
+
         # 添加情绪板和角色视图信息到最终视频对象中
         final_video.mood_board = mood_board
         final_video.character_view = character_view
-        
-        logger.info("Stage 5完成：视频生成和合并")
+
+        logger.info("Stage 6完成：视频生成和合并")
         logger.info("英雄帧工作流程全部完成")
-        
+
         return final_video
 
 

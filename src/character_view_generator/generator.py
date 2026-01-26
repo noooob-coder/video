@@ -537,6 +537,15 @@ Technical Parameters:
             纯粹的三视图提示词
         """
         prompt = f"""
+⚠️⚠️⚠️ CRITICAL LANGUAGE REQUIREMENT ⚠️⚠️⚠️
+
+YOU MUST RESPOND IN ENGLISH ONLY.
+- ALL content MUST be in English
+- ALL descriptions MUST be in English
+- This is NON-NEGOTIABLE for video generation compatibility
+
+═══════════════════════════════════════════════════════════════
+
 Generate a PURE CHARACTER REFERENCE SHEET.
 
 [Character Description]: {subject_description}
@@ -588,6 +597,15 @@ OUTPUT: Clean character reference sheet for production use.
         
         # 构建纯粹的三视图提示词
         prompt = f"""
+⚠️⚠️⚠️ CRITICAL LANGUAGE REQUIREMENT ⚠️⚠️⚠️
+
+YOU MUST RESPOND IN ENGLISH ONLY.
+- ALL content MUST be in English
+- ALL descriptions MUST be in English
+- This is NON-NEGOTIABLE for video generation compatibility
+
+═══════════════════════════════════════════════════════════════
+
 Generate a PURE CHARACTER REFERENCE SHEET - Focus ONLY on the character itself.
 
 ═══════════════════════════════════════════════════════════════
@@ -743,87 +761,93 @@ CRITICAL: Generate subject reference sheet strictly based on the provided mood b
 [Description]: {realistic_description}
 """
         
-        # 关键特征 - 强调生物学/物理准确性
+        # 关键特征
         if subject_analysis.key_features:
-            base_prompt += f"\n[Key Features]: {', '.join(subject_analysis.key_features)}, biologically/physically accurate"
+            base_prompt += f"\n[Key Features]: {', '.join(subject_analysis.key_features)}"
         
-        # 情绪板风格融合 - 强调真实感和摄影质量
-        color_palette = ", ".join(mood_board.color_palette) if mood_board.color_palette else "natural, realistic colors"
+        # 情绪板风格融合
+        color_palette = ", ".join(mood_board.color_palette) if mood_board.color_palette else "natural colors"
         
-        # 增强视觉风格指南的真实感
-        enhanced_visual_guide = f"**Photorealistic style, highly detailed texture, realistic anatomy/structure**, {mood_board.visual_style_guide}"
+        # 视觉风格指南
+        visual_guide = mood_board.visual_style_guide
         
-        # 增强光照风格的摄影感
-        enhanced_lighting = f"{mood_board.lighting_style}, studio photography feel"
+        # 光照风格
+        lighting_style = mood_board.lighting_style
         
-        # 增强纹理风格的真实感
-        enhanced_texture = f"**Realistic texture, every detail visible, soft and natural tactile feel**, {mood_board.texture_style}"
+        # 纹理风格
+        texture_style = mood_board.texture_style
         
-        # 增强风格关键词
+        # 风格关键词
         style_keywords_list = mood_board.style_keywords if mood_board.style_keywords else []
-        enhanced_keywords = style_keywords_list + ["**photorealistic**", "**hyper-realistic**", "**8k**", "**detailed photography**"]
-        style_keywords = ", ".join(enhanced_keywords)
+        style_keywords = ", ".join(style_keywords_list)
         
         mood_board_requirements = f"""
 [Mood Board Integration - MANDATORY]:
-- Color Palette: {color_palette} (natural, realistic colors)
-- Visual Style Guide: {enhanced_visual_guide}
-- Lighting Style: {enhanced_lighting}
-- Texture Style: {enhanced_texture}
+- Color Palette: {color_palette}
+- Visual Style Guide: {visual_guide}
+- Lighting Style: {lighting_style}
+- Texture Style: {texture_style}
 - Style Keywords: {style_keywords}
 
 [Style Requirements - MUST FOLLOW]:
-- Apply EXACT color palette: {color_palette} natural patterns
-- Follow lighting approach: {enhanced_lighting}, emphasizing realistic volume
-- Use texture treatment: **Realistic quality, macro photography details**
-- Maintain visual consistency: **Photorealistic style, looks like a photograph of a real subject**
-- Reflect emotional tone: {style_keywords}, **lifelike**
+- Apply EXACT color palette: {color_palette}
+- Follow lighting approach: {lighting_style}
+- Use texture treatment: {texture_style}
+- Maintain visual consistency with mood board
+- Reflect emotional tone: {style_keywords}
+
+⚠️ AVOID REAL PEOPLE:
+❌ DO NOT generate images that look like real, identifiable people
+❌ DO NOT use photorealistic human faces that could be mistaken for real persons
+✓ Use stylized, artistic, or abstract representations of people
+✓ If depicting humans, use clear artistic interpretation
+✓ Prefer non-human subjects or stylized character designs when possible
 """
         
-        # 根据智能分析结果选择布局 - 强调摄影级别
+        # 根据智能分析结果选择布局
         layout_mapping = {
             'character_turnaround': f"""
-[Layout]: Character reference sheet with three views in one image, presented as a professional photographic chart.
+[Layout]: Character reference sheet with three views in one image.
 [View Arrangement]: Front view (center), side view (left), back view (right) of the same character
-[Consistency]: Same individual in all views, consistent proportions, realistic biology/anatomy throughout
+[Consistency]: Same individual in all views, consistent proportions throughout
 """,
             'creature_study': f"""
-[Layout]: Creature study sheet with multiple angles in one image, presented as wildlife photography documentation.
+[Layout]: Creature study sheet with multiple angles in one image.
 [View Arrangement]: Main view (center), side profile (left), detail study (right)
-[Consistency]: Same individual creature from different angles, consistent anatomy and realistic biology
+[Consistency]: Same individual creature from different angles, consistent anatomy
 """,
             'object_technical': f"""
-[Layout]: Technical object sheet with engineering views in one image, presented as product photography.
+[Layout]: Technical object sheet with engineering views in one image.
 [View Arrangement]: Front view (center), side view (left), top view (right), detail view (bottom)
-[Consistency]: Same object from different angles, consistent design and realistic materials
+[Consistency]: Same object from different angles, consistent design
 """,
             'location_overview': f"""
-[Layout]: Location overview sheet with multiple perspectives in one image, presented as architectural photography.
+[Layout]: Location overview sheet with multiple perspectives in one image.
 [View Arrangement]: Main view (center), aerial view (top-left), detail view (bottom-right)
-[Consistency]: Same location from different angles, consistent realistic atmosphere
+[Consistency]: Same location from different angles, consistent atmosphere
 """,
             'vehicle_blueprint': f"""
-[Layout]: Vehicle blueprint sheet with technical views in one image, presented as automotive photography.
+[Layout]: Vehicle blueprint sheet with technical views in one image.
 [View Arrangement]: Side profile (center), front view (left), top view (right)
-[Consistency]: Same vehicle from different angles, consistent realistic design language
+[Consistency]: Same vehicle from different angles, consistent design language
 """,
             'abstract_concept': f"""
-[Layout]: Concept visualization sheet with multiple representations in one image, presented as fine art photography.
+[Layout]: Concept visualization sheet with multiple representations in one image.
 [View Arrangement]: Main representation (center), alternative forms (sides)
-[Consistency]: Same concept expressed consistently with photorealistic aesthetics
+[Consistency]: Same concept expressed consistently
 """
         }
         
         layout_prompt = layout_mapping.get(subject_analysis.reference_layout, layout_mapping['character_turnaround'])
         
-        # 一致性要求 - 强调真实感
+        # 一致性要求
         consistency_requirements = ""
         if subject_analysis.consistency_requirements:
-            consistency_requirements = f"\n[Consistency Requirements]: {', '.join(subject_analysis.consistency_requirements)} + STRICT photorealistic style adherence"
+            consistency_requirements = f"\n[Consistency Requirements]: {', '.join(subject_analysis.consistency_requirements)}"
         else:
-            consistency_requirements = "\n[Consistency Requirements]: STRICT photorealistic style adherence across all views"
+            consistency_requirements = "\n[Consistency Requirements]: Maintain consistent style across all views"
         
-        # 技术要求 - 强调摄影级别质量
+        # 技术要求
         prompt = f"""
 {base_prompt}
 
@@ -834,26 +858,26 @@ CRITICAL: Generate subject reference sheet strictly based on the provided mood b
 {consistency_requirements}
 
 [Technical Requirements]:
-- High resolution **photograph** quality reference sheet (confidence: {subject_analysis.confidence:.2f})
+- High quality reference sheet (confidence: {subject_analysis.confidence:.2f})
 - Clean, professional reference sheet style with NEUTRAL/CLEAN background
-- Consistent studio lighting across all views
-- Clear details and distinctive features with **photographic aesthetics**
+- Consistent lighting across all views
+- Clear details and distinctive features
 - **Clean white or neutral background** (NO distracting environment elements)
-- **National Geographic / BBC Earth level photography quality**
+- Professional quality
 - Focus on subject details, not environment
 
 MANDATORY Style Integration:
-- Color Harmony: Use ONLY natural colors: {color_palette}
-- Lighting Direction: Follow mood board lighting: {enhanced_lighting}
-- Surface Treatment: Apply mood board textures: **Real material/surface quality**
-- Visual Language: Maintain mood board guide: **Photography**
-- Emotional Resonance: Reflect mood keywords: {style_keywords}, **lifelike**
+- Color Harmony: Use colors from palette: {color_palette}
+- Lighting Direction: Follow mood board lighting: {lighting_style}
+- Surface Treatment: Apply mood board textures: {texture_style}
+- Visual Language: Maintain mood board guide: {visual_guide}
+- Emotional Resonance: Reflect mood keywords: {style_keywords}
 
-Professional photographic reference sheet showing multiple views with STRICT realistic style consistency and features.
+Professional reference sheet showing multiple views with consistent style and features.
 
 Technical Parameters:
-- style_tags: photorealistic reference sheet, hyper-realistic, 8k, highly detailed texture, professional photography, studio lighting, {style_keywords}
-- negative: **anime, cartoon, animated, illustration, drawing, painting, 2d, sketching, stylized, semi-realistic, cel-shading, thick lines, artistic interpretation, non-photographic**
+- style_tags: reference sheet, high quality, detailed, professional, {style_keywords}
+- negative: low quality, blurry, distorted, ugly, bad composition, messy background
 """
         
         return prompt.strip()

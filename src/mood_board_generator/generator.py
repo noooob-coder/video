@@ -140,6 +140,15 @@ class MoodBoardGenerator(IGenerator):
         # 生成一张贴合剧本的情绪板图像
         # 基于剧本内容和风格指南生成提示词
         prompt = f"""
+⚠️⚠️⚠️ CRITICAL LANGUAGE REQUIREMENT ⚠️⚠️⚠️
+
+YOU MUST RESPOND IN ENGLISH ONLY.
+- ALL content MUST be in English
+- ALL descriptions MUST be in English
+- This is NON-NEGOTIABLE for video generation compatibility
+
+═══════════════════════════════════════════════════════════════
+
 Create a comprehensive mood board image that captures the visual style and atmosphere for the following script.
 
 SCRIPT INFORMATION:
@@ -179,35 +188,33 @@ COMPOSITION GUIDELINES:
 - Ensure all elements work together cohesively
 
 ═══════════════════════════════════════════════════════════════
-CRITICAL: PHOTOREALISTIC STYLE ONLY
+CRITICAL: VISUAL STYLE REQUIREMENTS
 ═══════════════════════════════════════════════════════════════
 
-STYLE REQUIREMENTS (MANDATORY):
-✓ Photorealistic, cinema-quality imagery
-✓ Real-world photography aesthetic
-✓ Natural lighting and authentic materials
-✓ Professional cinematography references
-✓ Realistic textures and surfaces
+STYLE REQUIREMENTS:
+✓ Cinema-quality imagery
+✓ Professional production aesthetic
+✓ Follow the specified visual style from the script
+✓ Maintain consistency with the narrative tone
+✓ High-quality visual references
 
-❌ FORBIDDEN STYLES (DO NOT USE):
-❌ Anime, manga, or Japanese animation style
-❌ Cartoon, animated, or illustrated look
-❌ 2D, cel-shaded, or flat rendering
-❌ Stylized, semi-realistic, or artistic interpretation
-❌ Thick outlines, comic book style, or graphic novel aesthetic
-❌ Non-photographic rendering
-❌ Digital art or concept art style
+⚠️ AVOID REAL PEOPLE:
+❌ DO NOT generate images that look like real, identifiable people
+❌ DO NOT use photorealistic human faces that could be mistaken for real persons
+✓ Use stylized, artistic, or abstract representations of people
+✓ If depicting humans, use clear artistic interpretation
+✓ Prefer environmental shots, objects, or non-human subjects when possible
 
 OUTPUT FORMAT:
 A professional mood board that serves as a comprehensive visual reference including:
-- Scene environments and architectural elements (photorealistic)
-- Key objects, props, and set pieces (photorealistic)
-- Color schemes and lighting examples (from real photography)
-- Texture and material samples (realistic)
-- Overall atmospheric mood and tone (cinematic, photorealistic)
+- Scene environments and architectural elements
+- Key objects, props, and set pieces
+- Color schemes and lighting examples
+- Texture and material samples
+- Overall atmospheric mood and tone (cinematic)
 
-Style: professional mood board, photorealistic visual reference sheet, cinema photography, scene design, prop design, color palette, atmospheric reference, cinematic lighting, high quality, detailed, realistic photography
-Negative: anime, cartoon, illustration, drawing, painting, 2d art, stylized, non-photographic
+Style: professional mood board, visual reference sheet, cinema photography, scene design, prop design, color palette, atmospheric reference, cinematic lighting, high quality, detailed
+Negative: low quality, blurry, distorted, ugly, bad composition
 """
         
         image_filename = f"{timestamp}_mood_board.png"

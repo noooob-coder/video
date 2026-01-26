@@ -17,6 +17,13 @@ class ReviewStatus(str, Enum):
 # Hero Frame Pipeline 核心模型
 # ===========================================
 
+class FullScript(BaseModel):
+    """完整剧本（Stage 1a）"""
+    theme: str = Field(..., description="主题")
+    visual_style: Optional[str] = Field(default=None, description="视觉风格")
+    content: str = Field(..., description="完整剧本内容（prose格式）")
+
+
 class CharacterView(BaseModel):
     """角色三视图"""
     character_view_path: Optional[str] = Field(default=None, description="三视图图像路径（包含正面、侧面、背面视图的单张图像）")

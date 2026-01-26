@@ -4,22 +4,21 @@
 
 本项目是一个基于AI的自动化视频生成系统，使用多个先进AI模型，实现从剧本到视频的全流程专业级生成。
 
-### 🚀 当前推荐：带编号九宫格工作流（v3.6 + CRAG）
+### 🚀 当前工作流：Hero Frame Pipeline（v3.6 + CRAG）
 
 ```
-剧本(9镜头+CRAG) → 情绪板+三视图 → 直接生成带编号九宫格 → 提取并高清化 → 9个视频 → 合并(moviepy)
-     ↓                  ↓                    ↓                  ↓            ↓           ↓
- CRAG知识增强      视觉基础建立      整体生成(KF1-KF9)      AI识别提取    独立视频   Python合并
+剧本(9镜头+CRAG) → 器材选择 → 情绪板生成 → 三视图生成 → 逐个生成英雄帧 → 9个视频 → 合并(moviepy)
+     ↓              ↓           ↓            ↓              ↓            ↓           ↓
+ CRAG知识增强   专业器材配置  视觉风格基础  主体外观参考   高清关键帧    独立视频   Python合并
 ```
 
 **核心特点**：
 - **CRAG 知识增强**：剧本生成使用知识检索，质量更高
-- **直接生成**：基于情绪板和三视图直接生成九宫格，信息传递更直接
-- **整体连贯性**：一次生成包含9个镜头的九宫格，确保整体视觉风格统一
-- **清晰编号**：每个小图都有清晰的编号标签（KF1-KF9）
-- **智能提取**：nanobanana识别编号并依次提取每个小图
-- **高清化处理**：每个小图被放大并高清化，移除标签
-- **两全其美**：既保证整体连贯性，又保证单帧高清质量
+- **专业器材配置**：自动选择合适的摄影器材（相机、镜头、光圈等）
+- **智能主体分析**：自动检测剧本中的主体类型（角色/物体/场所等）
+- **三视图参考**：为主体生成摄影级真实感的三视图
+- **逐个生成英雄帧**：每个镜头独立生成高清关键帧，基于情绪板和三视图
+- **视觉连续性**：每个英雄帧包含前一个镜头的上下文，保持连贯性
 - **moviepy合并**：使用Python库替代ffmpeg命令行，更易集成
 
 ## 核心功能
@@ -67,18 +66,21 @@
 - **摄影级真实感**: 强调photorealistic、8k、National Geographic级别质量
 - **多图生图**: 基于情绪板图片生成风格一致的三视图
 
-### 4. 带编号九宫格生成模块 🎨 (v3.6 - 当前推荐)
-- **LabeledGridGenerator**: 
-  - **直接生成带编号九宫格**: 基于情绪板和三视图直接生成包含9个16:9小图的九宫格
-  - **清晰编号标签**: 每个小图都有KF1-KF9标签（左上角）
-  - **整体连贯性**: 一次生成确保9个镜头视觉风格统一
-  - **智能提取**: nanobanana识别编号并依次提取
-  - **高清化处理**: 每个小图被放大并高清化，移除标签
+### 4. 英雄帧生成模块 🎨 (v3.6 - 当前使用)
+- **HeroFrameGenerator**: 
+  - **逐个生成英雄帧**: 每个镜头独立生成高清关键帧（1920x1080或更高）
+  - **基于情绪板和三视图**: 确保视觉风格统一和主体外观一致
+  - **视觉连续性**: 每个英雄帧包含前一个镜头的上下文信息
+  - **高质量控制**: 每个镜头都可以独立优化和调整
   - **完整数据流** ✨
-    - 使用完整的镜头元数据（Subject、Environment、Shot Type 等）
+    - 使用完整的镜头元数据（Subject、Environment、Optical Rig 等）
     - 支持 v3.6 Subject & Environment First 架构
     - 使用 8 个关键字段：Subject、Environment、Subject-Environment Relationship、Optical Rig、Tri-Axis Movement、Narrative Intent、Visual Description、Visual Style
     - **不使用的字段**（仅用于视频生成）：Duration、End Frame Intention、Sound Design、Director's Note
+  
+- **LabeledGridGenerator** (备选方案):
+  - 带编号九宫格生成方式（详见 docs/labeled_grid_workflow.md）
+  - 可通过配置启用：`use_labeled_grid=True`
 
 ### 5. 视频生成模块 🎬
 - **NewVideoGenerator**: 9个独立视频生成
@@ -95,12 +97,12 @@
   - **器材模拟**: 使用 Camera Rig 参数模拟真实摄影器材效果
 
 ### 6. 流水线模块 🚀
-- **HeroFramePipeline** (v3.6 - 当前推荐): 带编号九宫格端到端流水线
+- **HeroFramePipeline** (v3.6 - 当前使用): 英雄帧端到端流水线
   - **CRAG 集成**: 剧本生成使用知识检索增强
-  - **直接生成**: 基于情绪板和三视图直接生成九宫格
-  - **带编号九宫格**: 一次生成整体九宫格，确保连贯性
-  - **智能提取**: AI识别编号并提取高清化
-  - **两全其美**: 既保证整体连贯性，又保证单帧高清质量
+  - **专业器材配置**: 自动选择合适的摄影器材
+  - **智能主体分析**: 自动检测并生成主体三视图
+  - **逐个生成英雄帧**: 每个镜头独立生成，质量可控
+  - **视觉连续性**: 每个英雄帧包含前一个镜头的上下文
   - **moviepy集成**: 使用Python库合并视频
   - **配置选项**: 支持启用/禁用 CRAG
 
@@ -113,45 +115,50 @@ video_generate/
 ├── requirements.txt                # 依赖列表（包含moviepy）
 ├── .env.example                    # 环境变量示例
 ├── config/
-│   └── config.yaml                # 配置文件
+│   ├── config.yaml                # 配置文件
+│   └── prompts.yaml               # 提示词配置
 ├── docs/
-│   ├── hero_frame_workflow.md     # 英雄帧工作流详解（v3.2）
-│   ├── script_generation_prompt_v3.5.md # v3.5 Subject & Environment First 提示词结构（v3.5 新增）
-│   ├── tri_axis_camera_movements.md # 三轴运动库（v3.3 新增）
-│   ├── end_frame_intentions.md    # 结束帧意图库（v3.4 新增）
-│   ├── simplified_workflow.md     # 简化版工作流详解（v3.1）
-│   └── camera_movements.md        # 运镜方式库
+│   ├── hero_frame_workflow.md     # 英雄帧工作流详解
+│   ├── labeled_grid_workflow.md   # 带编号九宫格工作流（备选方案）
+│   ├── crag_script_generation.md  # CRAG 知识增强剧本生成
+│   ├── script_generation_prompt_v3.5.md # v3.5 提示词结构
+│   ├── tri_axis_camera_movements.md # 三轴运动库
+│   ├── end_frame_intentions.md    # 结束帧意图库
+│   ├── camera_rig_system.md       # 摄影器材系统
+│   └── README.md                  # 文档索引
 ├── src/
 │   ├── models.py                  # 数据模型
-│   ├── script_generator/          # Step 1: 剧本生成
-│   ├── mood_board_generator/      # Step 2: 情绪板生成
-│   ├── character_view_generator/  # Step 3: 角色三视图生成
-│   ├── labeled_grid_generator/    # Step 4: 带编号九宫格生成（v3.6 推荐）
-│   │   └── generator.py
-│   ├── hero_frame_generator/      # Step 4: 直接生成英雄帧（备用方式）
-│   │   └── generator.py
-│   ├── simplified_grid_generator/ # Step 4-5: 简化版九宫格生成（旧版）
-│   │   └── generator.py
-│   ├── new_video_generator/       # Step 5-6: 视频生成和合并
-│   │   └── generator.py
-│   ├── hero_frame_pipeline/       # 英雄帧流水线（v3.6 推荐）
-│   │   └── pipeline.py
-│   ├── simplified_pipeline/       # 简化版流水线（旧版）
-│   │   └── pipeline.py
-│   ├── utils/
-│   │   └── video_merger.py        # 视频合并工具（moviepy）
-│   └── reviewers/                 # 审核模块
-├── test_code/
-│   ├── test_labeled_grid_workflow.py    # 带编号九宫格工作流测试（推荐）
-│   ├── test_hero_frame_workflow.py      # 直接生成英雄帧工作流测试
-│   └── test_simplified_workflow.py      # 简化版工作流测试（旧版）
-└── outputs/                       # 输出目录
+│   ├── script_generator/          # 剧本生成
+│   │   ├── stage1_conceptual/     # 概念设计
+│   │   └── stage3_script/         # 剧本生成（含CRAG）
+│   ├── camera_rig_selector/       # 摄影器材选择
+│   ├── mood_board_generator/      # 情绪板生成
+│   ├── character_view_generator/  # 角色三视图生成
+│   ├── hero_frame_generator/      # 英雄帧生成（当前使用）
+│   ├── labeled_grid_generator/    # 带编号九宫格生成（备选）
+│   ├── new_video_generator/       # 视频生成和合并
+│   ├── hero_frame_pipeline/       # 英雄帧流水线（当前使用）
+│   ├── core/                      # 核心工具
+│   │   ├── subject_analyzer.py    # 主体分析
+│   │   ├── prompt_builder.py      # 提示词构建
+│   │   ├── image_generator.py     # 图像生成
+│   │   └── video_generator_api.py # 视频生成API
+│   ├── rag/                       # RAG/CRAG 检索
+│   ├── reviewers/                 # 审核模块
+│   └── utils/
+│       ├── video_merger.py        # 视频合并工具（moviepy）
+│       └── grid_splitter.py       # 九宫格拆分工具
+├── data/
+│   └── knowledge_base/            # 知识库（用于CRAG）
+│       └── script_design/         # 剧本设计知识
+├── test_code/                     # 测试代码（不提交git）
+│   └── test_hero_frame_workflow.py
+└── outputs/                       # 输出目录（不提交git）
+    ├── scripts/                   # 剧本输出
     ├── mood_boards/               # 情绪板输出
     ├── character_views/           # 角色三视图输出
     ├── keyframes/
-    │   ├── hero_frames/           # 英雄帧输出（v3.2）
-    │   ├── grids/                 # 九宫格输出（v3.1）
-    │   └── extracted_frames/      # 提取的帧输出（v3.1）
+    │   └── hero_frames/           # 英雄帧输出
     ├── videos/                    # 视频片段输出
     └── final_videos/              # 最终视频输出
 ```
@@ -213,19 +220,18 @@ python main.py
 
 ### 5. 使用示例
 
-#### 方式1: 使用带编号九宫格工作流（v3.6 - 推荐，带 CRAG）
+#### 方式1: 使用 Hero Frame Pipeline（v3.6 - 推荐，带 CRAG）
 
 ```python
 from src.hero_frame_pipeline import HeroFramePipeline, HeroFramePipelineConfig
 import asyncio
 
 async def main():
-    # 创建配置（启用带编号九宫格模式）
+    # 创建配置
     config = HeroFramePipelineConfig(
         enable_rag=True,           # 启用 CRAG 知识增强
         auto_approve=False,
-        max_retry=3,
-        use_labeled_grid=True      # 使用带编号九宫格方式
+        max_retry=3
     )
     
     # 创建流水线
@@ -244,19 +250,23 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-#### 方式2: 运行测试脚本
+#### 方式2: 运行主程序
 
 ```bash
-# 测试带编号九宫格工作流（推荐）
-python test_code/test_labeled_grid_workflow.py
+# 运行主程序（交互式）
+python main.py
+```
 
-# 或测试直接生成英雄帧工作流（备用方式）
+#### 方式3: 运行测试脚本
+
+```bash
+# 测试英雄帧工作流
 python test_code/test_hero_frame_workflow.py
 ```
 
 ## 工作流程详解
 
-### 带编号九宫格工作流（v3.6 + CRAG - 当前推荐）
+### Hero Frame Pipeline 工作流（v3.6 + CRAG - 当前使用）
 
 #### Stage 1: 剧本生成 + CRAG
 - 使用 ScriptGeneratorWithCRAG
@@ -280,49 +290,57 @@ python test_code/test_hero_frame_workflow.py
   - 仅在视频生成阶段使用
   - 参考文档：[结束帧意图库](docs/end_frame_intentions.md)
 
+#### Stage 1.5: 摄影器材选择
+- 基于剧本内容自动选择合适的摄影器材
+- 包括相机机身、镜头系列、焦距、光圈等
+- 为后续生成提供专业的技术规格
+
 #### Stage 2: 情绪板生成
 - 基于剧本主题生成视觉风格指导
 - 生成参考图片
+- 为整个视频提供统一的色彩方案和视觉调性
 
-#### Stage 3: 角色三视图生成
-- 智能分析剧本中的主体
-- 基于情绪板生成摄影级真实感的三视图
-- 强调National Geographic级别质量
+#### Stage 3: 智能主体分析 + 三视图生成
+- **智能主体分析**: 自动检测剧本中的主体类型（角色/物体/场所等）
+- **三视图生成**: 如果有主体，基于情绪板生成摄影级真实感的三视图
+- **器材参数集成**: 三视图生成时使用选定的摄影器材参数
+- **质量标准**: 强调National Geographic级别质量
 
-#### Stage 4: 带编号九宫格工作流
+#### Stage 4: 逐个生成英雄帧
 
-**4a. 直接生成带编号九宫格**
-- **输入**: 情绪板 + 三视图（如果有主体）+ 完整剧本（9个镜头）
-- **输出**: 一张包含9个16:9小图的九宫格
-- **特点**: 
-  - 每个小图都有清晰的编号标签（KF1-KF9）
-  - 一次生成确保整体视觉连贯性
-  - 使用8个关键字段（不包括Duration、End Frame Intention等）
-- **使用的字段**（8个）：
-  - Subject（主体定义）
-  - Environment（环境定义）
-  - Subject-Environment Relationship（主体-环境关系）
-  - Optical Rig（虚拟器材）
-  - Tri-Axis Movement（三轴运动）
-  - Narrative Intent（叙事意图）
-  - Visual Description（视觉描述）
-  - Visual Style（视觉风格）
+**输入**: 
+- 情绪板（视觉风格基础）
+- 三视图（如果有主体，提供外观参考）
+- 完整剧本（9个镜头的详细信息）
+- 前一个镜头的上下文（保持连续性）
 
-**4b. 提取并高清化**
-- **nanobanana识别编号并依次提取**
-- AI识别编号标签（KF1-KF9）
-- 精准提取对应小图
-- 放大到高清分辨率（1920x1080或更高）
-- 移除标签，保留纯净视觉内容
-- 增强细节、清晰度和色彩
-- 最终得到9张高质量英雄帧
-- **不使用的字段**（仅用于视频生成）：
-  - Duration（时长）
-  - End Frame Intention（结束帧意图）
-  - Sound Design（音效设计）
-  - Director's Note（导演备注）
+**处理流程**:
+- 对每个镜头（1-9）依次生成高清英雄帧
+- 每个英雄帧分辨率：1920x1080或更高
+- 包含前一个镜头的上下文信息，确保视觉连续性
 
-#### Stage 5-6: 视频生成和合并
+**使用的字段**（8个）：
+- Subject（主体定义）
+- Environment（环境定义）
+- Subject-Environment Relationship（主体-环境关系）
+- Optical Rig（虚拟器材）
+- Tri-Axis Movement（三轴运动）
+- Narrative Intent（叙事意图）
+- Visual Description（视觉描述）
+- Visual Style（视觉风格）
+
+**输出**: 
+- 9张高质量英雄帧
+- 每个镜头都可以独立优化和调整
+- 保持整体视觉连续性
+
+**不使用的字段**（仅用于视频生成）：
+- Duration（时长）
+- End Frame Intention（结束帧意图）
+- Sound Design（音效设计）
+- Director's Note（导演备注）
+
+#### Stage 5: 视频生成和合并
 - 为每张英雄帧生成独立视频
 - 使用moviepy（Python库）合并视频
 - 自动回退到ffmpeg（如果moviepy不可用）
@@ -455,13 +473,14 @@ MIT License
 
 ## 版本历史
 
-- **v3.6**：带编号九宫格工作流（当前版本）
-  - 新增 LabeledGridGenerator 模块
-  - 基于情绪板和三视图直接生成九宫格
-  - 生成包含编号标签（KF1-KF9）的九宫格
-  - AI识别编号并提取高清化
-  - 既保证整体连贯性，又保证单帧高清质量
-  - 增强的错误处理和降级方案
+- **v3.6**：Hero Frame Pipeline 工作流（当前版本）
+  - 使用 HeroFrameGenerator 逐个生成英雄帧
+  - 集成 CRAG 知识增强剧本生成
+  - 新增摄影器材自动选择（Stage 1.5）
+  - 智能主体分析和三视图生成
+  - 每个英雄帧包含前一个镜头的上下文，保持连续性
+  - 支持 moviepy 视频合并
+  - 备选方案：LabeledGridGenerator（带编号九宫格）
 
 - **v3.5.1**：剧本生成提示词优化
   - 简化剧本生成提示词，移除冗余的 JSON 结构
