@@ -129,9 +129,9 @@ DOCUMENTARY STYLE:
 - Natural progression, not dramatized plot
 
 OUTPUT FORMAT:
-Generate EXACTLY 9 shots in a Markdown table with 13 columns:
+Generate EXACTLY 9 shots in a Markdown table with 14 columns:
 
-| No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Optical Rig | Tri-Axis Movement | Narrative Intent | Visual Description | End Frame Intention | Reference Anchor | Sound Design | Director's Note |
+| No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Optical Rig | Tri-Axis Movement | Narrative Intent | Visual Description | Start Frame Intention | End Frame Intention | Reference Anchor | Sound Design | Director's Note |
 
 CRITICAL:
 - EXACTLY 9 shots (no more, no less)
@@ -161,13 +161,13 @@ REQUIREMENTS:
 6. ALL content in English
 
 OUTPUT:
-A single Markdown table with 13 columns and 9 rows (one for each shot).
+A single Markdown table with 14 columns and 9 rows (one for each shot).
 
-| No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Optical Rig | Tri-Axis Movement | Narrative Intent | Visual Description | End Frame Intention | Reference Anchor | Sound Design | Director's Note |
-|---|---|---|---|---:|---|---|---|---|---|---|---|---|
-| 1 | ... | ... | ... | 6 | ... | ... | ... | ... | ... | ... | ... | ... |
-| ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... |
-| 9 | ... | ... | ... | 6 | ... | ... | ... | ... | ... | ... | ... | ... |
+| No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Optical Rig | Tri-Axis Movement | Narrative Intent | Visual Description | Start Frame Intention | End Frame Intention | Reference Anchor | Sound Design | Director's Note |
+|---|---|---|---|---:|---|---|---|---|---|---|---|---|---|
+| 1 | ... | ... | ... | 6 | ... | ... | ... | ... | ... | ... | ... | ... | ... |
+| ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... |
+| 9 | ... | ... | ... | 6 | ... | ... | ... | ... | ... | ... | ... | ... | ... |
 
 Begin the breakdown now.
 """

@@ -45,125 +45,187 @@ class HeroFrameGenerator:
         script: Script,
         mood_board: MoodBoard,
         character_views: Optional[CharacterView] = None
-    ) -> List[str]:
+    ) -> tuple[List[str], List[str]]:
         """
-        为每个镜头生成英雄帧
-        
-        新逻辑：
-        - 第一张：使用三视图+情绪板+第一分镜剧本
-        - 后续镜头（2-9）：使用三视图+情绪板+当前分镜剧本（包括前一镜头的End Frame Intention）
-        
-        关键：不再使用前一张英雄帧图片作为参考，而是通过End Frame Intention来保持连续性
-        
-        使用完整的镜头元数据（Subject、Environment、Duration 等）
-        
+        为每个镜头生成起始帧和结束帧（双帧模式）
+
+        新逻辑（v5.1 双帧架构）：
+        - 起始帧生成：
+          * 镜头1：使用三视图+情绪板+start_frame_intention
+          * 镜头2-9：使用三视图+情绪板+前一镜头的结束帧图片+start_frame_intention
+        - 结束帧生成：
+          * 所有镜头：使用三视图+情绪板+当前镜头的起始帧图片+end_frame_intention
+
+        使用完整的镜头元数据（Subject、Environment等）
+
         Args:
             script: 剧本（9个镜头）
             mood_board: 情绪板
             character_views: 角色三视图（可选）
-            
+
         Returns:
-            List[str]: 英雄帧图片路径列表
+            tuple[List[str], List[str]]: (起始帧路径列表, 结束帧路径列表)
         """
-        print("开始生成英雄帧...")
+        print("开始生成起始帧和结束帧（双帧模式）...")
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        
+
         # 优先使用结构化镜头数据，fallback 到文本描述
         if script.shots and len(script.shots) >= 9:
             shots = script.shots[:9]
-            print(f"📊 使用结构化镜头数据为{len(shots)}个镜头生成英雄帧")
+            print(f"📊 使用结构化镜头数据为{len(shots)}个镜头生成双帧")
         else:
             # Fallback：使用文本描述创建简单的镜头对象
             shots = script.scenes[:9]
-            print(f"📊 使用文本描述为{len(shots)}个镜头生成英雄帧")
-        
-        hero_frames = []
-        
-        # 为每个镜头生成英雄帧
+            print(f"📊 使用文本描述为{len(shots)}个镜头生成双帧")
+
+        start_frames = []
+        end_frames = []
+
+        # 为每个镜头生成起始帧和结束帧
         for i, shot in enumerate(shots, 1):
-            print(f"\n  📸 生成镜头 {i}/9 的英雄帧...")
-            
-            # 构建提示词
+            print(f"\n  📸 生成镜头 {i}/9 的双帧...")
+
+            # ========== 生成起始帧 ==========
+            print(f"    🎬 生成起始帧...")
+
+            # 构建起始帧提示词和参考图片
             if i == 1:
-                # 第一张：使用三视图+情绪板+第一分镜剧本
-                prompt = self._build_first_hero_frame_prompt(shot, script, mood_board, character_views)
-                reference_image_paths = self._get_reference_images(mood_board, character_views)
+                # 镜头1：使用三视图+情绪板
+                start_prompt = self._build_start_frame_prompt(shot, script, mood_board, character_views, is_first_shot=True)
+                start_reference_images = self._get_reference_images(mood_board, character_views)
             else:
-                # 后续镜头（2-9）：使用三视图+情绪板+当前分镜剧本（包括前一镜头的End Frame Intention）
-                prev_shot = shots[i - 2]  # 获取前一个镜头
-                prompt = self._build_sequential_hero_frame_prompt(shot, i, script, prev_shot, mood_board, character_views)
-                reference_image_paths = self._get_reference_images(mood_board, character_views)
-            
-            # 输出文件名
-            hero_frame_filename = f"{timestamp}_shot_{i:02d}_hero.png"
-            hero_frame_path = self.hero_frames_dir / hero_frame_filename
-            
+                # 镜头2-9：使用三视图+情绪板+前一镜头的结束帧
+                prev_end_frame = end_frames[i - 2]  # 前一镜头的结束帧
+                start_prompt = self._build_start_frame_prompt(shot, script, mood_board, character_views, is_first_shot=False)
+                start_reference_images = self._get_reference_images(mood_board, character_views, additional_image=prev_end_frame)
+
+            # 生成起始帧
+            start_frame_filename = f"{timestamp}_shot_{i:02d}_start.png"
+            start_frame_path = self.hero_frames_dir / start_frame_filename
+
             try:
-                # 根据参考图片数量选择生成方法
-                if len(reference_image_paths) >= 2:
-                    images = self.image_generator.generate_with_multiple_references(
-                        prompt=prompt,
-                        reference_image_paths=reference_image_paths,
-                        output_path=str(hero_frame_path),
-                        n=1
-                    )
-                elif len(reference_image_paths) == 1:
-                    images = self.image_generator.generate_with_reference(
-                        prompt=prompt,
-                        reference_image_path=reference_image_paths[0],
-                        output_path=str(hero_frame_path),
-                        n=1
-                    )
-                else:
-                    images = self.image_generator.generate(
-                        prompt=prompt,
-                        output=str(hero_frame_path),
-                        n=1
-                    )
-                
-                if not images or len(images) == 0:
-                    raise ValueError(f"镜头{i}英雄帧生成失败")
-                
-                print(f"    ✓ 镜头{i}英雄帧生成成功: {hero_frame_filename}")
-                hero_frames.append(str(hero_frame_path))
-                
+                start_frame = self._generate_single_frame(
+                    prompt=start_prompt,
+                    reference_images=start_reference_images,
+                    output_path=start_frame_path,
+                    frame_type="起始帧"
+                )
+                start_frames.append(start_frame)
+                print(f"    ✓ 起始帧生成成功: {start_frame_filename}")
             except Exception as e:
-                print(f"    ❌ 镜头{i}英雄帧生成失败: {e}")
+                print(f"    ❌ 起始帧生成失败: {e}")
                 raise
-        
-        print(f"\n✓ 所有英雄帧生成完成，共{len(hero_frames)}张")
-        return hero_frames
+
+            # ========== 生成结束帧 ==========
+            print(f"    🎬 生成结束帧...")
+
+            # 所有镜头：使用三视图+情绪板+当前镜头的起始帧
+            end_prompt = self._build_end_frame_prompt(shot, script, mood_board, character_views)
+            end_reference_images = self._get_reference_images(mood_board, character_views, additional_image=start_frame)
+
+            # 生成结束帧
+            end_frame_filename = f"{timestamp}_shot_{i:02d}_end.png"
+            end_frame_path = self.hero_frames_dir / end_frame_filename
+
+            try:
+                end_frame = self._generate_single_frame(
+                    prompt=end_prompt,
+                    reference_images=end_reference_images,
+                    output_path=end_frame_path,
+                    frame_type="结束帧"
+                )
+                end_frames.append(end_frame)
+                print(f"    ✓ 结束帧生成成功: {end_frame_filename}")
+            except Exception as e:
+                print(f"    ❌ 结束帧生成失败: {e}")
+                raise
+
+        print(f"\n✓ 所有双帧生成完成：{len(start_frames)}个起始帧 + {len(end_frames)}个结束帧")
+        return start_frames, end_frames
 
     def _get_reference_images(
         self,
         mood_board: MoodBoard,
-        character_views: Optional[CharacterView] = None
+        character_views: Optional[CharacterView] = None,
+        additional_image: Optional[str] = None
     ) -> List[str]:
         """
-        获取参考图片（三视图和情绪板）
-        
-        优先级：三视图 + 情绪板
-        
+        获取参考图片（三视图、情绪板、额外图片）
+
+        优先级：三视图 + 情绪板 + 额外图片（如前一帧）
+
         Args:
             mood_board: 情绪板
             character_views: 角色三视图（可选）
-            
+            additional_image: 额外参考图片路径（如前一镜头的结束帧或当前镜头的起始帧）
+
         Returns:
             List[str]: 参考图片路径列表
         """
         reference_image_paths = []
-        
+
         # 添加角色三视图（优先）
         if character_views and character_views.character_view_path and Path(character_views.character_view_path).exists():
             reference_image_paths.append(character_views.character_view_path)
             print(f"    📸 使用角色三视图作为参考")
-        
+
         # 添加情绪板
         if mood_board and hasattr(mood_board, 'mood_board_path') and mood_board.mood_board_path and Path(mood_board.mood_board_path).exists():
             reference_image_paths.append(mood_board.mood_board_path)
             print(f"    🎨 使用情绪板作为参考")
-        
+
+        # 添加额外参考图片（如前一帧）
+        if additional_image and Path(additional_image).exists():
+            reference_image_paths.append(additional_image)
+            print(f"    🖼️  使用额外参考图片: {Path(additional_image).name}")
+
         return reference_image_paths
+
+    def _generate_single_frame(
+        self,
+        prompt: str,
+        reference_images: List[str],
+        output_path: Path,
+        frame_type: str = "帧"
+    ) -> str:
+        """
+        生成单个帧图片
+
+        Args:
+            prompt: 提示词
+            reference_images: 参考图片列表
+            output_path: 输出路径
+            frame_type: 帧类型（用于日志）
+
+        Returns:
+            str: 生成的图片路径
+        """
+        # 根据参考图片数量选择生成方法
+        if len(reference_images) >= 2:
+            images = self.image_generator.generate_with_multiple_references(
+                prompt=prompt,
+                reference_image_paths=reference_images,
+                output_path=str(output_path),
+                n=1
+            )
+        elif len(reference_images) == 1:
+            images = self.image_generator.generate_with_reference(
+                prompt=prompt,
+                reference_image_path=reference_images[0],
+                output_path=str(output_path),
+                n=1
+            )
+        else:
+            images = self.image_generator.generate(
+                prompt=prompt,
+                output=str(output_path),
+                n=1
+            )
+
+        if not images or len(images) == 0:
+            raise ValueError(f"{frame_type}生成失败")
+
+        return str(output_path)
 
     def _build_first_hero_frame_prompt(
         self,
@@ -334,6 +396,25 @@ STYLE REQUIREMENT:
             visual_style_text = f"\nVISUAL STYLE: {script.visual_style}"
         
         prompt = f"""
+🚨🚨🚨 CRITICAL: GENERATE ONLY ONE SINGLE UNIFIED IMAGE 🚨🚨🚨
+
+YOU MUST GENERATE:
+✓ ONE single cinematic frame
+✓ ONE unified scene from ONE camera angle
+✓ ONE moment in time, ONE perspective
+
+YOU MUST NOT GENERATE:
+❌ NO split-screen layouts (上下分割/左右分割)
+❌ NO multiple panels or views
+❌ NO before/after comparisons
+❌ NO storyboard layouts
+❌ NO divided compositions
+❌ NO multiple perspectives in one image
+
+THINK: This is a SINGLE FRAME from a movie, NOT a comparison or storyboard.
+
+═══════════════════════════════════════════════════════════════
+
 ⚠️⚠️⚠️ ABSOLUTE PRIORITY: STYLE CONSISTENCY ⚠️⚠️⚠️
 
 {style_enforcement_text}
@@ -717,6 +798,25 @@ CONTINUITY REQUIREMENTS:
 """
         
         prompt = f"""
+🚨🚨🚨 CRITICAL: GENERATE ONLY ONE SINGLE UNIFIED IMAGE 🚨🚨🚨
+
+YOU MUST GENERATE:
+✓ ONE single cinematic frame
+✓ ONE unified scene from ONE camera angle
+✓ ONE moment in time, ONE perspective
+
+YOU MUST NOT GENERATE:
+❌ NO split-screen layouts (上下分割/左右分割)
+❌ NO multiple panels or views
+❌ NO before/after comparisons
+❌ NO storyboard layouts
+❌ NO divided compositions
+❌ NO multiple perspectives in one image
+
+THINK: This is a SINGLE FRAME from a movie, NOT a comparison or storyboard.
+
+═══════════════════════════════════════════════════════════════
+
 ⚠️⚠️⚠️ ABSOLUTE PRIORITY: STYLE CONSISTENCY ⚠️⚠️⚠️
 
 {style_enforcement_text}
@@ -907,3 +1007,291 @@ Generate a single, professional hero frame that:
 """
         
         return prompt.strip()
+
+    def _build_start_frame_prompt(
+        self,
+        shot: dict,
+        script: Script,
+        mood_board: MoodBoard,
+        character_views: Optional[CharacterView] = None,
+        is_first_shot: bool = False
+    ) -> str:
+        """
+        构建起始帧的提示词（v5.1 双帧架构）
+
+        使用字段：
+        - Subject
+        - Environment
+        - Subject-Environment Relationship
+        - Optical Rig
+        - Visual Description
+        - Start Frame Intention ⭐ 核心字段
+        - Visual Style (from MoodBoard)
+
+        Args:
+            shot: 镜头信息（ShotData 或 dict）
+            script: 完整剧本
+            mood_board: 情绪板
+            character_views: 角色三视图（可选）
+            is_first_shot: 是否为第一个镜头
+
+        Returns:
+            str: 英文提示词
+        """
+        # 提取镜头数据
+        subject = getattr(shot, 'subject', shot.get('subject', '')) if isinstance(shot, dict) else getattr(shot, 'subject', '')
+        environment = getattr(shot, 'environment', shot.get('environment', '')) if isinstance(shot, dict) else getattr(shot, 'environment', '')
+        subject_env_relationship = getattr(shot, 'subject_environment_relationship', shot.get('subject_environment_relationship', '')) if isinstance(shot, dict) else getattr(shot, 'subject_environment_relationship', '')
+        optical_rig = getattr(shot, 'optical_rig', shot.get('optical_rig', '')) if isinstance(shot, dict) else getattr(shot, 'optical_rig', '')
+        visual_description = getattr(shot, 'visual_description', shot.get('visual_description', '')) if isinstance(shot, dict) else getattr(shot, 'visual_description', '')
+        start_frame_intention = getattr(shot, 'start_frame_intention', shot.get('start_frame_intention', '')) if isinstance(shot, dict) else getattr(shot, 'start_frame_intention', '')
+
+        # 构建摄影器材参数
+        camera_rig_text = self._build_camera_rig_text(script)
+
+        # 构建情绪板信息
+        mood_board_text = self._build_mood_board_text(mood_board)
+
+        # 构建角色信息和风格强制要求
+        character_text, style_enforcement_text = self._build_character_and_style_text(character_views)
+
+        # 构建提示词
+        prompt = f"""
+{style_enforcement_text}
+
+TASK: Generate a START FRAME for this shot.
+
+This is a STATIC IMAGE representing the BEGINNING STATE of the shot.
+
+SHOT SPECIFICATIONS:
+
+Subject:
+{subject}
+
+Environment:
+{environment}
+
+Subject-Environment Relationship:
+{subject_env_relationship}
+
+Optical Rig:
+{optical_rig}
+
+Visual Description (Three-Layer Depth):
+{visual_description}
+
+START FRAME INTENTION (PRIMARY GUIDANCE):
+{start_frame_intention}
+
+{mood_board_text}
+{character_text}
+{camera_rig_text}
+
+REFERENCE PRIORITY ORDER:
+1. CHARACTER REFERENCE (if provided) - ABSOLUTE PRIORITY for character appearance
+2. START FRAME INTENTION - Defines the exact state at the beginning of this shot
+3. MOOD BOARD - Overall visual style, color palette, and atmosphere
+4. CAMERA RIG - Technical specifications for authentic equipment simulation
+
+CRITICAL REQUIREMENTS:
+✓ This is a STATIC FRAME - capture ONE moment in time
+✓ Follow Start Frame Intention EXACTLY - it defines subject state, environment state, focus, composition, depth of field
+✓ Use Visual Description for three-layer depth structure (Foreground/Middle Ground/Background)
+✓ Apply Optical Rig specifications for camera simulation
+✓ Maintain photorealistic, cinema-quality aesthetic
+
+OUTPUT:
+Generate a single, professional start frame that captures the exact beginning state of this shot.
+"""
+
+        return prompt.strip()
+
+    def _build_end_frame_prompt(
+        self,
+        shot: dict,
+        script: Script,
+        mood_board: MoodBoard,
+        character_views: Optional[CharacterView] = None
+    ) -> str:
+        """
+        构建结束帧的提示词（v5.1 双帧架构）
+
+        使用字段：
+        - Subject
+        - Environment
+        - Subject-Environment Relationship
+        - Optical Rig
+        - Visual Description
+        - End Frame Intention ⭐ 核心字段
+        - Visual Style (from MoodBoard)
+
+        Args:
+            shot: 镜头信息（ShotData 或 dict）
+            script: 完整剧本
+            mood_board: 情绪板
+            character_views: 角色三视图（可选）
+
+        Returns:
+            str: 英文提示词
+        """
+        # 提取镜头数据
+        subject = getattr(shot, 'subject', shot.get('subject', '')) if isinstance(shot, dict) else getattr(shot, 'subject', '')
+        environment = getattr(shot, 'environment', shot.get('environment', '')) if isinstance(shot, dict) else getattr(shot, 'environment', '')
+        subject_env_relationship = getattr(shot, 'subject_environment_relationship', shot.get('subject_environment_relationship', '')) if isinstance(shot, dict) else getattr(shot, 'subject_environment_relationship', '')
+        optical_rig = getattr(shot, 'optical_rig', shot.get('optical_rig', '')) if isinstance(shot, dict) else getattr(shot, 'optical_rig', '')
+        visual_description = getattr(shot, 'visual_description', shot.get('visual_description', '')) if isinstance(shot, dict) else getattr(shot, 'visual_description', '')
+        end_frame_intention = getattr(shot, 'end_frame_intention', shot.get('end_frame_intention', '')) if isinstance(shot, dict) else getattr(shot, 'end_frame_intention', '')
+
+        # 构建摄影器材参数
+        camera_rig_text = self._build_camera_rig_text(script)
+
+        # 构建情绪板信息
+        mood_board_text = self._build_mood_board_text(mood_board)
+
+        # 构建角色信息和风格强制要求
+        character_text, style_enforcement_text = self._build_character_and_style_text(character_views)
+
+        # 构建提示词
+        prompt = f"""
+{style_enforcement_text}
+
+TASK: Generate an END FRAME for this shot.
+
+This is a STATIC IMAGE representing the ENDING STATE of the shot.
+
+SHOT SPECIFICATIONS:
+
+Subject:
+{subject}
+
+Environment:
+{environment}
+
+Subject-Environment Relationship:
+{subject_env_relationship}
+
+Optical Rig:
+{optical_rig}
+
+Visual Description (Three-Layer Depth):
+{visual_description}
+
+END FRAME INTENTION (PRIMARY GUIDANCE):
+{end_frame_intention}
+
+{mood_board_text}
+{character_text}
+{camera_rig_text}
+
+REFERENCE PRIORITY ORDER:
+1. CHARACTER REFERENCE (if provided) - ABSOLUTE PRIORITY for character appearance
+2. START FRAME IMAGE (provided as reference) - Maintain visual continuity within this shot
+3. END FRAME INTENTION - Defines the exact state at the end of this shot
+4. MOOD BOARD - Overall visual style, color palette, and atmosphere
+5. CAMERA RIG - Technical specifications for authentic equipment simulation
+
+CRITICAL REQUIREMENTS:
+✓ This is a STATIC FRAME - capture ONE moment in time
+✓ Follow End Frame Intention EXACTLY - it defines subject state, environment state, focus, composition, depth of field
+✓ Maintain visual continuity with the start frame (provided as reference image)
+✓ Use Visual Description for three-layer depth structure (Foreground/Middle Ground/Background)
+✓ Apply Optical Rig specifications for camera simulation
+✓ Maintain photorealistic, cinema-quality aesthetic
+
+OUTPUT:
+Generate a single, professional end frame that captures the exact ending state of this shot while maintaining continuity with the start frame.
+"""
+
+        return prompt.strip()
+
+    def _build_camera_rig_text(self, script: Script) -> str:
+        """构建摄影器材文本"""
+        camera_rig_text = ""
+        if script.camera_rig:
+            camera_rig_text = f"\n\nCAMERA RIG SPECIFICATIONS:\n"
+            camera_rig_text += f"- Camera: {script.camera_rig.camera}\n"
+            camera_rig_text += f"- Lens: {', '.join(script.camera_rig.lens)}\n"
+            if script.camera_rig.film_stock:
+                camera_rig_text += f"- Film Stock: {script.camera_rig.film_stock}\n"
+            if script.camera_rig.focal_length:
+                camera_rig_text += f"- Focal Length: {script.camera_rig.focal_length}\n"
+            if script.camera_rig.aperture:
+                camera_rig_text += f"- Aperture: {script.camera_rig.aperture}\n"
+            camera_rig_text += f"- Aspect Ratio: {script.camera_rig.aspect_ratio}\n"
+            if script.camera_rig.shutter:
+                camera_rig_text += f"- Shutter: {script.camera_rig.shutter}\n"
+            if script.camera_rig.texture:
+                camera_rig_text += f"- Texture: {', '.join(script.camera_rig.texture)}\n"
+        return camera_rig_text
+
+    def _build_mood_board_text(self, mood_board: MoodBoard) -> str:
+        """构建情绪板文本"""
+        mood_board_text = ""
+        if mood_board:
+            mood_board_text = f"\n\nMOOD BOARD REFERENCE:\n"
+            if hasattr(mood_board, 'visual_style_guide'):
+                mood_board_text += f"- Visual Style: {mood_board.visual_style_guide}\n"
+            if hasattr(mood_board, 'lighting_style'):
+                mood_board_text += f"- Lighting Style: {mood_board.lighting_style}\n"
+            if hasattr(mood_board, 'color_palette'):
+                mood_board_text += f"- Color Palette: {', '.join(mood_board.color_palette)}\n"
+        return mood_board_text
+
+    def _build_character_and_style_text(self, character_views: Optional[CharacterView] = None) -> tuple[str, str]:
+        """构建角色信息和风格强制要求文本"""
+        character_text = ""
+        style_enforcement_text = ""
+
+        if character_views:
+            if character_views.is_anime_style:
+                style_enforcement_text = """
+STYLE ENFORCEMENT (ANIME/MANGA):
+✓ Anime or manga visual style
+✓ Stylized character design
+✓ Expressive features and proportions
+✓ Consistent with Japanese animation aesthetic
+"""
+                character_text = f"\n\nCHARACTER REFERENCE (ANIME STYLE):\n"
+                character_text += f"THE FIRST REFERENCE IMAGE IS THE CHARACTER REFERENCE - THIS IS YOUR PRIMARY TEMPLATE.\n\n"
+                character_text += f"MANDATORY REQUIREMENTS:\n"
+                character_text += f"✓ COPY the character's face EXACTLY from the reference image\n"
+                character_text += f"✓ COPY the character's hair style and color EXACTLY\n"
+                character_text += f"✓ COPY the character's clothing EXACTLY\n"
+                character_text += f"✓ MAINTAIN anime/manga style throughout\n\n"
+                character_text += f"IF THERE IS ANY CONFLICT, THE CHARACTER REFERENCE WINS.\n"
+            else:
+                style_enforcement_text = """
+STYLE ENFORCEMENT (PHOTOREALISTIC):
+✓ Photorealistic, cinema-quality imagery
+✓ Real-world photography aesthetic
+✓ Natural lighting and materials
+✓ Authentic camera simulation
+
+❌ FORBIDDEN STYLES (DO NOT USE):
+❌ Anime, manga, or Japanese animation style
+❌ Cartoon, animated, or illustrated look
+❌ 2D, cel-shaded, or flat rendering
+"""
+                character_text = f"\n\nCHARACTER REFERENCE (PHOTOREALISTIC STYLE):\n"
+                character_text += f"THE FIRST REFERENCE IMAGE IS THE CHARACTER REFERENCE - THIS IS YOUR PRIMARY TEMPLATE.\n\n"
+                character_text += f"MANDATORY REQUIREMENTS:\n"
+                character_text += f"✓ COPY the character's face EXACTLY from the reference image\n"
+                character_text += f"✓ COPY the character's hair style and color EXACTLY\n"
+                character_text += f"✓ COPY the character's clothing EXACTLY\n"
+                character_text += f"✓ MAINTAIN photorealistic style throughout\n\n"
+                character_text += f"IF THERE IS ANY CONFLICT, THE CHARACTER REFERENCE WINS.\n"
+        else:
+            style_enforcement_text = """
+STYLE ENFORCEMENT (PHOTOREALISTIC):
+✓ Photorealistic, cinema-quality imagery
+✓ Real-world photography aesthetic
+✓ Natural lighting and materials
+✓ Authentic camera simulation
+
+❌ FORBIDDEN STYLES (DO NOT USE):
+❌ Anime, manga, or Japanese animation style
+❌ Cartoon, animated, or illustrated look
+❌ 2D, cel-shaded, or flat rendering
+"""
+
+        return character_text, style_enforcement_text

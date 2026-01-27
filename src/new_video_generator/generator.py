@@ -15,6 +15,7 @@ from ..models import Script, FinalVideo, ReviewStatus
 from ..core.video_generator_api import VideoGeneratorAPI
 from ..utils.video_merger import VideoMerger
 from ..utils.content_filter import ContentFilter
+from .compact_prompt_builder import CompactPromptBuilder
 
 
 class NewVideoGenerator:
@@ -576,71 +577,28 @@ QUALITY REQUIREMENTS:
 
     def _build_video_prompt(self, shot: dict, shot_number: int, script: Script, is_transition: bool = False) -> str:
         """
-        构建视频生成提示词
-        
+        构建视频生成提示词（使用浓缩版）
+
         Args:
             shot: 镜头信息（ShotData 对象或 dict）
             shot_number: 镜头编号
             script: 剧本
             is_transition: 是否是首尾帧约束模式
-            
+
         Returns:
             str: 视频生成提示词
         """
-        prompt = f"""⚠️⚠️⚠️ CRITICAL LANGUAGE REQUIREMENT ⚠️⚠️⚠️
+        # 使用浓缩版提示词构建器
+        prompt = CompactPromptBuilder.build_video_prompt(shot, shot_number, script, is_transition)
 
-YOU MUST RESPOND IN ENGLISH ONLY.
-- ALL content MUST be in English
-- ALL descriptions MUST be in English
-- This is NON-NEGOTIABLE for video generation compatibility
-
-═══════════════════════════════════════════════════════════════
-
-Generate a professional cinematic video for Shot {shot_number}/9.
-"""
-        
-        # 如果是首尾帧约束模式，明确说明
-        if is_transition:
-            prompt += "\n⚠️ CRITICAL: START-END FRAME CONSTRAINT MODE"
-            prompt += "\n- You are provided with TWO keyframes: START frame and END frame"
-            prompt += "\n- MUST generate smooth transition video BETWEEN these two frames"
-            prompt += "\n- START frame: Initial state of the shot"
-            prompt += "\n- END frame: Final state of the shot (based on End Frame Intention)"
-            prompt += "\n- Your task: Create natural, smooth motion from START to END"
-            prompt += "\n- Preserve visual consistency: lighting, style, character appearance"
-            prompt += "\n- Follow the camera movement and narrative intent to guide the transition"
-            prompt += "\n"
-        
-        # 1. 主题和视觉风格
-        prompt += f"\nSTORY THEME: {script.theme}"
-        if script.visual_style:
-            prompt += f"\nVISUAL STYLE: {script.visual_style}"
-        
-        # 2. 视觉内容
-        prompt += self._add_visual_content_section(shot)
-        
-        # 3. 摄像机运动和叙事意图
-        prompt += self._add_camera_movement_section(shot, is_transition)
-        
-        # 4. 导演备注
-        prompt += self._add_director_note_section(shot)
-        
-        # 5. 摄影器材
-        prompt += self._add_camera_rig_section(script)
-        
-        # 6. 质量要求
-        prompt += self._add_quality_requirements(is_transition)
-        
-        # 7. 内容安全检查和过滤（知名人物检测）
+        # 内容安全检查和过滤（知名人物检测）
         is_safe, found_words = self.content_filter.check_content(prompt)
         if not is_safe:
             print(f"    ⚠️ 检测到敏感内容: {', '.join(found_words)}")
             original_prompt = prompt
             prompt = self.content_filter.suggest_alternatives(prompt)
             print(f"    🔄 已自动替换敏感内容")
-            print(f"    📝 原始提示词片段: {original_prompt[:100]}...")
-            print(f"    ✓ 修改后提示词片段: {prompt[:100]}...")
-        
+
         return prompt
 
     def _extract_field(self, shot: dict, field_name: str) -> str:

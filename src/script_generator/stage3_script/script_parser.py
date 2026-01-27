@@ -362,7 +362,9 @@ class SmartScriptParser(IScriptParser):
                             header_indices['narrative'] = col_idx
                         elif 'visual' in col_lower and 'description' in col_lower:
                             header_indices['visual'] = col_idx
-                        elif ('end' in col_lower and 'frame' in col_lower) or ('frame' in col_lower and 'intention' in col_lower):
+                        elif 'start' in col_lower and 'frame' in col_lower:
+                            header_indices['start_frame'] = col_idx
+                        elif ('end' in col_lower and 'frame' in col_lower) or ('frame' in col_lower and 'intention' in col_lower and 'start' not in col_lower):
                             header_indices['end_frame'] = col_idx
                         elif 'reference' in col_lower and 'anchor' in col_lower:
                             header_indices['reference_anchor'] = col_idx
@@ -413,11 +415,12 @@ class SmartScriptParser(IScriptParser):
                         movement = columns[header_indices.get('movement', 6)] if 'movement' in header_indices and header_indices['movement'] < len(columns) else ""
                         narrative = columns[header_indices.get('narrative', 7)] if 'narrative' in header_indices and header_indices['narrative'] < len(columns) else ""
                         visual = columns[header_indices.get('visual', 8)] if 'visual' in header_indices and header_indices['visual'] < len(columns) else ""
-                        end_frame = columns[header_indices.get('end_frame', 9)] if 'end_frame' in header_indices and header_indices['end_frame'] < len(columns) else ""
-                        reference_anchor = columns[header_indices.get('reference_anchor', 10)] if 'reference_anchor' in header_indices and header_indices['reference_anchor'] < len(columns) else ""
-                        sound = columns[header_indices.get('sound', 11)] if 'sound' in header_indices and header_indices['sound'] < len(columns) else ""
-                        note = columns[header_indices.get('note', 12)] if 'note' in header_indices and header_indices['note'] < len(columns) else ""
-                        
+                        start_frame = columns[header_indices.get('start_frame', 9)] if 'start_frame' in header_indices and header_indices['start_frame'] < len(columns) else ""
+                        end_frame = columns[header_indices.get('end_frame', 10)] if 'end_frame' in header_indices and header_indices['end_frame'] < len(columns) else ""
+                        reference_anchor = columns[header_indices.get('reference_anchor', 11)] if 'reference_anchor' in header_indices and header_indices['reference_anchor'] < len(columns) else ""
+                        sound = columns[header_indices.get('sound', 12)] if 'sound' in header_indices and header_indices['sound'] < len(columns) else ""
+                        note = columns[header_indices.get('note', 13)] if 'note' in header_indices and header_indices['note'] < len(columns) else ""
+
                         shot = ShotData(
                             shot_number=shot_number,
                             subject=subject,
@@ -428,6 +431,7 @@ class SmartScriptParser(IScriptParser):
                             tri_axis_movement=movement,
                             narrative_intent=narrative,
                             visual_description=visual,
+                            start_frame_intention=start_frame,
                             end_frame_intention=end_frame,
                             reference_anchor=reference_anchor,
                             sound_design=sound,

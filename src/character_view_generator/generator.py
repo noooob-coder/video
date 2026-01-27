@@ -11,6 +11,7 @@ from datetime import datetime
 if TYPE_CHECKING:
     from ..models import MoodBoard, CameraRigConfig
     from ..core.subject_analyzer import SubjectAnalysis
+    from ..core.style_manager import StyleManager
 
 from ..models import CharacterView
 from ..interfaces import IGenerator
@@ -69,11 +70,12 @@ class CharacterViewGenerator(IGenerator):
         return character_view
 
     def generate_with_style_and_rig(
-        self, 
-        subject_description: str, 
+        self,
+        subject_description: str,
         mood_board: 'MoodBoard',
         subject_analysis: Optional['SubjectAnalysis'] = None,
-        camera_rig: Optional['CameraRigConfig'] = None
+        camera_rig: Optional['CameraRigConfig'] = None,
+        style_manager: Optional['StyleManager'] = None
     ) -> CharacterView:
         """
         基于情绪板风格、智能分析和摄影器材生成主体参考视图
@@ -83,18 +85,20 @@ class CharacterViewGenerator(IGenerator):
             mood_board: 情绪板（提供风格指导）
             subject_analysis: 智能分析结果（可选）
             camera_rig: 摄影器材配置（可选）
+            style_manager: 风格管理器（可选）
 
         Returns:
             CharacterView对象（实际可以是任何主体的参考视图）
         """
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        
+
         # 生成包含多个视图的单张图像（融合情绪板风格、智能分析和器材参数）
         subject_view_path = self._generate_intelligent_subject_view_with_rig(
-            subject_description, 
-            mood_board, 
+            subject_description,
+            mood_board,
             subject_analysis,
             camera_rig,
+            style_manager,
             timestamp
         )
 
@@ -478,11 +482,12 @@ Technical Parameters:
         
         return prompt.strip()
     def _generate_intelligent_subject_view_with_rig(
-        self, 
-        subject_description: str, 
+        self,
+        subject_description: str,
         mood_board: 'MoodBoard',
         subject_analysis: Optional['SubjectAnalysis'],
         camera_rig: Optional['CameraRigConfig'],
+        style_manager: Optional['StyleManager'],
         timestamp: str
     ) -> str:
         """
@@ -507,11 +512,11 @@ Technical Parameters:
         # 构建纯粹的角色参考提示词
         if subject_analysis:
             prompt = self._build_intelligent_subject_prompt_with_rig(
-                subject_description, mood_board, subject_analysis, camera_rig
+                subject_description, mood_board, subject_analysis, camera_rig, style_manager
             )
         else:
             # 回退到简单的三视图提示词
-            prompt = self._build_pure_three_view_prompt(subject_description)
+            prompt = self._build_pure_three_view_prompt(subject_description, style_manager)
         
         try:
             # 不使用图生图，直接生成纯粹的角色参考
@@ -526,16 +531,22 @@ Technical Parameters:
         
         return str(image_path)
     
-    def _build_pure_three_view_prompt(self, subject_description: str) -> str:
+    def _build_pure_three_view_prompt(self, subject_description: str, style_manager: Optional['StyleManager'] = None) -> str:
         """
         构建纯粹的三视图提示词（回退方法）
-        
+
         Args:
             subject_description: 主体描述
-            
+            style_manager: 风格管理器（可选）
+
         Returns:
             纯粹的三视图提示词
         """
+        # 获取风格强制要求
+        style_enforcement_text = ""
+        if style_manager:
+            style_enforcement_text = style_manager.get_style_enforcement_text()
+
         prompt = f"""
 ⚠️⚠️⚠️ CRITICAL LANGUAGE REQUIREMENT ⚠️⚠️⚠️
 
@@ -546,13 +557,17 @@ YOU MUST RESPOND IN ENGLISH ONLY.
 
 ═══════════════════════════════════════════════════════════════
 
+{style_enforcement_text}
+
+═══════════════════════════════════════════════════════════════
+
 Generate a PURE CHARACTER REFERENCE SHEET.
 
 [Character Description]: {subject_description}
 
 [Layout]: Three views in one image
 - LEFT: Side view
-- CENTER: Front view  
+- CENTER: Front view
 - RIGHT: Back view
 
 [Requirements]:
@@ -571,15 +586,16 @@ OUTPUT: Clean character reference sheet for production use.
         return prompt.strip()
     
     def _build_intelligent_subject_prompt_with_rig(
-        self, 
-        subject_description: str, 
+        self,
+        subject_description: str,
         mood_board: 'MoodBoard',
         subject_analysis: 'SubjectAnalysis',
-        camera_rig: Optional['CameraRigConfig']
+        camera_rig: Optional['CameraRigConfig'],
+        style_manager: Optional['StyleManager'] = None
     ) -> str:
         """
         构建纯粹的主体参考视图提示词 - 只关注主体本身和关键物品
-        
+
         不包含：情绪板风格、摄影器材、场景环境
         只包含：主体外观、关键物品、清晰的三视图
 
@@ -588,13 +604,19 @@ OUTPUT: Clean character reference sheet for production use.
             mood_board: 情绪板（仅用于提取关键物品信息，不用于风格）
             subject_analysis: 智能分析结果
             camera_rig: 摄影器材配置（忽略）
+            style_manager: 风格管理器（可选）
 
         Returns:
             纯粹的角色参考提示词
         """
         # 提取关键物品信息
         key_props = self._extract_key_props(subject_description, subject_analysis)
-        
+
+        # 获取风格强制要求
+        style_enforcement_text = ""
+        if style_manager:
+            style_enforcement_text = style_manager.get_style_enforcement_text()
+
         # 构建纯粹的三视图提示词
         prompt = f"""
 ⚠️⚠️⚠️ CRITICAL LANGUAGE REQUIREMENT ⚠️⚠️⚠️
@@ -603,6 +625,10 @@ YOU MUST RESPOND IN ENGLISH ONLY.
 - ALL content MUST be in English
 - ALL descriptions MUST be in English
 - This is NON-NEGOTIABLE for video generation compatibility
+
+═══════════════════════════════════════════════════════════════
+
+{style_enforcement_text}
 
 ═══════════════════════════════════════════════════════════════
 

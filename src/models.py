@@ -69,6 +69,7 @@ class ShotData(BaseModel):
     tri_axis_movement: str = Field(..., description="三轴运动（Z轴+X轴+Y轴）")
     narrative_intent: str = Field(..., description="叙事意图（Character Follow, Emotional Intensify 等）")
     visual_description: str = Field(..., description="视觉描述（三层景深结构：Foreground/Middle Ground/Background）")
+    start_frame_intention: str = Field(..., description="Start Frame Intention (subject state, environment state, focus, composition, depth of field)")
     end_frame_intention: str = Field(..., description="结束帧意图（主体状态、环境状态、焦点、构图、景深）")
     reference_anchor: str = Field(..., description="一致性锚点（仅用于视频生成，如 'Lock Target: Subject face using SoulID'）")
     sound_design: str = Field(..., description="音效设计")

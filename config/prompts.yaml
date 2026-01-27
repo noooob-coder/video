@@ -140,6 +140,7 @@ script_generator: |
      - Tri-Axis Movement (三轴运动): Camera movement (Dolly/Pan/Tilt)
      - Narrative Intent (叙事意图): What PHYSICALLY HAPPENS in this shot (concrete actions only, no emotions or interpretations)
      - Visual Description (视觉描述): Simple foreground/middle/background description
+     - Start Frame Intention (起始帧意图): How the shot begins (simple physical state)
      - End Frame Intention (结束帧意图): How the shot ends (simple physical state)
      - Sound Design (音效设计): Natural, realistic sounds
      - Director's Note (导演备注): Technical shooting notes
@@ -164,10 +165,10 @@ script_generator: |
 
   ⚠️ CRITICAL: ALL CONTENT MUST BE IN ENGLISH
 
-  | No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Optical Rig | Tri-Axis Movement | Narrative Intent | Visual Description | End Frame Intention | Reference Anchor | Sound Design | Director's Note |
-  |---|---|---|---|---:|---|---|---|---|---|---|---|---|
-  | 1 | [Simple subject description IN ENGLISH] | [Simple environment description IN ENGLISH] | [Observable relationship IN ENGLISH] | 6 | Camera: [model]; Lens: [lens]; Focal: [focal]; Aperture: [aperture] | [Movement IN ENGLISH] | [Simple action description IN ENGLISH] | Foreground: [simple IN ENGLISH]; Middle Ground: [simple IN ENGLISH]; Background: [simple IN ENGLISH] | [Simple end state IN ENGLISH] | Lock Target: [reference IN ENGLISH] | [Natural sounds IN ENGLISH] | [Technical note IN ENGLISH] |
-  | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... |
+  | No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Optical Rig | Tri-Axis Movement | Narrative Intent | Visual Description | Start Frame Intention | End Frame Intention | Reference Anchor | Sound Design | Director's Note |
+  |---|---|---|---|---:|---|---|---|---|---|---|---|---|---|
+  | 1 | [Simple subject description IN ENGLISH] | [Simple environment description IN ENGLISH] | [Observable relationship IN ENGLISH] | 6 | Camera: [model]; Lens: [lens]; Focal: [focal]; Aperture: [aperture] | [Movement IN ENGLISH] | [Simple action description IN ENGLISH] | Foreground: [simple IN ENGLISH]; Middle Ground: [simple IN ENGLISH]; Background: [simple IN ENGLISH] | [Simple start state IN ENGLISH] | [Simple end state IN ENGLISH] | Lock Target: [reference IN ENGLISH] | [Natural sounds IN ENGLISH] | [Technical note IN ENGLISH] |
+  | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... |
 
   LANGUAGE VERIFICATION:
   - Before submitting, verify EVERY field is in English

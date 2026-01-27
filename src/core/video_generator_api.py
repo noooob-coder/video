@@ -49,8 +49,8 @@ class VideoGeneratorAPI:
         
         if not self.api_key:
             raise ValueError(f"API key not found. Please set {self.video_config.get('api_key_env')} environment variable.")
-        
-        print(f"  ✓ 视频生成器初始化完成 (模型: {self.model}, 提供商: {self.provider})")
+
+        print(f"  [OK] Video generator initialized (model: {self.model}, provider: {self.provider})")
     
     def generate_transition(
         self,
@@ -122,8 +122,8 @@ class VideoGeneratorAPI:
         
         end_base64 = base64.b64encode(end_bytes).decode('utf-8')
         
-        print(f"    📦 起始帧大小: {len(start_bytes) / 1024:.1f} KB")
-        print(f"    📦 结束帧大小: {len(end_bytes) / 1024:.1f} KB")
+        print(f"    [SIZE] Start frame: {len(start_bytes) / 1024:.1f} KB")
+        print(f"    [SIZE] End frame: {len(end_bytes) / 1024:.1f} KB")
         print(f"    调用 {self.model} 生成首尾帧约束视频...")
         
         # 构建请求payload（包含首尾帧）
@@ -133,21 +133,19 @@ class VideoGeneratorAPI:
             "images": [
                 f"data:image/jpeg;base64,{start_base64}",
                 f"data:image/jpeg;base64,{end_base64}"
-            ],
-            "aspect_ratio": "16:9",
-            "watermark": self.video_config.get('watermark', False),
-            "private": self.video_config.get('private', True)
+            ]
         }
-        
-        # veo3.1 特定参数
-        if self.model == "veo3.1":
-            payload["hd"] = self.video_config.get('hd', False)
-            payload["duration"] = str(duration or self.video_config.get('duration', '15'))
-        
-        # 添加通知回调（如果配置了）
-        notify_hook = self.video_config.get('notify_hook')
-        if notify_hook:
-            payload["notify_hook"] = notify_hook
+
+        # veo3.1 和 veo3.1-pro 特定参数（根据API文档）
+        if self.model.startswith("veo3.1") or self.model.startswith("veo3-") or self.model.startswith("veo2-"):
+            # aspect_ratio: "16:9" 或 "9:16"
+            aspect_ratio = self.video_config.get('aspect_ratio', '16:9')
+            payload["aspect_ratio"] = aspect_ratio
+
+            # enhance_prompt: 是否优化提示词（中文转英文）
+            enhance_prompt = self.video_config.get('enhance_prompt', False)
+            if enhance_prompt:
+                payload["enhance_prompt"] = enhance_prompt
         
         headers = {
             "Authorization": f"Bearer {self.api_key}",
@@ -168,7 +166,7 @@ class VideoGeneratorAPI:
                     )
                 ) as client:
                     response = client.post(
-                        f"{self.base_url}/v2/videos/generations",
+                        f"{self.base_url}/videos/generations",
                         headers=headers,
                         json=payload
                     )
@@ -221,12 +219,30 @@ class VideoGeneratorAPI:
         import io
         
         img = Image.open(image_path)
-        
-        # 调整尺寸 - 使用更小的尺寸以减小 payload
-        max_size = (1280, 720)  # 从 1920x1080 降到 1280x720
-        if img.size[0] > max_size[0] or img.size[1] > max_size[1]:
-            img.thumbnail(max_size, Image.Resampling.LANCZOS)
-            print(f"    📐 图片已调整尺寸: {img.size}")
+
+        # 调整尺寸 - 确保 16:9 比例
+        target_width = 1280
+        target_height = 720
+
+        # 如果图片不是 16:9 比例，先裁剪到 16:9
+        img_ratio = img.size[0] / img.size[1]
+        target_ratio = 16 / 9
+
+        if abs(img_ratio - target_ratio) > 0.01:  # 如果比例不匹配
+            if img_ratio > target_ratio:  # 图片太宽，裁剪宽度
+                new_width = int(img.size[1] * target_ratio)
+                left = (img.size[0] - new_width) // 2
+                img = img.crop((left, 0, left + new_width, img.size[1]))
+            else:  # 图片太高，裁剪高度
+                new_height = int(img.size[0] / target_ratio)
+                top = (img.size[1] - new_height) // 2
+                img = img.crop((0, top, img.size[0], top + new_height))
+            print(f"    [CROP] Cropped to 16:9 ratio: {img.size}")
+
+        # 调整到目标尺寸
+        if img.size[0] > target_width or img.size[1] > target_height:
+            img.thumbnail((target_width, target_height), Image.Resampling.LANCZOS)
+            print(f"    [RESIZE] Image resized: {img.size}")
         
         # 压缩为JPEG - 降低质量以减小文件大小
         buffer = io.BytesIO()
@@ -244,12 +260,12 @@ class VideoGeneratorAPI:
             buffer = io.BytesIO()
             img.save(buffer, format='JPEG', quality=45, optimize=True)
             image_bytes = buffer.getvalue()
-            print(f"    📦 进一步压缩（质量=45）")
-        
+            print(f"    [COMPRESS] Further compression (quality=45)")
+
         image_base64 = base64.b64encode(image_bytes).decode('utf-8')
-        
-        print(f"    📦 压缩后图片大小: {len(image_bytes) / 1024:.1f} KB")
-        print(f"    📦 Base64 编码后大小: {len(image_base64) / 1024:.1f} KB")
+
+        print(f"    [SIZE] Compressed image: {len(image_bytes) / 1024:.1f} KB")
+        print(f"    [SIZE] Base64 encoded: {len(image_base64) / 1024:.1f} KB")
         print(f"    调用 {self.model} 生成视频...")
         
         # 根据提供商构建不同的请求
@@ -313,6 +329,17 @@ class VideoGeneratorAPI:
                         json=payload
                     )
                     print(f"    响应状态码: {response.status_code}")
+
+                    # 如果是 406 错误，打印详细的响应内容
+                    if response.status_code == 406:
+                        print(f"    [ERROR] 406 error details:")
+                        print(f"    响应头: {dict(response.headers)}")
+                        try:
+                            error_detail = response.json()
+                            print(f"    错误内容: {error_detail}")
+                        except:
+                            print(f"    响应文本: {response.text}")
+
                     response.raise_for_status()
                     result = response.json()
                     print(f"    响应内容: {result}")
@@ -345,15 +372,19 @@ class VideoGeneratorAPI:
         payload = {
             "prompt": prompt,
             "model": self.model,
-            "images": [f"data:image/jpeg;base64,{image_base64}"],
-            "aspect_ratio": "16:9",
-            "watermark": self.video_config.get('watermark', False),
-            "private": self.video_config.get('private', True)
+            "images": [f"data:image/jpeg;base64,{image_base64}"]
         }
-        
-        if self.model == "veo3.1":
-            payload["hd"] = self.video_config.get('hd', False)
-            payload["duration"] = str(duration)
+
+        # veo3.1 和 veo3.1-pro 特定参数（根据API文档）
+        if self.model.startswith("veo3.1") or self.model.startswith("veo3-") or self.model.startswith("veo2-"):
+            # aspect_ratio: "16:9" 或 "9:16"
+            aspect_ratio = self.video_config.get('aspect_ratio', '16:9')
+            payload["aspect_ratio"] = aspect_ratio
+
+            # enhance_prompt: 是否优化提示词（中文转英文）
+            enhance_prompt = self.video_config.get('enhance_prompt', False)
+            if enhance_prompt:
+                payload["enhance_prompt"] = enhance_prompt
         
         headers = {
             "Authorization": f"Bearer {self.api_key}",
@@ -374,7 +405,7 @@ class VideoGeneratorAPI:
                     )
                 ) as client:
                     response = client.post(
-                        f"{self.base_url}/v2/videos/generations",
+                        f"{self.base_url}/videos/generations",
                         headers=headers,
                         json=payload
                     )
@@ -502,8 +533,8 @@ class VideoGeneratorAPI:
             while time.time() - start_time < max_wait:
                 # 根据API文档，查询任务状态的端点可能是
                 endpoints_to_try = [
-                    f"{self.base_url}/v2/videos/generations/{task_id}",
-                    f"{self.base_url}/v2/videos/{task_id}",
+                    f"{self.base_url}/videos/generations/{task_id}",
+                    f"{self.base_url}/videos/{task_id}",
                     f"{self.base_url}/v2/tasks/{task_id}",
                 ]
                 
@@ -641,5 +672,5 @@ class VideoGeneratorAPI:
             with open(output_path, 'wb') as f:
                 f.write(response.content)
         
-        print(f"    ✓ 视频已保存: {output_path}")
+        print(f"    [OK] Video saved: {output_path}")
         return output_path

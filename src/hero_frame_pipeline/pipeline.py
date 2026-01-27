@@ -352,9 +352,9 @@ class HeroFramePipeline:
         if subject_analysis.has_main_subject:
             subject_description = self.subject_analyzer.generate_detailed_description(subject_analysis, script)
 
-            # 传递器材配置到三视图生成器
+            # 传递器材配置和风格管理器到三视图生成器
             character_view = self.character_view_generator.generate_with_style_and_rig(
-                subject_description, mood_board, subject_analysis, script.camera_rig
+                subject_description, mood_board, subject_analysis, script.camera_rig, self.style_manager
             )
 
             script.has_main_character = True
@@ -364,20 +364,20 @@ class HeroFramePipeline:
             script.has_main_character = False
             logger.info("Stage 4跳过：无需生成主体参考视图")
 
-        # Stage 5: 生成英雄帧（每个分镜一张）
-        logger.info("Stage 5: 生成英雄帧（每个分镜一张高清英雄帧）")
+        # Stage 5: 生成起始帧和结束帧（每个分镜两张）
+        logger.info("Stage 5: 生成起始帧和结束帧（每个分镜两张高清帧）")
 
-        hero_frames = self.hero_frame_generator.generate_hero_frames(
+        start_frames, end_frames = self.hero_frame_generator.generate_hero_frames(
             script=script,
             mood_board=mood_board,
             character_views=character_view
         )
-        logger.info("Stage 5完成：英雄帧生成")
+        logger.info(f"Stage 5完成：生成了{len(start_frames)}个起始帧和{len(end_frames)}个结束帧")
 
-        # Stage 6: 视频生成和合并（基于英雄帧）
-        logger.info("Stage 6: 视频生成和合并（基于英雄帧）")
+        # Stage 6: 视频生成和合并（基于起始帧和结束帧）
+        logger.info("Stage 6: 视频生成和合并（基于起始帧和结束帧）")
         final_video = self.video_generator.generate_all_videos(
-            hero_frames, script
+            start_frames, script, end_frames=end_frames
         )
 
         # 添加情绪板和角色视图信息到最终视频对象中

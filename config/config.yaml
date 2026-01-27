@@ -171,31 +171,29 @@ modules:
     max_tokens: 800
 
 # ===========================================
-# 图像生成配置 (文生图) - nanobanana
+# 图像生成配置 (文生图) - Nano-banana 2 4K
 # 用于: 三视图、情绪板图像、分镜图、关键帧
-# 注意: nano-banana-2-4k 生成时间较长，建议耐心等待
 # ===========================================
 image_generation:
-  provider: "api"
+  provider: "api"  # 使用 OpenAI 兼容格式
   base_url: "https://ai.t8star.cn/v1"
-  api_key_env: "OPENAI_API_KEY"  # 使用统一的API密钥
-  model: "nano-banana-2-4k"
-  image_size: [1024, 1024]
+  api_key_env: "NANOBANANA_API_KEY"
+  model: "nano-banana-2-4k"  # 使用 Nano-banana 2 4K 模型
+  image_size: [1024, 1024]  # OpenAI 格式: [width, height]
   quality: "hd"
-  timeout: 600  # 10分钟超时，nano-banana-2-4k 需要较长时间
+  timeout: 600  # 10分钟超时
 
 # ===========================================
-# 视频生成配置 (图生视频) - MiniMax-Hailuo-2.3
-# 用于: 基于四宫格图片生成视频
+# 视频生成配置 (图生视频) - Google Veo 3.1 Pro
+# 用于: 基于英雄帧图片生成视频
 # ===========================================
 video_generation:
-  provider: "minimax"
-  base_url: "https://ai.t8star.cn/minimax/v1/video_generation"
-  api_key_env: "VEO_API_KEY"  # 使用相同的 VEO_API_KEY
-  model: "MiniMax-Hailuo-2.3"  # MiniMax-Hailuo-2.3
-  resolution: "768P"  # 分辨率：768P 或 1080P（768P 更快）
-  prompt_optimizer: true  # 是否自动优化 prompt
-  duration: 6  # 默认6秒
+  provider: "veo"
+  base_url: "https://ai.t8star.cn/v2"
+  api_key_env: "OPENAI_API_KEY"  # 统一使用 OPENAI_API_KEY
+  model: "veo3.1-pro"
+  aspect_ratio: "16:9"  # 视频宽高比: "16:9" 或 "9:16"
+  enhance_prompt: false  # 是否优化提示词（中文自动转英文）
   output_format: "mp4"
   timeout: 3600  # 60分钟超时
   
