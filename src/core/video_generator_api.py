@@ -140,6 +140,7 @@ class VideoGeneratorAPI:
         
         # 发送请求，带重试机制
         max_retries = 3
+        result = None
         for attempt in range(max_retries):
             try:
                 print(f"    尝试 {attempt + 1}/{max_retries}...")
@@ -157,22 +158,48 @@ class VideoGeneratorAPI:
                         json=payload
                     )
                     print(f"    响应状态码: {response.status_code}")
-                    response.raise_for_status()
-                    result = response.json()
-                    print(f"    响应内容: {result}")
-                    break
-                    
+
+                    # 检查响应状态
+                    if response.status_code != 200:
+                        print(f"    响应内容: {response.text[:500]}")
+                        response.raise_for_status()
+
+                    # 尝试解析 JSON
+                    try:
+                        result = response.json()
+                        print(f"    响应内容: {result}")
+                        break
+                    except Exception as json_error:
+                        print(f"    JSON 解析失败: {json_error}")
+                        print(f"    原始响应内容: {response.text[:500]}")
+
+                        # 如果响应看起来像是被截断的 JSON，重试
+                        if attempt < max_retries - 1:
+                            print(f"    响应可能不完整，等待 5 秒后重试...")
+                            time.sleep(5)
+                            continue
+                        else:
+                            raise ValueError(f"API 返回了无效的 JSON 响应: {response.text[:200]}")
+
             except (httpx.TimeoutException, httpx.ConnectError) as e:
                 print(f"    尝试 {attempt + 1}/{max_retries} 失败: {e}")
                 if attempt == max_retries - 1:
                     raise e
                 time.sleep(5)
-        
+            except httpx.HTTPStatusError as e:
+                print(f"    HTTP 错误: {e}")
+                if attempt == max_retries - 1:
+                    raise e
+                time.sleep(5)
+
         # 检查响应
+        if result is None:
+            raise ValueError("所有重试都失败了，未能获取有效的 API 响应")
+
         task_id = result.get('task_id')
         if not task_id:
             raise ValueError(f"API返回格式错误，未找到task_id: {result}")
-        
+
         print(f"    任务已提交: {task_id}")
         
         # 轮询任务状态并下载
@@ -336,12 +363,15 @@ class VideoGeneratorAPI:
                 if attempt == max_retries - 1:
                     raise e
                 time.sleep(5)
-        
+
         # 检查响应
+        if result is None:
+            raise ValueError("所有重试都失败了，未能获取有效的 API 响应")
+
         task_id = result.get('task_id')
         if not task_id:
             raise ValueError(f"API返回格式错误，未找到task_id: {result}")
-        
+
         print(f"    任务已提交: {task_id}")
         
         # 轮询任务状态并下载
@@ -406,12 +436,15 @@ class VideoGeneratorAPI:
                 if attempt == max_retries - 1:
                     raise e
                 time.sleep(5)
-        
+
         # 检查响应
+        if result is None:
+            raise ValueError("所有重试都失败了，未能获取有效的 API 响应")
+
         task_id = result.get('task_id')
         if not task_id:
             raise ValueError(f"API返回格式错误，未找到task_id: {result}")
-        
+
         print(f"    任务已提交: {task_id}")
         
         # 轮询任务状态并下载
@@ -576,8 +609,8 @@ class VideoGeneratorAPI:
                         error_msg = "API配额已用完，请检查账户余额"
                     elif fail_reason == 'INVALID_INPUT':
                         error_msg = "输入格式错误，请检查图像和提示词"
-                    elif fail_reason == 'TIMEOUT':
-                        error_msg = "生成超时，请稍后重试"
+                    elif fail_reason == 'TIMEOUT' or 'TIMED_OUT' in fail_reason:
+                        error_msg = "生成超时，这通常是由于内容过于复杂或服务器负载过高。建议：1) 简化提示词 2) 减少运镜复杂度 3) 稍后重试"
                     elif fail_reason == 'CONTENT_VIOLATION':
                         error_msg = "内容违规，请检查提示词和图像内容"
                     elif fail_reason == 'COPYRIGHT_VIOLATION':
@@ -622,8 +655,8 @@ class VideoGeneratorAPI:
                         error_msg = "API配额已用完，请检查账户余额"
                     elif fail_reason == 'INVALID_INPUT':
                         error_msg = "输入格式错误，请检查图像和提示词"
-                    elif fail_reason == 'TIMEOUT':
-                        error_msg = "生成超时，请稍后重试"
+                    elif fail_reason == 'TIMEOUT' or 'TIMED_OUT' in fail_reason:
+                        error_msg = "生成超时，这通常是由于内容过于复杂或服务器负载过高。建议：1) 简化提示词 2) 减少运镜复杂度 3) 稍后重试"
                     elif fail_reason == 'PUBLIC_ERROR_PROMINENT_PEOPLE_UPLOAD':
                         error_msg = "检测到知名人物，Google Veo API 不允许使用包含名人或公众人物的图片。请使用不包含真实人物面孔的图片，或使用虚拟角色。"
                     elif 'PUBLIC_ERROR_PROMINENT_PEOPLE' in fail_reason or 'PROMINENT_PEOPLE' in fail_reason:

@@ -99,13 +99,31 @@ class NewVideoGenerator:
         
         print(f"  📊 最终数量: 四宫格={len(quad_grids)}, 镜头={len(shots_to_use)}")
         
+        failed_shots = []
         for i, (quad_grid_path, shot) in enumerate(zip(quad_grids, shots_to_use)):
             print(f"  生成视频 {i+1}/{len(quad_grids)}...")
-            
-            video_path = self._generate_video_from_quad_grid(
-                quad_grid_path, shot, i + 1, timestamp, script
-            )
-            individual_videos.append(video_path)
+
+            try:
+                video_path = self._generate_video_from_quad_grid(
+                    quad_grid_path, shot, i + 1, timestamp, script
+                )
+                if video_path:
+                    individual_videos.append(video_path)
+                else:
+                    print(f"    ⚠️ 镜头{i+1}生成失败，将跳过此镜头")
+                    failed_shots.append(i+1)
+            except Exception as e:
+                print(f"    ⚠️ 镜头{i+1}生成异常: {e}")
+                print(f"    ⚠️ 跳过此镜头，继续处理下一个镜头")
+                failed_shots.append(i+1)
+
+        # 检查是否有成功生成的视频
+        if not individual_videos:
+            raise RuntimeError("所有镜头都生成失败，无法合并视频")
+
+        if failed_shots:
+            print(f"  ⚠️ 以下镜头生成失败: {failed_shots}")
+            print(f"  ✓ 成功生成 {len(individual_videos)}/{len(quad_grids)} 个镜头")
         
         # Step 2: 合并所有视频
         print("开始合并所有视频...")
@@ -128,19 +146,19 @@ class NewVideoGenerator:
         shot_number: int,
         timestamp: str,
         script: Script
-    ) -> str:
+    ) -> Optional[str]:
         """
         基于四宫格生成单个视频（带重试机制）
-        
+
         Args:
             quad_grid_path: 四宫格图片路径
             shot: 镜头信息
             shot_number: 镜头编号
             timestamp: 时间戳
             script: 剧本
-            
+
         Returns:
-            str: 生成的视频路径
+            Optional[str]: 生成的视频路径，失败时返回 None
         """
         video_filename = f"{timestamp}_shot_{shot_number:02d}.mp4"
         video_path = self.individual_videos_dir / video_filename
@@ -207,9 +225,11 @@ class NewVideoGenerator:
                 should_retry = False
                 if "技术错误" in error_msg or "TECHNICAL_ERROR" in error_msg:
                     should_retry = True
-                elif "生成超时" in error_msg or "TIMEOUT" in error_msg:
+                elif "生成超时" in error_msg or "TIMEOUT" in error_msg or "TIMED_OUT" in error_msg:
                     should_retry = True
                 elif "无响应" in error_msg or "no URL found" in error_msg:
+                    should_retry = True
+                elif "服务器负载" in error_msg or "内容过于复杂" in error_msg:
                     should_retry = True
                 
                 print(f"    ⚠️ 镜头{shot_number}生成失败: {e}")
@@ -232,14 +252,14 @@ class NewVideoGenerator:
                     continue
                 else:
                     print(f"    ❌ 镜头{shot_number}在{max_retries}次尝试后仍然失败")
-        
-        # 所有重试都失败了 - 终止程序
+
+        # 所有重试都失败了 - 返回 None 而不是抛出异常
         error_message = f"镜头{shot_number}最终生成失败: {last_error}"
         print(f"    ❌ {error_message}")
         print(f"    💡 建议：检查API配额、网络连接或提示词内容")
-        print(f"    🛑 程序终止")
-        
-        raise RuntimeError(error_message)
+        print(f"    ⚠️ 跳过此镜头，继续处理其他镜头")
+
+        return None
 
     def _build_quad_grid_video_prompt(self, shot: dict, shot_number: int, script: Script) -> str:
         """
@@ -385,20 +405,38 @@ QUALITY REQUIREMENTS:
             for i, ef in enumerate(end_frames, 1):
                 print(f"     - 尾帧{i}: {ef if ef else 'None'}")
         
+        failed_shots = []
         for i, (frame_path, shot) in enumerate(zip(optimized_frames, shots_to_use)):
             print(f"  生成视频 {i+1}/{len(optimized_frames)}...")
-            
+
             # 获取对应的尾帧（如果有），安全检查索引
             end_frame_path = None
             if end_frames and i < len(end_frames):
                 end_frame_path = end_frames[i]
             elif end_frames:
                 print(f"    ⚠️ 警告: 镜头{i+1}没有对应的尾帧（这不应该发生）")
-            
-            video_path = self._generate_single_video(
-                frame_path, shot, i + 1, timestamp, script, end_frame_path
-            )
-            individual_videos.append(video_path)
+
+            try:
+                video_path = self._generate_single_video(
+                    frame_path, shot, i + 1, timestamp, script, end_frame_path
+                )
+                if video_path:
+                    individual_videos.append(video_path)
+                else:
+                    print(f"    ⚠️ 镜头{i+1}生成失败，将跳过此镜头")
+                    failed_shots.append(i+1)
+            except Exception as e:
+                print(f"    ⚠️ 镜头{i+1}生成异常: {e}")
+                print(f"    ⚠️ 跳过此镜头，继续处理下一个镜头")
+                failed_shots.append(i+1)
+
+        # 检查是否有成功生成的视频
+        if not individual_videos:
+            raise RuntimeError("所有镜头都生成失败，无法合并视频")
+
+        if failed_shots:
+            print(f"  ⚠️ 以下镜头生成失败: {failed_shots}")
+            print(f"  ✓ 成功生成 {len(individual_videos)}/{len(optimized_frames)} 个镜头")
         
         # Step 2: 合并所有视频
         print("开始合并所有视频...")
@@ -422,10 +460,10 @@ QUALITY REQUIREMENTS:
         timestamp: str,
         script: Script,
         end_frame_path: Optional[str] = None
-    ) -> str:
+    ) -> Optional[str]:
         """
         为单张分镜图片生成视频（带重试机制，支持首尾帧约束）
-        
+
         Args:
             frame_path: 分镜图片路径（起始帧）
             shot: 镜头信息
@@ -433,9 +471,9 @@ QUALITY REQUIREMENTS:
             timestamp: 时间戳
             script: 剧本
             end_frame_path: 尾帧路径（可选，用于首尾帧约束）
-            
+
         Returns:
-            str: 生成的视频路径
+            Optional[str]: 生成的视频路径，失败时返回 None
         """
         video_filename = f"{timestamp}_shot_{shot_number:02d}.mp4"
         video_path = self.individual_videos_dir / video_filename
@@ -521,9 +559,11 @@ QUALITY REQUIREMENTS:
                 should_retry = False
                 if "技术错误" in error_msg or "TECHNICAL_ERROR" in error_msg:
                     should_retry = True
-                elif "生成超时" in error_msg or "TIMEOUT" in error_msg:
+                elif "生成超时" in error_msg or "TIMEOUT" in error_msg or "TIMED_OUT" in error_msg:
                     should_retry = True
                 elif "无响应" in error_msg or "no URL found" in error_msg:
+                    should_retry = True
+                elif "服务器负载" in error_msg or "内容过于复杂" in error_msg:
                     should_retry = True
                 
                 print(f"    ⚠️ 镜头{shot_number}生成失败: {e}")
@@ -546,15 +586,14 @@ QUALITY REQUIREMENTS:
                     continue
                 else:
                     print(f"    ❌ 镜头{shot_number}在{max_retries}次尝试后仍然失败")
-        
-        # 所有重试都失败了 - 终止程序
+
+        # 所有重试都失败了 - 返回 None 而不是抛出异常
         error_message = f"镜头{shot_number}最终生成失败: {last_error}"
         print(f"    ❌ {error_message}")
         print(f"    💡 建议：检查API配额、网络连接或提示词内容")
-        print(f"    🛑 程序终止")
-        
-        # 抛出异常终止整个程序
-        raise RuntimeError(error_message)
+        print(f"    ⚠️ 跳过此镜头，继续处理其他镜头")
+
+        return None
 
     def _get_shot_duration(self, shot: dict) -> int:
         """

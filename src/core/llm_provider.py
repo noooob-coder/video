@@ -42,7 +42,9 @@ class LangChainLLMProvider(ILLMProvider):
         llm_kwargs = {
             "model": self._llm_config['model'],
             "temperature": self._llm_config['temperature'],
-            "max_tokens": self._llm_config['max_tokens']
+            "max_tokens": self._llm_config['max_tokens'],
+            "timeout": 300.0,  # 5分钟超时
+            "max_retries": 3   # 最多重试3次
         }
 
         # 设置base_url（如果有）
@@ -65,8 +67,22 @@ class LangChainLLMProvider(ILLMProvider):
         Returns:
             LLM响应内容
         """
-        response = self._llm.invoke(messages)
-        return response.content
+        try:
+            response = self._llm.invoke(messages)
+            return response.content
+        except Exception as e:
+            # 提供更详细的错误信息
+            error_msg = str(e)
+            if "unexpected end of JSON input" in error_msg or "bad_response_body" in error_msg:
+                raise ValueError(
+                    f"API 返回了不完整的响应。这可能是由于:\n"
+                    f"1. 网络连接不稳定\n"
+                    f"2. API 服务器负载过高\n"
+                    f"3. 请求内容过大\n"
+                    f"原始错误: {error_msg}"
+                )
+            else:
+                raise
 
     def chat(self, message: BaseMessage) -> str:
         """

@@ -9,6 +9,7 @@ from datetime import datetime
 
 from ..models import Script, MoodBoard, CharacterView
 from ..core.image_generator import ImageGenerator
+from .optimized_prompt_builder import HybridPromptBuilder
 
 
 class HeroFrameGenerator:
@@ -25,12 +26,16 @@ class HeroFrameGenerator:
             config_path = Path(__file__).parent.parent.parent / "config" / "config.yaml"
 
         self._config_path = str(config_path)
-        
+
         with open(config_path, 'r', encoding='utf-8') as f:
             self.config = yaml.safe_load(f)
 
         self.output_config = self.config['output']
-        
+
+        # 读取prompt模式配置
+        image_gen_config = self.config.get('image_generation', {})
+        self.prompt_mode = image_gen_config.get('prompt_mode', 'balanced')
+
         # 创建输出目录
         self.hero_frames_dir = Path(self.output_config.get('keyframes_dir', 'outputs/keyframes')) / "hero_frames"
         self.hero_frames_dir.mkdir(parents=True, exist_ok=True)
@@ -38,7 +43,7 @@ class HeroFrameGenerator:
         # 初始化图像生成API客户端
         self.image_generator = ImageGenerator(self._config_path)
 
-        print(f"  ✓ 英雄帧生成器初始化完成")
+        print(f"  ✓ Hero Frame Generator initialized (prompt_mode: {self.prompt_mode})")
 
     def generate_hero_frames(
         self,
@@ -91,12 +96,18 @@ class HeroFrameGenerator:
             # 构建起始帧提示词和参考图片
             if i == 1:
                 # 镜头1：使用三视图+情绪板
-                start_prompt = self._build_start_frame_prompt(shot, script, mood_board, character_views, is_first_shot=True)
+                start_prompt = HybridPromptBuilder.build_start_frame_prompt(
+                    shot, script, mood_board, character_views,
+                    is_first_shot=True, mode=self.prompt_mode
+                )
                 start_reference_images = self._get_reference_images(mood_board, character_views)
             else:
                 # 镜头2-9：使用三视图+情绪板+前一镜头的结束帧
                 prev_end_frame = end_frames[i - 2]  # 前一镜头的结束帧
-                start_prompt = self._build_start_frame_prompt(shot, script, mood_board, character_views, is_first_shot=False)
+                start_prompt = HybridPromptBuilder.build_start_frame_prompt(
+                    shot, script, mood_board, character_views,
+                    is_first_shot=False, mode=self.prompt_mode
+                )
                 start_reference_images = self._get_reference_images(mood_board, character_views, additional_image=prev_end_frame)
 
             # 生成起始帧
@@ -120,7 +131,9 @@ class HeroFrameGenerator:
             print(f"    🎬 生成结束帧...")
 
             # 所有镜头：使用三视图+情绪板+当前镜头的起始帧
-            end_prompt = self._build_end_frame_prompt(shot, script, mood_board, character_views)
+            end_prompt = HybridPromptBuilder.build_end_frame_prompt(
+                shot, script, mood_board, character_views, mode=self.prompt_mode
+            )
             end_reference_images = self._get_reference_images(mood_board, character_views, additional_image=start_frame)
 
             # 生成结束帧

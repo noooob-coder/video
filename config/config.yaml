@@ -187,6 +187,12 @@ image_generation:
   character_view_size: [1024, 1024]  # 角色三视图使用正方形
   mood_board_size: [1024, 1024]      # 情绪板使用正方形
 
+  # Prompt优化配置
+  prompt_mode: "balanced"  # "detailed" (完整版), "balanced" (推荐, 减少50%), "minimal" (最小版, 减少70%)
+  # balanced模式: 保留核心功能，去除冗余，适合大多数场景
+  # minimal模式: 极简版本，适合简单场景或API限制严格的情况
+  # detailed模式: 完整详细版本，适合复杂场景需要精确控制
+
 # ===========================================
 # 视频生成配置 (图生视频) - Google Veo 3.1 Pro
 # 用于: 基于英雄帧图片生成视频
