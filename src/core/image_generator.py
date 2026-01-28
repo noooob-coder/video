@@ -92,6 +92,74 @@ class ImageGenerator:
 
         print(f"  [OK] OpenAI 兼容图像生成器初始化成功 (model: {self.model})")
 
+    def _prepare_reference_image(self, image_path: str, max_size_mb: float = 5.0, max_dimension: int = 2048) -> tuple[bytes, str]:
+        """
+        预处理参考图片：压缩大小、调整尺寸、检测格式
+
+        Args:
+            image_path: 图片路径
+            max_size_mb: 最大文件大小（MB）
+            max_dimension: 最大尺寸（宽或高）
+
+        Returns:
+            (image_bytes, mime_type): 处理后的图片字节和MIME类型
+        """
+        # 读取原始图片
+        img = Image.open(image_path)
+        original_format = img.format
+
+        # 检测MIME类型
+        mime_type = "image/jpeg"
+        if original_format == "PNG":
+            mime_type = "image/png"
+        elif original_format == "WEBP":
+            mime_type = "image/webp"
+
+        # 获取原始文件大小
+        original_size_mb = Path(image_path).stat().st_size / (1024 * 1024)
+
+        # 如果图片尺寸过大，先缩小
+        width, height = img.size
+        if width > max_dimension or height > max_dimension:
+            ratio = min(max_dimension / width, max_dimension / height)
+            new_width = int(width * ratio)
+            new_height = int(height * ratio)
+            img = img.resize((new_width, new_height), Image.Resampling.LANCZOS)
+            print(f"    📐 调整尺寸: {width}x{height} → {new_width}x{new_height}")
+
+        # 转换为RGB（如果是RGBA）
+        if img.mode == "RGBA":
+            background = Image.new("RGB", img.size, (255, 255, 255))
+            background.paste(img, mask=img.split()[3])
+            img = background
+        elif img.mode != "RGB":
+            img = img.convert("RGB")
+
+        # 压缩图片
+        buffer = BytesIO()
+        quality = 95
+
+        while quality > 20:
+            buffer.seek(0)
+            buffer.truncate()
+            img.save(buffer, format="JPEG", quality=quality, optimize=True)
+            size_mb = buffer.tell() / (1024 * 1024)
+
+            if size_mb <= max_size_mb:
+                break
+
+            quality -= 10
+
+        final_size_mb = buffer.tell() / (1024 * 1024)
+        if original_size_mb > max_size_mb:
+            print(f"    🗜️ 压缩图片: {original_size_mb:.2f}MB → {final_size_mb:.2f}MB (quality={quality})")
+
+        # 如果压缩后使用JPEG，更新MIME类型
+        if quality < 95:
+            mime_type = "image/jpeg"
+
+        return buffer.getvalue(), mime_type
+
     def generate(
         self,
         prompt: str,
@@ -633,8 +701,8 @@ class ImageGenerator:
                 print(f"    ⚠️ 参考图片 {image_path} 不存在，跳过")
                 continue
 
-            with open(image_path, 'rb') as f:
-                image_data = f.read()
+            # 预处理图片（压缩、调整尺寸、检测格式）
+            image_data, mime_type = self._prepare_reference_image(image_path, max_size_mb=5.0, max_dimension=2048)
 
             # 转换为 base64
             image_base64 = base64.b64encode(image_data).decode('utf-8')
@@ -643,7 +711,7 @@ class ImageGenerator:
             reference_parts.append(
                 self.genai_types.Part.from_inline_data(
                     inline_data=self.genai_types.Blob(
-                        mime_type="image/jpeg",
+                        mime_type=mime_type,
                         data=image_base64
                     )
                 )

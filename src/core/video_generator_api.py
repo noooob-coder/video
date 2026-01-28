@@ -79,46 +79,32 @@ class VideoGeneratorAPI:
         # 读取并压缩两张图像
         from PIL import Image
         import io
-        
-        # 处理起始帧 - 使用更小的尺寸和更低的质量
+
+        # 处理起始帧 - 转换为 16:9 比例
         img_start = Image.open(from_image_path)
-        if img_start.size[0] > 1280 or img_start.size[1] > 720:
-            img_start.thumbnail((1280, 720), Image.Resampling.LANCZOS)
-        
+        img_start = self._convert_to_16_9(img_start)
+
         buffer_start = io.BytesIO()
         if img_start.mode in ('RGBA', 'LA', 'P'):
             background = Image.new('RGB', img_start.size, (255, 255, 255))
             background.paste(img_start, mask=img_start.split()[-1] if img_start.mode in ('RGBA', 'LA') else None)
             img_start = background
-        img_start.save(buffer_start, format='JPEG', quality=60, optimize=True)
+        img_start.save(buffer_start, format='JPEG', quality=85, optimize=True)
         start_bytes = buffer_start.getvalue()
-        
-        # 如果还是太大，进一步压缩
-        if len(start_bytes) > 150 * 1024:
-            buffer_start = io.BytesIO()
-            img_start.save(buffer_start, format='JPEG', quality=45, optimize=True)
-            start_bytes = buffer_start.getvalue()
         
         start_base64 = base64.b64encode(start_bytes).decode('utf-8')
         
-        # 处理结束帧 - 使用更小的尺寸和更低的质量
+        # 处理结束帧 - 转换为 16:9 比例
         img_end = Image.open(to_image_path)
-        if img_end.size[0] > 1280 or img_end.size[1] > 720:
-            img_end.thumbnail((1280, 720), Image.Resampling.LANCZOS)
-        
+        img_end = self._convert_to_16_9(img_end)
+
         buffer_end = io.BytesIO()
         if img_end.mode in ('RGBA', 'LA', 'P'):
             background = Image.new('RGB', img_end.size, (255, 255, 255))
             background.paste(img_end, mask=img_end.split()[-1] if img_end.mode in ('RGBA', 'LA') else None)
             img_end = background
-        img_end.save(buffer_end, format='JPEG', quality=60, optimize=True)
+        img_end.save(buffer_end, format='JPEG', quality=85, optimize=True)
         end_bytes = buffer_end.getvalue()
-        
-        # 如果还是太大，进一步压缩
-        if len(end_bytes) > 150 * 1024:
-            buffer_end = io.BytesIO()
-            img_end.save(buffer_end, format='JPEG', quality=45, optimize=True)
-            end_bytes = buffer_end.getvalue()
         
         end_base64 = base64.b64encode(end_bytes).decode('utf-8')
         
@@ -662,15 +648,71 @@ class VideoGeneratorAPI:
     def _download_video(self, url: str, output_path: str) -> str:
         """下载视频文件"""
         Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-        
+
         print(f"    下载视频: {url[:50]}...")
-        
+
         with httpx.Client(timeout=120.0) as client:
             response = client.get(url)
             response.raise_for_status()
-            
+
             with open(output_path, 'wb') as f:
                 f.write(response.content)
-        
+
+        print(f"    ✓ 视频已保存: {output_path}")
+        return output_path
+
+    def _convert_to_16_9(self, img):
+        """
+        将图片转换为 16:9 比例
+
+        策略：
+        1. 如果图片已经是 16:9，直接缩放到目标尺寸
+        2. 如果图片是正方形或其他比例，智能裁剪为 16:9
+
+        Args:
+            img: PIL Image 对象
+
+        Returns:
+            PIL Image 对象（16:9 比例，1920x1080）
+        """
+        from PIL import Image
+
+        target_width = 1920
+        target_height = 1080
+        target_ratio = 16 / 9
+
+        original_width, original_height = img.size
+        original_ratio = original_width / original_height
+
+        print(f"    [转换] 原始尺寸: {original_width}x{original_height} (比例: {original_ratio:.2f})")
+
+        # 如果已经是 16:9（允许 5% 误差）
+        if abs(original_ratio - target_ratio) < 0.1:
+            # 直接缩放
+            img_resized = img.resize((target_width, target_height), Image.Resampling.LANCZOS)
+            print(f"    [转换] 直接缩放到 {target_width}x{target_height}")
+            return img_resized
+
+        # 如果图片比 16:9 更宽（如 21:9），裁剪左右
+        if original_ratio > target_ratio:
+            # 以高度为基准，裁剪宽度
+            new_width = int(original_height * target_ratio)
+            left = (original_width - new_width) // 2
+            img_cropped = img.crop((left, 0, left + new_width, original_height))
+            print(f"    [转换] 裁剪宽度: {original_width} → {new_width} (居中裁剪)")
+
+        # 如果图片比 16:9 更窄（如 1:1 正方形或 9:16 竖向），裁剪上下
+        else:
+            # 以宽度为基准，裁剪高度
+            new_height = int(original_width / target_ratio)
+            top = (original_height - new_height) // 2
+            img_cropped = img.crop((0, top, original_width, top + new_height))
+            print(f"    [转换] 裁剪高度: {original_height} → {new_height} (居中裁剪)")
+
+        # 缩放到目标尺寸
+        img_resized = img_cropped.resize((target_width, target_height), Image.Resampling.LANCZOS)
+        print(f"    [转换] 最终尺寸: {target_width}x{target_height} (16:9)")
+
+        return img_resized
         print(f"    [OK] Video saved: {output_path}")
         return output_path

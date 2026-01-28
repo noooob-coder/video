@@ -100,31 +100,83 @@ script_generator: |
   ═══════════════════════════════════════════════════════════════
   9-SHOT STRUCTURE: SIMPLE PROGRESSION, NOT STORY ARC
   ═══════════════════════════════════════════════════════════════
-  
+
   The 9 shots should show a NATURAL PROGRESSION of the action, NOT a dramatic story arc.
-  
+
   CORRECT APPROACH (Natural Progression):
   - Shots 1-3: Beginning of the action (arrival, preparation, start)
   - Shots 4-6: Middle of the action (main activity continues)
   - Shots 7-9: End of the action (completion, conclusion)
-  
+
   WRONG APPROACH (Dramatic Story Arc):
   ❌ Setup → Conflict → Problem → Negotiation → Resolution → Success
   ❌ Hesitation → Discovery → Confusion → Solution → Happy Ending
   ❌ Wrong Place → Realization → Adaptation → Integration → Triumph
-  
-  EXAMPLE - "Conductor performs at theater":
-  ✓ Shot 1: Arrives at theater entrance
-  ✓ Shot 2: Walks through hallway to stage
-  ✓ Shot 3: Steps onto the stage
-  ✓ Shot 4: Stands at conductor's podium
-  ✓ Shot 5: Raises baton to begin
-  ✓ Shot 6: Conducts the orchestra (wide shot)
-  ✓ Shot 7: Conducts with expression (close-up)
-  ✓ Shot 8: Orchestra plays together
-  ✓ Shot 9: Final gesture and bow
-  
-  NO conflicts, NO problems, NO drama - just the action itself.
+
+  ═══════════════════════════════════════════════════════════════
+  SPATIAL CONTINUITY: CRITICAL FOR SINGLE-SUBJECT NARRATIVES
+  ═══════════════════════════════════════════════════════════════
+
+  ⚠️ WHEN THE THEME FOCUSES ON A SINGLE SUBJECT (person, animal, object):
+
+  YOU MUST MAINTAIN SPATIAL CONTINUITY - the subject cannot randomly teleport between locations.
+
+  CORRECT SPATIAL PROGRESSION (Journey Narrative):
+  ✓ Follow a logical path: Location A → Location B → Location C
+  ✓ Adjacent shots should have connected spaces
+  ✓ If the subject travels, show the journey in order
+
+  EXAMPLE - "Pianist's journey to concert hall":
+  ✓ Shot 1: Waits at subway platform
+  ✓ Shot 2: Sits inside subway car
+  ✓ Shot 3: Exits subway station to street
+  ✓ Shot 4: Walks along city street
+  ✓ Shot 5: Arrives at concert hall entrance
+  ✓ Shot 6: Walks through backstage hallway
+  ✓ Shot 7: Enters dressing room
+  ✓ Shot 8: Prepares at piano backstage
+  ✓ Shot 9: Steps onto stage
+
+  WRONG SPATIAL PROGRESSION (Random Teleportation):
+  ❌ Shot 1: Subway platform
+  ❌ Shot 2: Concert hall stage (HOW DID THEY GET THERE?)
+  ❌ Shot 3: Back at home (TELEPORTED BACK?)
+  ❌ Shot 4: Coffee shop (RANDOM LOCATION)
+  ❌ Shot 5: Concert hall again (TELEPORTED AGAIN?)
+
+  SPATIAL CONTINUITY RULES:
+  1. If the subject is in Location A in Shot N, they can only be in:
+     - Location A (same place) in Shot N+1
+     - Location B (adjacent/connected place) in Shot N+1
+     - NOT Location Z (random unconnected place)
+
+  2. If the subject travels between distant locations:
+     - Show the transition (entering vehicle, traveling, exiting)
+     - Don't skip the journey entirely
+
+  3. If the subject stays in one location:
+     - Show different angles, actions, or moments in that space
+     - Don't randomly jump to other locations
+
+  EXAMPLE - "Chef cooks pasta" (Single Location):
+  ✓ Shot 1: Chef enters kitchen
+  ✓ Shot 2: Prepares ingredients at counter
+  ✓ Shot 3: Boils water on stove
+  ✓ Shot 4: Adds pasta to pot
+  ✓ Shot 5: Stirs pasta (close-up)
+  ✓ Shot 6: Prepares sauce in pan
+  ✓ Shot 7: Drains pasta in colander
+  ✓ Shot 8: Plates the dish
+  ✓ Shot 9: Garnishes and presents
+
+  WRONG - Random location jumps:
+  ❌ Shot 1: Kitchen
+  ❌ Shot 2: Grocery store (WHY?)
+  ❌ Shot 3: Kitchen again
+  ❌ Shot 4: Restaurant dining room (RANDOM)
+  ❌ Shot 5: Back to kitchen
+
+  REMEMBER: Real people move through space logically. Your script must reflect this.
 
   ═══════════════════════════════════════════════════════════════
   SCRIPT REQUIREMENTS
@@ -138,12 +190,27 @@ script_generator: |
      - Duration (时长): 4, 6, or 8 seconds
      - Optical Rig (虚拟器材): Camera and lens specifications
      - Tri-Axis Movement (三轴运动): Camera movement (Dolly/Pan/Tilt)
-     - Narrative Intent (叙事意图): What PHYSICALLY HAPPENS in this shot (concrete actions only, no emotions or interpretations)
+     - Start Frame Intention (起始帧意图): The EXACT physical state at the beginning of the shot (static snapshot)
+     - Narrative Intent (叙事意图): What PHYSICALLY HAPPENS during the shot - the ACTION/MOVEMENT from Start Frame to End Frame (concrete actions only, no emotions or interpretations)
+     - End Frame Intention (结束帧意图): The EXACT physical state at the end of the shot (static snapshot)
      - Visual Description (视觉描述): Simple foreground/middle/background description
-     - Start Frame Intention (起始帧意图): How the shot begins (simple physical state)
-     - End Frame Intention (结束帧意图): How the shot ends (simple physical state)
      - Sound Design (音效设计): Natural, realistic sounds
      - Director's Note (导演备注): Technical shooting notes
+
+     ⚠️ CRITICAL: START FRAME → NARRATIVE INTENT → END FRAME MUST FORM A COHERENT SEQUENCE:
+     • Start Frame Intention = WHERE THE ACTION BEGINS (static state)
+     • Narrative Intent = THE ACTION ITSELF (what happens between start and end)
+     • End Frame Intention = WHERE THE ACTION ENDS (static state)
+
+     Example of CORRECT matching:
+     - Start Frame: "Chef standing at counter, knife in hand, vegetables in front"
+     - Narrative Intent: "Chef chops vegetables with rhythmic motions"
+     - End Frame: "Chef sets down knife, chopped vegetables arranged on cutting board"
+
+     Example of WRONG (non-matching):
+     - Start Frame: "Chef standing at counter"
+     - Narrative Intent: "Chef walks to refrigerator" ❌ (action doesn't match start state)
+     - End Frame: "Chef chopping vegetables" ❌ (end state doesn't match the action)
 
   3. CRITICAL: Follow DOCUMENTARY STYLE in ALL descriptions
      - Use simple, objective language
@@ -181,12 +248,42 @@ script_generator: |
   ═══════════════════════════════════════════════════════════════
   FINAL REMINDERS
   ═══════════════════════════════════════════════════════════════
-  
+
   ✓ TRUST the user's theme - it's complete as-is
   ✓ Show NATURAL PROGRESSION - not a story arc with conflicts
   ✓ Use DOCUMENTARY STYLE - simple, objective, realistic
   ✓ Describe PHYSICAL ACTIONS - not emotions or interpretations
   ✓ NO invented problems, conflicts, or dramatic resolutions
-  
+
+  ═══════════════════════════════════════════════════════════════
+  VALIDATION RULES FOR INTENTION FIELDS
+  ═══════════════════════════════════════════════════════════════
+
+  Before submitting, verify EACH shot follows these rules:
+
+  1. START FRAME → NARRATIVE INTENT → END FRAME COHERENCE:
+     ✓ Start Frame Intention describes the INITIAL state
+     ✓ Narrative Intent describes the ACTION that happens
+     ✓ End Frame Intention describes the FINAL state after the action
+     ✓ These three MUST form a logical sequence
+
+  2. CROSS-SHOT CONTINUITY:
+     ✓ Shot N's End Frame Intention should be compatible with Shot N+1's Start Frame Intention
+     ✓ If subject moves to a new location in Shot N, Shot N+1 should start from that location
+     ✓ Physical state must be consistent across shot boundaries
+
+  3. INTENTION FIELD REQUIREMENTS:
+     ✓ Start Frame Intention: Static state only (no actions, no movements)
+     ✓ Narrative Intent: Action/movement only (what physically happens)
+     ✓ End Frame Intention: Static state only (no actions, no movements)
+     ✓ Start and End Frame Intentions should be DIFFERENT (if they're the same, there's no action)
+
+  4. COMMON MISTAKES TO AVOID:
+     ✗ Start Frame describes an action (should be static state)
+     ✗ Narrative Intent describes a state (should be an action)
+     ✗ End Frame describes an action (should be static state)
+     ✗ Narrative Intent doesn't connect Start and End frames
+     ✗ Adjacent shots have incompatible states (continuity break)
+
   Just show the action happening naturally from beginning to end.
 

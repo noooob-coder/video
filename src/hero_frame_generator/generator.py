@@ -1056,12 +1056,37 @@ Generate a single, professional hero frame that:
         character_text, style_enforcement_text = self._build_character_and_style_text(character_views)
 
         # 构建提示词
+        continuity_text = ""
+        if not is_first_shot:
+            continuity_text = """
+SCENE CONTINUITY CONSTRAINTS (CRITICAL):
+⚠️ A REFERENCE IMAGE from the previous shot's end frame is provided.
+⚠️ You MUST maintain SPATIAL CONSISTENCY with the reference image:
+   - If the subject is seated, keep the SAME seat position and orientation
+   - If in a vehicle (train/car/bus), maintain the SAME interior layout and window positions
+   - Keep the SAME camera angle and perspective unless explicitly changed in the shot specifications
+   - Preserve the SAME environmental elements (furniture, props, background objects)
+   - Only change what is explicitly described in the Start Frame Intention
+
+WHAT TO PRESERVE:
+✓ Spatial positioning (seat location, standing position, etc.)
+✓ Environment layout (room structure, vehicle interior, furniture arrangement)
+✓ Camera perspective (unless Optical Rig specifies a different angle)
+✓ Background elements and depth layers
+
+WHAT CAN CHANGE:
+✓ Subject's pose, expression, and action (as per Start Frame Intention)
+✓ Lighting conditions (if specified in Environment or Visual Description)
+✓ Small props or details (if mentioned in the shot specifications)
+"""
+
         prompt = f"""
 {style_enforcement_text}
 
 TASK: Generate a START FRAME for this shot.
 
 This is a STATIC IMAGE representing the BEGINNING STATE of the shot.
+{continuity_text}
 
 SHOT SPECIFICATIONS:
 
@@ -1088,10 +1113,11 @@ START FRAME INTENTION (PRIMARY GUIDANCE):
 {camera_rig_text}
 
 REFERENCE PRIORITY ORDER:
-1. CHARACTER REFERENCE (if provided) - ABSOLUTE PRIORITY for character appearance
-2. START FRAME INTENTION - Defines the exact state at the beginning of this shot
-3. MOOD BOARD - Overall visual style, color palette, and atmosphere
-4. CAMERA RIG - Technical specifications for authentic equipment simulation
+1. PREVIOUS SHOT'S END FRAME (if provided) - Maintain spatial consistency and scene layout
+2. CHARACTER REFERENCE (if provided) - ABSOLUTE PRIORITY for character appearance
+3. START FRAME INTENTION - Defines the exact state at the beginning of this shot
+4. MOOD BOARD - Overall visual style, color palette, and atmosphere
+5. CAMERA RIG - Technical specifications for authentic equipment simulation
 
 CRITICAL REQUIREMENTS:
 ✓ This is a STATIC FRAME - capture ONE moment in time
@@ -1099,9 +1125,10 @@ CRITICAL REQUIREMENTS:
 ✓ Use Visual Description for three-layer depth structure (Foreground/Middle Ground/Background)
 ✓ Apply Optical Rig specifications for camera simulation
 ✓ Maintain photorealistic, cinema-quality aesthetic
+✓ PRESERVE scene continuity - do not randomly change spatial elements
 
 OUTPUT:
-Generate a single, professional start frame that captures the exact beginning state of this shot.
+Generate a single, professional start frame that captures the exact beginning state of this shot while maintaining spatial consistency with the previous shot.
 """
 
         return prompt.strip()
@@ -1159,6 +1186,29 @@ TASK: Generate an END FRAME for this shot.
 
 This is a STATIC IMAGE representing the ENDING STATE of the shot.
 
+SCENE CONTINUITY CONSTRAINTS (CRITICAL):
+⚠️ A REFERENCE IMAGE from this shot's start frame is provided.
+⚠️ You MUST maintain SPATIAL CONSISTENCY with the start frame:
+   - Keep the SAME scene layout and spatial positioning
+   - If the subject is seated, maintain the SAME seat and surrounding environment
+   - If in a vehicle (train/car/bus), preserve the SAME interior layout and window positions
+   - Keep the SAME camera angle and perspective (unless Optical Rig explicitly changes it)
+   - Preserve the SAME environmental structure (room layout, vehicle interior, background elements)
+   - Only change what is explicitly described in the End Frame Intention
+
+WHAT TO PRESERVE:
+✓ Spatial positioning (seat location, standing position, relative to environment)
+✓ Environment layout (room structure, vehicle interior, furniture arrangement)
+✓ Camera perspective and framing (unless Optical Rig specifies a different angle)
+✓ Background elements and depth layers
+✓ Overall scene composition
+
+WHAT CAN CHANGE:
+✓ Subject's pose, expression, and action (as per End Frame Intention)
+✓ Subject's position within the scene (if movement is described)
+✓ Lighting conditions (if specified in Environment or Visual Description)
+✓ Small props or details (if mentioned in the shot specifications)
+
 SHOT SPECIFICATIONS:
 
 Subject:
@@ -1184,8 +1234,8 @@ END FRAME INTENTION (PRIMARY GUIDANCE):
 {camera_rig_text}
 
 REFERENCE PRIORITY ORDER:
-1. CHARACTER REFERENCE (if provided) - ABSOLUTE PRIORITY for character appearance
-2. START FRAME IMAGE (provided as reference) - Maintain visual continuity within this shot
+1. START FRAME IMAGE (provided as reference) - ABSOLUTE PRIORITY for maintaining spatial consistency
+2. CHARACTER REFERENCE (if provided) - ABSOLUTE PRIORITY for character appearance
 3. END FRAME INTENTION - Defines the exact state at the end of this shot
 4. MOOD BOARD - Overall visual style, color palette, and atmosphere
 5. CAMERA RIG - Technical specifications for authentic equipment simulation
@@ -1197,9 +1247,10 @@ CRITICAL REQUIREMENTS:
 ✓ Use Visual Description for three-layer depth structure (Foreground/Middle Ground/Background)
 ✓ Apply Optical Rig specifications for camera simulation
 ✓ Maintain photorealistic, cinema-quality aesthetic
+✓ PRESERVE scene continuity - do not randomly change spatial elements or camera perspective
 
 OUTPUT:
-Generate a single, professional end frame that captures the exact ending state of this shot while maintaining continuity with the start frame.
+Generate a single, professional end frame that captures the exact ending state of this shot while maintaining strict spatial consistency with the start frame.
 """
 
         return prompt.strip()

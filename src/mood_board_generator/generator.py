@@ -292,58 +292,88 @@ Negative: low quality, blurry, distorted, ugly, bad composition
     def _extract_key_objects(self, script: Script) -> str:
         """
         从剧本中提取关键物品
-        
+
         Args:
             script: 剧本对象
-            
+
         Returns:
             str: 关键物品描述
         """
         objects = []
-        
+
         # 如果有结构化的镜头数据
         if hasattr(script, 'shots') and script.shots:
-            # 从视觉描述中提取物品
+            # 从 Subject 字段中提取主要物品（如果主体是物品而非人物）
+            for shot in script.shots[:9]:
+                if hasattr(shot, 'subject') and shot.subject:
+                    subject_lower = shot.subject.lower()
+                    # 检测是否为物品主体（非人物）
+                    if not any(word in subject_lower for word in ['man', 'woman', 'person', 'people', 'character', 'he', 'she', 'they']):
+                        # 提取物品名称（取前几个词）
+                        obj_name = shot.subject.split(',')[0].strip()
+                        if obj_name and obj_name not in objects and len(obj_name) < 50:
+                            objects.append(obj_name)
+
+            # 从视觉描述中提取物品（扩展关键词库）
             for shot in script.shots[:9]:
                 if hasattr(shot, 'visual_description') and shot.visual_description:
                     desc = shot.visual_description.lower()
-                    
-                    # 常见物品关键词
+
+                    # 扩展的物品关键词库（按主题分类）
                     common_objects = [
-                        "podium", "baton", "music stand", "conductor's stand",
-                        "instrument", "violin", "piano", "guitar", "drum",
-                        "microphone", "speaker", "light", "spotlight",
-                        "chair", "table", "desk", "book", "paper",
-                        "door", "window", "curtain", "screen"
+                        # 音乐相关
+                        "piano", "keyboard", "violin", "guitar", "drum", "cello", "saxophone",
+                        "podium", "baton", "music stand", "conductor's stand", "sheet music", "score",
+                        "microphone", "speaker", "amplifier",
+
+                        # 交通工具
+                        "train", "subway", "car", "bus", "bicycle", "motorcycle", "vehicle",
+                        "platform", "tracks", "station sign", "ticket machine",
+
+                        # 家具和室内物品
+                        "chair", "table", "desk", "sofa", "bed", "shelf", "cabinet",
+                        "lamp", "light", "chandelier", "spotlight",
+                        "door", "window", "curtain", "screen", "mirror",
+                        "book", "paper", "folder", "briefcase", "bag",
+
+                        # 建筑元素
+                        "stairs", "elevator", "hallway", "corridor", "entrance", "exit",
+                        "column", "arch", "balcony", "railing",
+
+                        # 其他常见物品
+                        "clock", "phone", "computer", "camera", "umbrella",
+                        "glass", "cup", "bottle", "plate", "food"
                     ]
-                    
+
                     for obj in common_objects:
                         if obj in desc and obj not in objects:
                             objects.append(obj)
                             if len(objects) >= 5:
                                 break
-                
+
                 if len(objects) >= 5:
                     break
-        
+
         # 如果没有找到，从剧本内容中提取
         if not objects:
             content_lower = script.content.lower()
             common_objects = [
-                "podium", "baton", "instrument", "microphone",
-                "chair", "table", "book", "light", "door"
+                "piano", "violin", "guitar", "instrument",
+                "podium", "baton", "microphone",
+                "train", "subway", "car", "vehicle",
+                "chair", "table", "desk", "book", "light", "door", "window"
             ]
-            
+
             for obj in common_objects:
                 if obj in content_lower:
                     objects.append(obj)
                     if len(objects) >= 5:
                         break
-        
+
         # 如果还是没有，使用通用描述
         if not objects:
             objects = [f"key props and objects from {script.theme}"]
-        
+
         # 格式化输出
         object_list = "\n   ".join([f"- {obj}" for obj in objects])
         return object_list

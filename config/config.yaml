@@ -179,9 +179,13 @@ image_generation:
   base_url: "https://ai.t8star.cn/v1"
   api_key_env: "NANOBANANA_API_KEY"
   model: "nano-banana-2-4k"  # 使用 Nano-banana 2 4K 模型
-  image_size: [1024, 1024]  # OpenAI 格式: [width, height]
+  image_size: [1920, 1080]  # 16:9 横向格式，匹配视频宽高比 (修改自 1024x1024)
   quality: "hd"
   timeout: 600  # 10分钟超时
+
+  # 特殊用途的尺寸配置
+  character_view_size: [1024, 1024]  # 角色三视图使用正方形
+  mood_board_size: [1024, 1024]      # 情绪板使用正方形
 
 # ===========================================
 # 视频生成配置 (图生视频) - Google Veo 3.1 Pro
