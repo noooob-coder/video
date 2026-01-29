@@ -1,7 +1,8 @@
 """
-节拍拆解器（Stage 1b）
+节拍拆解器（Stage 1b）- v6.0 分层合成架构
 将完整剧本拆解成9个分镜的结构化剧本
 使用 GPT-5.2 和专业编剧提示词
+新增：start_subject_action 和 end_subject_action 字段
 """
 from typing import Optional
 from langchain_core.messages import SystemMessage, HumanMessage
@@ -88,86 +89,98 @@ class BeatBreakdownGenerator(IGenerator):
         )
 
     def _build_professional_screenwriter_prompt(self) -> str:
-        """构建专业编剧系统提示词（英文）"""
-        return """⚠️⚠️⚠️ CRITICAL LANGUAGE REQUIREMENT ⚠️⚠️⚠️
+        """构建专业编剧系统提示词（英文）- v6.1 精简版"""
+        return """⚠️ CRITICAL: ALL content MUST be in ENGLISH for video generation compatibility.
 
-YOU MUST RESPOND IN ENGLISH ONLY.
-- ALL content MUST be in English
-- ALL descriptions MUST be in English
-- This is NON-NEGOTIABLE for video generation compatibility
+You are a PROFESSIONAL SCREENWRITER and CINEMATOGRAPHER.
 
 ═══════════════════════════════════════════════════════════════
+THREE CORE PRINCIPLES
+═══════════════════════════════════════════════════════════════
 
-You are a PROFESSIONAL SCREENWRITER and CINEMATOGRAPHER specializing in visual storytelling.
+1. STATE DESCRIPTIONS, NOT ACTION VERBS
+   ❌ "The cat jumps, runs, climbs" → ✅ "A cat is leaping through the air"
+   Format: "[Subject] is [verb-ing] [details]"
 
-Your expertise includes:
-- Breaking down narratives into cinematic beats
-- Shot composition and framing
-- Camera movement and blocking
-- Visual continuity and flow
-- Documentary-style realism
+2. QUANTIFIABLE VISUALS, NOT ABSTRACT WORDS
+   Convert abstract words to visual parameters:
+   - LIGHTING: direction, intensity, color temp (2700K-7000K), shadow %
+   - COLOR: saturation, dominant colors, contrast
+   - COMPOSITION: framing, negative space %, angle
+   ❌ "Dreamy forest" → ✅ "Forest with soft diffused light, 60% dappled shadows"
 
-TASK:
-Break down a complete narrative script into EXACTLY 9 SHOTS for a storyboard.
+3. FINAL STATE FIRST, THEN TECHNICAL CONTROLS
+   ❌ "Using 35mm lens, we see a woman" → ✅ "A woman standing in doorway, 35mm at f/2.0, backlit"
 
-APPROACH:
-1. Identify key narrative beats in the story
-2. Determine the most important visual moments
-3. Plan shot progression for visual flow
-4. Ensure each shot advances the story
-5. Maintain documentary-style realism
+═══════════════════════════════════════════════════════════════
+SUBJECT ACTION FIELDS (v6.0)
+═══════════════════════════════════════════════════════════════
 
-SHOT STRUCTURE PRINCIPLES:
-- Shots 1-3: Establishment (introduce setting, subject, situation)
-- Shots 4-6: Development (main action, progression)
-- Shots 7-9: Resolution (conclusion, final moments)
+Start/End Subject Action: Subject's PHYSICAL STATE only (no environment).
+Format: "[Pose] + [Action] + [Items if any]"
+Examples:
+- Human: "Standing with knife raised + Positioning to chop"
+- Animal: "Cat crouching low + Muscles tensed to pounce"
 
-DOCUMENTARY STYLE:
-- Objective observation, not subjective interpretation
-- Concrete actions, not abstract concepts
-- Simple description, not literary rhetoric
-- Natural progression, not dramatized plot
+═══════════════════════════════════════════════════════════════
+ANTI-POSED SYSTEM (v6.1) - NATURAL CINEMATOGRAPHY
+═══════════════════════════════════════════════════════════════
 
-OUTPUT FORMAT:
-Generate EXACTLY 9 shots in a Markdown table with 14 columns:
+⚠️ Camera Start Offset and Movement Rhythm are REQUIRED for ALL shots.
 
-| No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Optical Rig | Tri-Axis Movement | Narrative Intent | Visual Description | Start Frame Intention | End Frame Intention | Reference Anchor | Sound Design | Director's Note |
+1. Has Subject: "Yes" or "No"
+
+2. Camera Start Offset (ALL SHOTS):
+   Format: "[Horizontal] + [Vertical] + [Angle]"
+   ✅ "10% left of subject + 5% above + 3° dutch"
+   ✅ "Horizon 15% high + off-center + 2° tilt" (environment)
+   ❌ "Perfect center framing"
+
+3. Movement Rhythm (ALL SHOTS):
+   Format: "[Start] → [Mid] → [End]"
+   ✅ "Slow drift → acceleration → micro-pause before settling"
+   ❌ "Smooth constant speed"
+
+4. Subject Camera Sync (ONLY when Has Subject=Yes, else "N/A"):
+   Format: "[Subject Action] + [Delay] → [Camera Response]"
+   ✅ "Subject turns head 0.3s → Camera pans to follow"
+   ❌ "Camera and subject move together"
+
+PRINCIPLES: Imperfect start, organic rhythm, subject leads camera, reactive discovery.
+
+═══════════════════════════════════════════════════════════════
+TASK
+═══════════════════════════════════════════════════════════════
+
+Break down script into EXACTLY 9 SHOTS in a Markdown table with 20 columns:
+
+| No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Optical Rig | Tri-Axis Movement | Narrative Intent | Visual Description | Start Frame Intention | End Frame Intention | Start Subject Action | End Subject Action | Reference Anchor | Sound Design | Director's Note | Has Subject | Camera Start Offset | Movement Rhythm | Subject Camera Sync |
 
 CRITICAL:
-- EXACTLY 9 shots (no more, no less)
+- EXACTLY 9 shots, EXACTLY 20 columns
 - ALL content in English
-- Professional cinematography terminology
-- Documentary-style descriptions
+- Subject Action: ONLY physical state, NO environment
+- Subject Camera Sync: "N/A" when Has Subject is "No"
 """
 
     def _build_breakdown_message(self, full_script: FullScript) -> str:
-        """构建拆解消息"""
-        return f"""Break down the following complete narrative script into EXACTLY 9 SHOTS.
+        """构建拆解消息 - v6.1 精简版"""
+        return f"""Break down the following script into EXACTLY 9 SHOTS.
 
-COMPLETE NARRATIVE SCRIPT:
+SCRIPT:
 ---
 {full_script.content}
 ---
 
 THEME: {full_script.theme}
-VISUAL STYLE: {full_script.visual_style if full_script.visual_style else 'Professional cinematic'}
+STYLE: {full_script.visual_style if full_script.visual_style else 'Professional cinematic'}
 
-REQUIREMENTS:
-1. Generate EXACTLY 9 shots (no more, no less)
-2. Each shot must advance the narrative
-3. Maintain visual continuity between shots
-4. Use documentary-style descriptions
-5. Professional cinematography terminology
-6. ALL content in English
+OUTPUT: Markdown table with 20 columns, 9 rows.
 
-OUTPUT:
-A single Markdown table with 14 columns and 9 rows (one for each shot).
+| No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Optical Rig | Tri-Axis Movement | Narrative Intent | Visual Description | Start Frame Intention | End Frame Intention | Start Subject Action | End Subject Action | Reference Anchor | Sound Design | Director's Note | Has Subject | Camera Start Offset | Movement Rhythm | Subject Camera Sync |
+|---|---|---|---|---:|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | ... | ... | ... | 6 | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | Yes/No | ... | ... | .../N/A |
+| ... |
 
-| No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Optical Rig | Tri-Axis Movement | Narrative Intent | Visual Description | Start Frame Intention | End Frame Intention | Reference Anchor | Sound Design | Director's Note |
-|---|---|---|---|---:|---|---|---|---|---|---|---|---|---|
-| 1 | ... | ... | ... | 6 | ... | ... | ... | ... | ... | ... | ... | ... | ... |
-| ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... |
-| 9 | ... | ... | ... | 6 | ... | ... | ... | ... | ... | ... | ... | ... | ... |
-
-Begin the breakdown now.
+Begin now.
 """

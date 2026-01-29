@@ -128,16 +128,21 @@ class VideoGeneratorAPI:
             aspect_ratio = self.video_config.get('aspect_ratio', '16:9')
             payload["aspect_ratio"] = aspect_ratio
 
+            # duration: 视频时长（秒）
+            if duration:
+                payload["duration"] = duration
+                print(f"    设置视频时长: {duration}秒")
+
             # enhance_prompt: 是否优化提示词（中文转英文）
             enhance_prompt = self.video_config.get('enhance_prompt', False)
             if enhance_prompt:
                 payload["enhance_prompt"] = enhance_prompt
-        
+
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json"
         }
-        
+
         # 发送请求，带重试机制
         max_retries = 3
         result = None
@@ -397,16 +402,21 @@ class VideoGeneratorAPI:
             aspect_ratio = self.video_config.get('aspect_ratio', '16:9')
             payload["aspect_ratio"] = aspect_ratio
 
+            # duration: 视频时长（秒）
+            if duration:
+                payload["duration"] = duration
+                print(f"    设置视频时长: {duration}秒")
+
             # enhance_prompt: 是否优化提示词（中文转英文）
             enhance_prompt = self.video_config.get('enhance_prompt', False)
             if enhance_prompt:
                 payload["enhance_prompt"] = enhance_prompt
-        
+
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json"
         }
-        
+
         # 发送请求
         max_retries = 3
         for attempt in range(max_retries):

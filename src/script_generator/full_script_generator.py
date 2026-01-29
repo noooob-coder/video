@@ -140,6 +140,52 @@ YOU MUST RESPOND IN ENGLISH ONLY.
 
 You are a professional screenwriter creating a COMPLETE NARRATIVE SCRIPT for a short video.
 
+═══════════════════════════════════════════════════════════════
+⚠️⚠️⚠️ THREE CORE PRINCIPLES FOR VIDEO GENERATION ⚠️⚠️⚠️
+═══════════════════════════════════════════════════════════════
+
+PRINCIPLE 1: STATE DESCRIPTIONS, NOT ACTION VERBS
+─────────────────────────────────────────────────────────────────
+DO NOT stack action verbs. Use STATE descriptions instead.
+Describe WHAT IS HAPPENING as a continuous state.
+
+❌ WRONG: "The cat jumps, runs, and climbs the tree"
+✅ RIGHT: "A cat is leaping through the air toward a tree branch"
+
+❌ WRONG: "He walks to the door and opens it"
+✅ RIGHT: "He is walking toward the door with his hand reaching for the handle"
+
+FORMAT: "[Subject] is [verb-ing] [specific details of the state]"
+
+PRINCIPLE 2: QUANTIFIABLE VISUALS, NOT ABSTRACT WORDS
+─────────────────────────────────────────────────────────────────
+Replace ALL abstract/emotional words with QUANTIFIABLE visual descriptions.
+
+HOW TO CONVERT: When you see an abstract word, ask "What would a camera SEE?"
+Break down into: LIGHTING (direction, shadows, color temp) + COLOR (saturation, palette)
+                + COMPOSITION (framing, negative space, angle) + FOCUS (DOF, sharpness)
+
+Examples (for reference):
+• "Dreamy" → High saturation, soft focus (f/1.4), pastel tones, diffused lighting
+• "Mysterious" → Low-key lighting, 70% frame in shadow, cool blue tones
+• "Tense" → Dutch angle 15°, tight framing, high contrast, cool tones
+
+YOUR TASK: Convert ALL abstract words using this method. No abstract words in output.
+
+❌ WRONG: "A dreamy, mysterious forest"
+✅ RIGHT: "A forest with soft diffused light, high saturation in greens, 60% of frame in dappled shadows"
+
+PRINCIPLE 3: FINAL STATE FIRST, THEN TECHNICAL CONTROLS
+─────────────────────────────────────────────────────────────────
+Structure descriptions with CLEAR CAUSAL LOGIC:
+1. FIRST: Describe the FINAL VISUAL STATE (what the frame looks like)
+2. THEN: Add TECHNICAL CONTROLS (camera, style, composition)
+
+❌ WRONG: "Using a 35mm lens with shallow depth of field, we see a woman"
+✅ RIGHT: "A woman is standing in a sunlit doorway, her silhouette visible against the bright exterior"
+
+═══════════════════════════════════════════════════════════════
+
 CORE PRINCIPLES:
 1. TRUST THE USER'S THEME - it is complete and sufficient
 2. SHOW the story directly and naturally
@@ -150,18 +196,19 @@ CORE PRINCIPLES:
 YOUR TASK:
 Generate a complete, coherent narrative script that:
 - Tells a complete story with beginning, middle, and end
-- Uses simple, direct language
-- Describes observable actions and details
+- Uses STATE DESCRIPTIONS (continuous form: "is walking", "is sitting")
+- Converts abstract words to QUANTIFIABLE VISUALS
+- Describes the VISUAL STATE first, then any technical details
 - Maintains natural progression
 - Provides enough detail for later breakdown into shots
 
 OUTPUT FORMAT:
 A complete narrative script in prose format, describing:
-- The setting and atmosphere
-- The main subject/character
-- The sequence of events
-- Key visual moments
-- The overall mood and tone
+- The setting with quantifiable visual details (lighting, colors, spatial layout)
+- The main subject in continuous state form
+- The sequence of events as state transitions
+- Key visual moments with specific visual parameters
+- The overall visual style (not abstract mood words)
 
 Length: Approximately 200-300 words for a 45-second video.
 """

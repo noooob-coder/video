@@ -129,93 +129,57 @@ class MoodBoardGenerator(IGenerator):
         }
 
     def _generate_mood_images(self, style_guide: dict, script: Script) -> List[str]:
-        """Generate single mood board image that matches the script"""
+        """Generate single scene image that captures the visual style (NOT a mood board layout)"""
         mood_images = []
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        
+
         # 提取剧本中的主要场景和物品
         main_scenes = self._extract_main_scenes(script)
         key_objects = self._extract_key_objects(script)
-        
-        # 生成一张贴合剧本的情绪板图像
-        # 基于剧本内容和风格指南生成提示词
-        prompt = f"""
-⚠️⚠️⚠️ CRITICAL LANGUAGE REQUIREMENT ⚠️⚠️⚠️
 
-YOU MUST RESPOND IN ENGLISH ONLY.
-- ALL content MUST be in English
-- ALL descriptions MUST be in English
-- This is NON-NEGOTIABLE for video generation compatibility
+        # 生成一张代表整体视觉风格的单一场景图片
+        # 关键：不要生成多面板布局或参考板，而是生成一张真实的场景图片
+        prompt = f"""Generate a SINGLE cinematic scene image that establishes the visual style for this story.
 
-═══════════════════════════════════════════════════════════════
+STORY THEME: {script.theme}
 
-Create a comprehensive mood board image that captures the visual style and atmosphere for the following script.
-
-SCRIPT INFORMATION:
-Theme: {script.theme}
-Content: {script.content[:300]}...
-
-CRITICAL REQUIREMENTS - MUST INCLUDE ALL OF THE FOLLOWING:
-
-1. MAIN SCENES AND ENVIRONMENTS (REQUIRED):
+SCENE ELEMENTS TO INCLUDE:
 {main_scenes}
-   Requirements:
-   - Show the primary locations and settings from the script
-   - Include architectural elements, spatial layout, and environmental details
-   - Represent the atmosphere, lighting, and mood of these locations
-   - Display the scale and spatial relationships
-
-2. KEY OBJECTS AND PROPS (REQUIRED):
 {key_objects}
-   Requirements:
-   - Display important objects, props, and items mentioned in the script
-   - Show their design, texture, color, and visual characteristics
-   - Include any significant tools, equipment, furniture, or symbolic items
-   - Demonstrate how these objects fit within the scenes
 
-3. VISUAL STYLE ELEMENTS (REQUIRED):
-   - Color palette that matches the script's emotional tone
-   - Lighting style and atmosphere appropriate for the story
-   - Texture and material references (wood, metal, fabric, etc.)
-   - Overall visual mood that supports the narrative
-   - Cinematic quality suitable for professional video production
+CRITICAL REQUIREMENTS:
 
-COMPOSITION GUIDELINES:
-- Organize elements in a clear, professional mood board layout
-- Use a grid or collage format to show multiple references
-- Include both wide shots (scenes) and close-ups (objects)
-- Maintain visual hierarchy with the most important elements prominent
-- Ensure all elements work together cohesively
+1. SINGLE UNIFIED IMAGE:
+   ✓ Generate ONE continuous scene from ONE camera angle
+   ✓ Show a real moment that could appear in the story
+   ✓ Capture the atmosphere, lighting, and mood of the narrative
 
-═══════════════════════════════════════════════════════════════
-CRITICAL: VISUAL STYLE REQUIREMENTS
-═══════════════════════════════════════════════════════════════
+2. ABSOLUTELY FORBIDDEN - DO NOT GENERATE:
+   ❌ NO mood board layouts or collages
+   ❌ NO multiple panels, grids, or split screens
+   ❌ NO text, labels, titles, or annotations
+   ❌ NO color palette swatches or color samples
+   ❌ NO "visual reference" or "style guide" layouts
+   ❌ NO words like "mood board", "reference", "palette" in the image
+   ❌ NO before/after comparisons
+   ❌ NO storyboard formats
 
-STYLE REQUIREMENTS:
-✓ Cinema-quality imagery
-✓ Professional production aesthetic
-✓ Follow the specified visual style from the script
-✓ Maintain consistency with the narrative tone
-✓ High-quality visual references
+3. VISUAL STYLE:
+   ✓ Photorealistic, cinema-quality
+   ✓ Professional cinematography aesthetic
+   ✓ Natural lighting appropriate for the scene
+   ✓ High resolution, sharp details
+   ✓ 16:9 aspect ratio composition
 
-⚠️ AVOID REAL PEOPLE:
-❌ DO NOT generate images that look like real, identifiable people
-❌ DO NOT use photorealistic human faces that could be mistaken for real persons
-✓ Use stylized, artistic, or abstract representations of people
-✓ If depicting humans, use clear artistic interpretation
-✓ Prefer environmental shots, objects, or non-human subjects when possible
+4. CONTENT:
+   ✓ Show the primary environment/location from the story
+   ✓ Include key objects naturally placed in the scene
+   ✓ Establish the color palette through the scene itself (not as swatches)
+   ✓ Convey the emotional tone through lighting and atmosphere
 
-OUTPUT FORMAT:
-A professional mood board that serves as a comprehensive visual reference including:
-- Scene environments and architectural elements
-- Key objects, props, and set pieces
-- Color schemes and lighting examples
-- Texture and material samples
-- Overall atmospheric mood and tone (cinematic)
+THINK OF THIS AS: A single frame from a movie, NOT a reference sheet.
 
-Style: professional mood board, visual reference sheet, cinema photography, scene design, prop design, color palette, atmospheric reference, cinematic lighting, high quality, detailed
-Negative: low quality, blurry, distorted, ugly, bad composition
-"""
+OUTPUT: One professional cinematic image showing a real scene from the story."""
         
         image_filename = f"{timestamp}_mood_board.png"
         image_path = self.mood_board_dir / image_filename

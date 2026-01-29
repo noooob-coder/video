@@ -1,5 +1,5 @@
 """
-剧本解析器实现
+剧本解析器实现 - v6.0 分层合成架构 + 反摆拍系统
 
 负责将LLM生成的原始文本解析为结构化的场景列表
 支持多种格式：
@@ -9,6 +9,10 @@
 - 【场景一】xxx
 - 第一场：xxx
 - 段落分割（fallback）
+
+v6.0 新增：支持 19 列表格
+- 16列基础 + start_subject_action, end_subject_action
+- 反摆拍系统：has_subject_in_shot, camera_start_offset, movement_rhythm
 """
 from typing import List, Optional
 import re
@@ -311,22 +315,22 @@ class SmartScriptParser(IScriptParser):
         raise ValueError(error_msg)
     
     def _parse_markdown_tables_structured(self, content: str) -> List:
-        """解析markdown表格格式，返回结构化的ShotData对象列表"""
+        """解析markdown表格格式，返回结构化的ShotData对象列表（支持14列或16列）"""
         from ...models import ShotData
-        
+
         shots = []
-        
+
         # 如果内容包含思考过程标记，提取实际内容
         content = self._extract_actual_content(content)
-        
+
         lines = content.split('\n')
         print(f"      [DEBUG] 总行数: {len(lines)}")
-        
+
         # 首先找到表头行，确定各列的位置
         header_line = None
         header_indices = {}
         header_line_num = -1
-        
+
         for idx, line in enumerate(lines):
             line_stripped = line.strip()
             # 找到第一个包含 No. 和 Subject 的表头行（跳过重复的表头）
@@ -336,17 +340,17 @@ class SmartScriptParser(IScriptParser):
                     header_line = line_stripped
                     header_line_num = idx
                     print(f"      [DEBUG] 找到有效表头行 (第{idx}行)")
-                    
+
                     # 解析表头，找到各列的索引
                     columns = [col.strip() for col in line_stripped.split('|')]
                     columns = [col for col in columns if col]
                     print(f"      [DEBUG] 表头列数: {len(columns)}")
-                    
+
                     for col_idx, col in enumerate(columns):
                         col_lower = col.lower()
                         if 'no.' in col_lower or col_lower == 'no':
                             header_indices['no'] = col_idx
-                        elif 'subject' in col_lower and 'relationship' not in col_lower and 'environment' not in col_lower:
+                        elif 'subject' in col_lower and 'relationship' not in col_lower and 'environment' not in col_lower and 'action' not in col_lower:
                             header_indices['subject'] = col_idx
                         elif 'environment' in col_lower and 'relationship' not in col_lower and 'subject' not in col_lower:
                             header_indices['environment'] = col_idx
@@ -362,20 +366,35 @@ class SmartScriptParser(IScriptParser):
                             header_indices['narrative'] = col_idx
                         elif 'visual' in col_lower and 'description' in col_lower:
                             header_indices['visual'] = col_idx
-                        elif 'start' in col_lower and 'frame' in col_lower:
+                        elif 'start' in col_lower and 'frame' in col_lower and 'action' not in col_lower:
                             header_indices['start_frame'] = col_idx
-                        elif ('end' in col_lower and 'frame' in col_lower) or ('frame' in col_lower and 'intention' in col_lower and 'start' not in col_lower):
+                        elif 'end' in col_lower and 'frame' in col_lower and 'action' not in col_lower:
                             header_indices['end_frame'] = col_idx
+                        # v6.0 新增：主体动作字段
+                        elif 'start' in col_lower and 'subject' in col_lower and 'action' in col_lower:
+                            header_indices['start_subject_action'] = col_idx
+                        elif 'end' in col_lower and 'subject' in col_lower and 'action' in col_lower:
+                            header_indices['end_subject_action'] = col_idx
                         elif 'reference' in col_lower and 'anchor' in col_lower:
                             header_indices['reference_anchor'] = col_idx
                         elif 'sound' in col_lower and 'design' in col_lower:
                             header_indices['sound'] = col_idx
                         elif 'director' in col_lower and 'note' in col_lower:
                             header_indices['note'] = col_idx
-                    
+                        # v6.0 新增：反摆拍系统字段
+                        elif 'has' in col_lower and 'subject' in col_lower:
+                            header_indices['has_subject'] = col_idx
+                        elif 'camera' in col_lower and 'start' in col_lower and 'offset' in col_lower:
+                            header_indices['camera_offset'] = col_idx
+                        elif 'movement' in col_lower and 'rhythm' in col_lower:
+                            header_indices['movement_rhythm'] = col_idx
+                        # v6.1 新增：主体-镜头同步字段
+                        elif 'subject' in col_lower and 'camera' in col_lower and 'sync' in col_lower:
+                            header_indices['subject_camera_sync'] = col_idx
+
                     print(f"      [DEBUG] 识别的列索引: {header_indices}")
                     break
-        
+
         # 如果找到了表头，按照表头位置解析数据行
         if header_line and header_indices:
             data_row_count = 0
@@ -383,7 +402,7 @@ class SmartScriptParser(IScriptParser):
                 # 跳过表头及之前的行
                 if idx <= header_line_num + 1:  # +1 跳过分隔符行
                     continue
-                    
+
                 line_stripped = line.strip()
                 # 跳过空行和非表格行
                 if not line_stripped or '|' not in line_stripped:
@@ -391,11 +410,11 @@ class SmartScriptParser(IScriptParser):
                 # 跳过额外的分隔符行
                 if '|---' in line_stripped:
                     continue
-                
+
                 # 分割表格列
                 columns = [col.strip() for col in line_stripped.split('|')]
                 columns = [col for col in columns if col]
-                
+
                 # 需要至少有足够的列（至少9列）
                 if len(columns) >= 9:
                     data_row_count += 1
@@ -406,20 +425,33 @@ class SmartScriptParser(IScriptParser):
                         subject = columns[header_indices.get('subject', 1)] if 'subject' in header_indices and header_indices['subject'] < len(columns) else ""
                         environment = columns[header_indices.get('environment', 2)] if 'environment' in header_indices and header_indices['environment'] < len(columns) else ""
                         relationship = columns[header_indices.get('relationship', 3)] if 'relationship' in header_indices and header_indices['relationship'] < len(columns) else ""
-                        
+
                         # 解析 duration（可能包含"seconds"或"s"）
                         duration_str = columns[header_indices.get('duration', 4)] if 'duration' in header_indices and header_indices['duration'] < len(columns) else "6"
                         duration = int(''.join(filter(str.isdigit, duration_str))) if duration_str and any(c.isdigit() for c in duration_str) else 6
-                        
+
                         optical_rig = columns[header_indices.get('optical_rig', 5)] if 'optical_rig' in header_indices and header_indices['optical_rig'] < len(columns) else ""
                         movement = columns[header_indices.get('movement', 6)] if 'movement' in header_indices and header_indices['movement'] < len(columns) else ""
                         narrative = columns[header_indices.get('narrative', 7)] if 'narrative' in header_indices and header_indices['narrative'] < len(columns) else ""
                         visual = columns[header_indices.get('visual', 8)] if 'visual' in header_indices and header_indices['visual'] < len(columns) else ""
                         start_frame = columns[header_indices.get('start_frame', 9)] if 'start_frame' in header_indices and header_indices['start_frame'] < len(columns) else ""
                         end_frame = columns[header_indices.get('end_frame', 10)] if 'end_frame' in header_indices and header_indices['end_frame'] < len(columns) else ""
+
+                        # v6.0 新增：主体动作字段
+                        start_subject_action = columns[header_indices.get('start_subject_action', -1)] if 'start_subject_action' in header_indices and header_indices['start_subject_action'] < len(columns) else ""
+                        end_subject_action = columns[header_indices.get('end_subject_action', -1)] if 'end_subject_action' in header_indices and header_indices['end_subject_action'] < len(columns) else ""
+
                         reference_anchor = columns[header_indices.get('reference_anchor', 11)] if 'reference_anchor' in header_indices and header_indices['reference_anchor'] < len(columns) else ""
                         sound = columns[header_indices.get('sound', 12)] if 'sound' in header_indices and header_indices['sound'] < len(columns) else ""
                         note = columns[header_indices.get('note', 13)] if 'note' in header_indices and header_indices['note'] < len(columns) else ""
+
+                        # v6.0 新增：反摆拍系统字段
+                        has_subject_str = columns[header_indices.get('has_subject', -1)] if 'has_subject' in header_indices and header_indices['has_subject'] < len(columns) else "Yes"
+                        has_subject_in_shot = has_subject_str.lower().strip() in ['yes', 'true', '1', '是']
+                        camera_start_offset = columns[header_indices.get('camera_offset', -1)] if 'camera_offset' in header_indices and header_indices['camera_offset'] < len(columns) else ""
+                        movement_rhythm = columns[header_indices.get('movement_rhythm', -1)] if 'movement_rhythm' in header_indices and header_indices['movement_rhythm'] < len(columns) else ""
+                        # v6.1 新增：主体-镜头同步字段
+                        subject_camera_sync = columns[header_indices.get('subject_camera_sync', -1)] if 'subject_camera_sync' in header_indices and header_indices['subject_camera_sync'] < len(columns) else ""
 
                         shot = ShotData(
                             shot_number=shot_number,
@@ -433,9 +465,15 @@ class SmartScriptParser(IScriptParser):
                             visual_description=visual,
                             start_frame_intention=start_frame,
                             end_frame_intention=end_frame,
+                            start_subject_action=start_subject_action,
+                            end_subject_action=end_subject_action,
                             reference_anchor=reference_anchor,
                             sound_design=sound,
-                            director_note=note
+                            director_note=note,
+                            has_subject_in_shot=has_subject_in_shot,
+                            camera_start_offset=camera_start_offset,
+                            movement_rhythm=movement_rhythm,
+                            subject_camera_sync=subject_camera_sync
                         )
                         shots.append(shot)
                         print(f"      [DEBUG] ✓ 成功解析镜头 {shot_number}")
@@ -443,11 +481,11 @@ class SmartScriptParser(IScriptParser):
                         print(f"      [DEBUG] ✗ 解析行失败: {e}")
                         print(f"      [DEBUG] 行内容: {line_stripped[:200]}...")
                         continue
-            
+
             print(f"      [DEBUG] 共解析 {len(shots)} 个镜头")
         else:
             print(f"      [DEBUG] 未找到有效表头或列索引为空")
-        
+
         return shots
     
     def _parse_storyboard_by_lines(self, content: str) -> List[str]:

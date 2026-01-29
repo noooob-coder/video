@@ -1,6 +1,8 @@
 """
-浓缩版提示词构建器
+浓缩版提示词构建器 (v6.1)
 保留所有重要信息，但大幅减少冗余文字，降低 payload 大小
+新增：反摆拍系统参数（镜头起始偏移、运镜节奏、主体-镜头同步）
+v6.1 增强：使用具体的 subject_camera_sync 描述替代通用说明
 """
 from typing import Optional
 from ..models import Script
@@ -21,6 +23,7 @@ class CompactPromptBuilder:
 
         目标：将提示词从 3000+ 字符压缩到 1500 字符以内
         策略：移除冗余说明，保留核心信息
+        新增：反摆拍系统参数
 
         Args:
             shot: 镜头信息（ShotData 对象或 dict）
@@ -107,7 +110,12 @@ class CompactPromptBuilder:
 
             prompt_parts.append(f"CAMERA: {', '.join(rig_parts)}")
 
-        # 11. 质量要求（浓缩版）
+        # 11. 反摆拍系统参数（v6.0 新增）
+        anti_posed_section = CompactPromptBuilder._build_anti_posed_section(shot)
+        if anti_posed_section:
+            prompt_parts.append(anti_posed_section)
+
+        # 12. 质量要求（浓缩版）
         if is_transition:
             prompt_parts.append(
                 "QUALITY: Cinematic quality, smooth motion, natural transition between frames."
@@ -121,6 +129,48 @@ class CompactPromptBuilder:
         prompt = "\n\n".join(prompt_parts)
 
         return prompt
+
+    @staticmethod
+    def _build_anti_posed_section(shot: dict) -> str:
+        """
+        构建反摆拍系统参数部分（v6.1 精简版）
+        """
+        # 获取反摆拍字段
+        has_subject = CompactPromptBuilder._extract_field(shot, 'has_subject_in_shot')
+        camera_offset = CompactPromptBuilder._extract_field(shot, 'camera_start_offset')
+        movement_rhythm = CompactPromptBuilder._extract_field(shot, 'movement_rhythm')
+        subject_camera_sync = CompactPromptBuilder._extract_field(shot, 'subject_camera_sync')
+
+        # 如果没有任何反摆拍参数，返回空
+        if not camera_offset and not movement_rhythm and not subject_camera_sync:
+            return ""
+
+        parts = ["NATURAL CAMERA:"]
+
+        # 1. 镜头起始偏移
+        if camera_offset:
+            parts.append(f"  Offset: {camera_offset}")
+
+        # 2. 运镜节奏
+        if movement_rhythm:
+            parts.append(f"  Rhythm: {movement_rhythm}")
+
+        # 3. 主体-镜头同步（仅当有主体时）
+        has_subject_bool = False
+        if isinstance(has_subject, bool):
+            has_subject_bool = has_subject
+        elif isinstance(has_subject, str):
+            has_subject_bool = has_subject.lower().strip() in ['yes', 'true', '1', '是']
+        elif hasattr(shot, 'has_subject_in_shot'):
+            has_subject_bool = getattr(shot, 'has_subject_in_shot', False)
+
+        if has_subject_bool and subject_camera_sync and subject_camera_sync.upper() != "N/A":
+            parts.append(f"  Sync: {subject_camera_sync}")
+
+        # 简短执行指令
+        parts.append("  Style: Handheld/organic, not robotic.")
+
+        return "\n".join(parts)
 
     @staticmethod
     def _extract_field(shot: dict, field_name: str) -> str:

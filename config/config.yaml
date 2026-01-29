@@ -236,6 +236,12 @@ output:
   grids_dir: "outputs/grids"
   videos_dir: "outputs/videos"
   final_videos_dir: "outputs/final_videos"
+  # v6.0 新增目录
+  scene_dir: "outputs/scenes"
+  four_view_dir: "outputs/four_views"
+  subject_frame_dir: "outputs/subject_frames"
+  background_frame_dir: "outputs/background_frames"
+  composite_frame_dir: "outputs/composite_frames"
 
 # ===========================================
 # 路径配置

@@ -1,13 +1,14 @@
 """
-英雄帧流水线
-直接生成英雄帧的简化工作流程
+英雄帧流水线 (v6.0)
+支持分层合成的视频生成工作流程
+新增：四视图生成、场景生成、纯人物帧、纯背景帧、帧合成
 """
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List, Tuple
 from pydantic import BaseModel
 import logging
 from datetime import datetime
 
-from ..models import Script, MoodBoard, CharacterView, FinalVideo, ReviewStatus, FullScript
+from ..models import Script, MoodBoard, CharacterView, FinalVideo, ReviewStatus, FullScript, FourView, SceneReference
 from ..script_generator.full_script_generator import FullScriptGenerator
 from ..script_generator.beat_breakdown_generator import BeatBreakdownGenerator
 from ..mood_board_generator import MoodBoardGenerator
@@ -18,6 +19,12 @@ from ..reviewers import RAGScriptReviewer
 from ..core.subject_analyzer import SubjectAnalyzer
 from ..camera_rig_selector import CameraRigSelector
 from ..core.style_manager import StyleManager, VisualStyle
+# v6.0 新增模块
+from ..four_view_generator import FourViewGenerator
+from ..scene_generator import SceneGenerator
+from ..subject_frame_generator import SubjectFrameGenerator
+from ..background_frame_generator import BackgroundFrameGenerator
+from ..frame_compositor import FrameCompositor
 
 logger = logging.getLogger(__name__)
 
@@ -27,21 +34,26 @@ class HeroFramePipelineConfig(BaseModel):
     enable_rag: bool = True
     auto_approve: bool = False
     max_retry: int = 3
+    # v6.0 新增：分层合成模式
+    enable_layered_composition: bool = True  # 是否启用分层合成
+    fallback_to_direct: bool = True  # 分层合成失败时是否回退到直接生成
     
 
 class HeroFramePipeline:
     """
-    英雄帧AI视频生成流水线（新工作流 v5.0）
+    英雄帧AI视频生成流水线（v6.0 分层合成架构）
 
     工作流程：
     Stage 0: 风格决策
     Stage 1a: 完整剧本生成（CRAG增强）
-    Stage 1b: 节拍拆解（9个分镜）
+    Stage 1b: 节拍拆解（9个分镜，16列表格）
     Stage 2: 摄影器材选择
-    Stage 3: 情绪板生成
-    Stage 4: 角色三视图生成（可选）
-    Stage 5: 英雄帧生成（每个分镜一张英雄帧）
-    Stage 6: 视频生成（基于英雄帧）
+    Stage 3: 场景生成（纯背景参考图）
+    Stage 4: 四视图生成（正面、左侧、右侧、背面）
+    Stage 5a: 纯人物首尾帧生成（白色背景）
+    Stage 5b: 纯背景首尾帧生成（无人物）
+    Stage 5c: 人物背景合成（图生图）
+    Stage 6: 视频生成（基于合成帧）
     Stage 7: 视频合并
     """
 
@@ -56,14 +68,25 @@ class HeroFramePipeline:
         self.beat_breakdown_generator = BeatBreakdownGenerator()
         self.script_reviewer = RAGScriptReviewer()
         self.camera_rig_selector = CameraRigSelector()
+
+        # 原有组件（保留用于回退）
         self.mood_board_generator = MoodBoardGenerator()
         self.character_view_generator = CharacterViewGenerator()
         self.hero_frame_generator = HeroFrameGenerator()
+
+        # v6.0 新增组件
+        self.four_view_generator = FourViewGenerator()
+        self.scene_generator = SceneGenerator()
+        self.subject_frame_generator = SubjectFrameGenerator()
+        self.background_frame_generator = BackgroundFrameGenerator()
+        self.frame_compositor = FrameCompositor()
+
         self.video_generator = NewVideoGenerator()
         self.subject_analyzer = SubjectAnalyzer()
 
         rag_status = "CRAG 已启用" if self.config.enable_rag else "CRAG 未启用"
-        print(f"✓ 英雄帧流水线初始化完成（英雄帧模式 v5.0，{rag_status}）")
+        layered_status = "分层合成已启用" if self.config.enable_layered_composition else "直接生成模式"
+        print(f"✓ 英雄帧流水线初始化完成（v6.0，{rag_status}，{layered_status}）")
         print(f"✓ 风格管理器已初始化")
     
     async def generate_video_from_theme(
@@ -304,7 +327,7 @@ class HeroFramePipeline:
         style_preferences: Optional[Dict[str, Any]] = None
     ) -> FinalVideo:
         """
-        执行英雄帧工作流程（新工作流 v5.0）
+        执行英雄帧工作流程（v6.0 分层合成架构）
 
         Args:
             script: 剧本（9个镜头）
@@ -313,7 +336,7 @@ class HeroFramePipeline:
         Returns:
             FinalVideo: 最终视频
         """
-        logger.info("开始执行英雄帧工作流程")
+        logger.info("开始执行英雄帧工作流程 (v6.0)")
 
         # 确保只使用前9个镜头
         if len(script.scenes) > 9:
@@ -328,64 +351,184 @@ class HeroFramePipeline:
         script.camera_rig = camera_rig
         logger.info("Stage 2完成：摄影器材选择")
 
-        # Stage 3: 生成情绪板
-        logger.info("Stage 3: 生成情绪板")
-        user_style_preference = None
+        # 获取视觉风格
+        visual_style = None
         if style_preferences and "style_prefix" in style_preferences:
-            user_style_preference = style_preferences["style_prefix"]
+            visual_style = style_preferences["style_prefix"]
 
-        mood_board = self.mood_board_generator.generate(
-            script, None, user_style_preference
-        )
-        logger.info("Stage 3完成：情绪板生成")
-
-        # Stage 4: 智能主体分析和参考视图生成
-        logger.info("Stage 4: 智能主体分析")
-        character_view = None
-
+        # Stage 3: 智能主体分析
+        logger.info("Stage 3: 智能主体分析")
         subject_analysis = self.subject_analyzer.analyze_main_subject(script)
-
         logger.info(f"主体分析完成: {subject_analysis.subject_type} - {subject_analysis.subject_name}")
         logger.info(f"置信度: {subject_analysis.confidence:.2f}")
         logger.info(f"是否有主体: {subject_analysis.has_main_subject}")
 
-        if subject_analysis.has_main_subject:
-            subject_description = self.subject_analyzer.generate_detailed_description(subject_analysis, script)
+        # 根据是否有主体和配置决定使用哪种工作流
+        if self.config.enable_layered_composition and subject_analysis.has_main_subject:
+            # v6.0 分层合成工作流
+            try:
+                return await self._execute_layered_composition_workflow(
+                    script, subject_analysis, visual_style
+                )
+            except Exception as e:
+                logger.error(f"分层合成失败: {e}")
+                if self.config.fallback_to_direct:
+                    logger.info("回退到直接生成模式")
+                    return await self._execute_direct_generation_workflow(
+                        script, subject_analysis, visual_style
+                    )
+                else:
+                    raise
+        else:
+            # 直接生成工作流（无主体或未启用分层合成）
+            return await self._execute_direct_generation_workflow(
+                script, subject_analysis, visual_style
+            )
 
-            # 传递器材配置和风格管理器到三视图生成器
+    async def _execute_layered_composition_workflow(
+        self,
+        script: Script,
+        subject_analysis,
+        visual_style: Optional[str] = None
+    ) -> FinalVideo:
+        """
+        执行分层合成工作流（v6.0 新增）
+
+        Args:
+            script: 剧本
+            subject_analysis: 主体分析结果
+            visual_style: 视觉风格
+
+        Returns:
+            FinalVideo: 最终视频
+        """
+        logger.info("执行分层合成工作流")
+
+        # Stage 3: 生成场景参考图（纯背景）
+        logger.info("Stage 3: 生成场景参考图（纯背景）")
+        scene_reference = self.scene_generator.generate(script, visual_style)
+        logger.info("Stage 3完成：场景参考图生成")
+
+        # Stage 4: 生成四视图（正面、左侧、右侧、背面）
+        logger.info("Stage 4: 生成四视图参考")
+        subject_description = self.subject_analyzer.generate_detailed_description(subject_analysis, script)
+        four_view = self.four_view_generator.generate(
+            subject_description=subject_description,
+            scene_reference=scene_reference,
+            subject_analysis=subject_analysis,
+            style_manager=self.style_manager
+        )
+        script.has_main_character = True
+        logger.info("Stage 4完成：四视图生成")
+
+        # Stage 5a: 生成纯人物首尾帧（白色背景）
+        logger.info("Stage 5a: 生成纯人物首尾帧")
+        subject_frames = self.subject_frame_generator.generate(
+            script=script,
+            four_view=four_view,
+            visual_style=visual_style
+        )
+        logger.info(f"Stage 5a完成：生成了 {len(subject_frames)} 组人物帧")
+
+        # Stage 5b: 生成纯背景首尾帧（无人物）
+        logger.info("Stage 5b: 生成纯背景首尾帧")
+        background_frames = self.background_frame_generator.generate(
+            script=script,
+            scene_reference=scene_reference,
+            visual_style=visual_style
+        )
+        logger.info(f"Stage 5b完成：生成了 {len(background_frames)} 组背景帧")
+
+        # Stage 5c: 合成人物与背景
+        logger.info("Stage 5c: 合成人物与背景")
+        composite_frames = self.frame_compositor.generate(
+            script=script,
+            subject_frames=subject_frames,
+            background_frames=background_frames,
+            visual_style=visual_style
+        )
+        logger.info(f"Stage 5c完成：合成了 {len(composite_frames)} 组帧")
+
+        # 提取起始帧和结束帧列表
+        start_frames = [frame[0] for frame in composite_frames]
+        end_frames = [frame[1] for frame in composite_frames]
+
+        # Stage 6: 视频生成和合并
+        logger.info("Stage 6: 视频生成和合并")
+        final_video = self.video_generator.generate_all_videos(
+            start_frames, script, end_frames=end_frames
+        )
+
+        # 添加元数据
+        final_video.scene_reference = scene_reference
+        final_video.four_view = four_view
+
+        logger.info("Stage 6完成：视频生成和合并")
+        logger.info("分层合成工作流完成")
+
+        return final_video
+
+    async def _execute_direct_generation_workflow(
+        self,
+        script: Script,
+        subject_analysis,
+        visual_style: Optional[str] = None
+    ) -> FinalVideo:
+        """
+        执行直接生成工作流（原有逻辑，用于无主体或回退）
+
+        Args:
+            script: 剧本
+            subject_analysis: 主体分析结果
+            visual_style: 视觉风格
+
+        Returns:
+            FinalVideo: 最终视频
+        """
+        logger.info("执行直接生成工作流")
+
+        # Stage 3: 生成情绪板
+        logger.info("Stage 3: 生成情绪板")
+        mood_board = self.mood_board_generator.generate(
+            script, None, visual_style
+        )
+        logger.info("Stage 3完成：情绪板生成")
+
+        # Stage 4: 角色三视图生成（可选）
+        character_view = None
+        if subject_analysis.has_main_subject:
+            logger.info("Stage 4: 生成角色三视图")
+            subject_description = self.subject_analyzer.generate_detailed_description(subject_analysis, script)
             character_view = self.character_view_generator.generate_with_style_and_rig(
                 subject_description, mood_board, subject_analysis, script.camera_rig, self.style_manager
             )
-
             script.has_main_character = True
-            logger.info("Stage 4完成：主体参考视图生成（包含器材参数）")
+            logger.info("Stage 4完成：角色三视图生成")
         else:
-            character_view = None
             script.has_main_character = False
-            logger.info("Stage 4跳过：无需生成主体参考视图")
+            logger.info("Stage 4跳过：无需生成角色参考视图")
 
-        # Stage 5: 生成起始帧和结束帧（每个分镜两张）
-        logger.info("Stage 5: 生成起始帧和结束帧（每个分镜两张高清帧）")
-
+        # Stage 5: 生成起始帧和结束帧
+        logger.info("Stage 5: 生成起始帧和结束帧")
         start_frames, end_frames = self.hero_frame_generator.generate_hero_frames(
             script=script,
             mood_board=mood_board,
             character_views=character_view
         )
-        logger.info(f"Stage 5完成：生成了{len(start_frames)}个起始帧和{len(end_frames)}个结束帧")
+        logger.info(f"Stage 5完成：生成了 {len(start_frames)} 个起始帧和 {len(end_frames)} 个结束帧")
 
-        # Stage 6: 视频生成和合并（基于起始帧和结束帧）
-        logger.info("Stage 6: 视频生成和合并（基于起始帧和结束帧）")
+        # Stage 6: 视频生成和合并
+        logger.info("Stage 6: 视频生成和合并")
         final_video = self.video_generator.generate_all_videos(
             start_frames, script, end_frames=end_frames
         )
 
-        # 添加情绪板和角色视图信息到最终视频对象中
+        # 添加元数据
         final_video.mood_board = mood_board
         final_video.character_view = character_view
 
         logger.info("Stage 6完成：视频生成和合并")
-        logger.info("英雄帧工作流程全部完成")
+        logger.info("直接生成工作流完成")
 
         return final_video
 
