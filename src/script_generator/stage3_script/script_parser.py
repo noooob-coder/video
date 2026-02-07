@@ -1,5 +1,5 @@
 """
-剧本解析器实现 - v6.0 分层合成架构 + 反摆拍系统
+剧本解析器实现 - v7.3 智能首尾帧支持
 
 负责将LLM生成的原始文本解析为结构化的场景列表
 支持多种格式：
@@ -10,14 +10,15 @@
 - 第一场：xxx
 - 段落分割（fallback）
 
-v6.0 新增：支持 19 列表格
-- 16列基础 + start_subject_action, end_subject_action
-- 反摆拍系统：has_subject_in_shot, camera_start_offset, movement_rhythm
+v7.3 新增：支持 24 列表格（增加 Shot Type、Use End Frame、Transition Description 列）
+v7.1 新增：动态分镜数量支持（从配置读取最小分镜数）
+v6.3 新增：支持 21 列表格（增加 Scene ID 列）
 """
 from typing import List, Optional
 import re
 
 from ...interfaces import IScriptParser
+from ...core import ConfigManager
 
 
 class SmartScriptParser(IScriptParser):
@@ -153,38 +154,43 @@ class SmartScriptParser(IScriptParser):
     def parse_storyboard_script(self, content: str) -> List[str]:
         """
         解析分镜脚本，提取所有镜头描述
-        支持单段式（9镜头）
-        
+        支持动态分镜数量（v7.1）
+
         Args:
             content: 分镜脚本内容（包含markdown表格）
-            
+
         Returns:
             镜头描述列表（按顺序排列）
-            
+
         Raises:
             ValueError: 如果无法解析出足够的镜头
         """
         if not content or not content.strip():
             raise ValueError("剧本内容为空")
-        
+
+        # 从配置获取最小分镜数量
+        config_manager = ConfigManager()
+        shot_config = config_manager.get("shot_generation", {})
+        min_shots = shot_config.get("min_shots", 5)
+
         content = content.strip()
         shots = []
-        
+
         # 尝试解析markdown表格格式
         shots = self._parse_markdown_tables(content)
-        if shots and len(shots) >= 7:  # 至少7个镜头（简化版支持9镜头）
+        if shots and len(shots) >= min_shots:
             print(f"      ✓ 表格解析成功，提取到{len(shots)}个镜头")
             return shots
-        
+
         # 如果表格解析失败，尝试按行解析
         shots = self._parse_storyboard_by_lines(content)
-        if shots and len(shots) >= 7:
+        if shots and len(shots) >= min_shots:
             print(f"      ✓ 按行解析成功，提取到{len(shots)}个镜头")
             return shots
-        
+
         # 解析失败，抛出错误
-        error_msg = f"❌ 分镜脚本解析失败！只提取到{len(shots)}个镜头，需要至少7个镜头。"
-        error_msg += "\n请检查剧本生成器是否正确生成了单段式分镜脚本（9镜头）。"
+        error_msg = f"❌ 分镜脚本解析失败！只提取到{len(shots)}个镜头，需要至少{min_shots}个镜头。"
+        error_msg += "\n请检查剧本生成器是否正确生成了分镜脚本。"
         error_msg += f"\n\n剧本内容预览:\n{content[:500]}..."
         print(error_msg)
         raise ValueError(error_msg)
@@ -282,40 +288,45 @@ class SmartScriptParser(IScriptParser):
     
     def parse_structured_shots(self, content: str) -> List:
         """
-        解析分镜脚本，提取结构化的镜头数据（v3.5 Subject & Environment First）
-        
+        解析分镜脚本，提取结构化的镜头数据（v7.1 动态分镜支持）
+
         Args:
             content: 分镜脚本内容（包含markdown表格）
-            
+
         Returns:
             ShotData 对象列表
-            
+
         Raises:
             ValueError: 如果无法解析出足够的镜头
         """
         from ...models import ShotData
-        
+
         if not content or not content.strip():
             raise ValueError("剧本内容为空")
-        
+
+        # 从配置获取最小分镜数量
+        config_manager = ConfigManager()
+        shot_config = config_manager.get("shot_generation", {})
+        min_shots = shot_config.get("min_shots", 5)
+
         content = content.strip()
         shots = []
-        
+
         # 尝试解析markdown表格格式
         shots = self._parse_markdown_tables_structured(content)
-        if shots and len(shots) >= 7:  # 至少7个镜头
+        if shots and len(shots) >= min_shots:
             print(f"      ✓ 结构化表格解析成功，提取到{len(shots)}个镜头")
             return shots
-        
+
         # 解析失败，抛出错误
-        error_msg = f"❌ 结构化分镜脚本解析失败！只提取到{len(shots)}个镜头，需要至少7个镜头。"
+        error_msg = f"❌ 结构化分镜脚本解析失败！只提取到{len(shots)}个镜头，需要至少{min_shots}个镜头。"
         error_msg += "\n请检查剧本生成器是否正确生成了包含所有列的分镜脚本。"
         error_msg += f"\n\n剧本内容预览:\n{content[:500]}..."
         print(error_msg)
         raise ValueError(error_msg)
     
     def _parse_markdown_tables_structured(self, content: str) -> List:
-        """解析markdown表格格式，返回结构化的ShotData对象列表（支持14列或16列）"""
+        """解析markdown表格格式，返回结构化的ShotData对象列表（支持21列或24列）"""
         from ...models import ShotData
 
         shots = []
@@ -350,6 +361,9 @@ class SmartScriptParser(IScriptParser):
                         col_lower = col.lower()
                         if 'no.' in col_lower or col_lower == 'no':
                             header_indices['no'] = col_idx
+                        # v6.3 新增：Scene ID 列
+                        elif 'scene' in col_lower and 'id' in col_lower:
+                            header_indices['scene_id'] = col_idx
                         elif 'subject' in col_lower and 'relationship' not in col_lower and 'environment' not in col_lower and 'action' not in col_lower:
                             header_indices['subject'] = col_idx
                         elif 'environment' in col_lower and 'relationship' not in col_lower and 'subject' not in col_lower:
@@ -391,6 +405,13 @@ class SmartScriptParser(IScriptParser):
                         # v6.1 新增：主体-镜头同步字段
                         elif 'subject' in col_lower and 'camera' in col_lower and 'sync' in col_lower:
                             header_indices['subject_camera_sync'] = col_idx
+                        # v7.3 新增：智能首尾帧控制字段
+                        elif 'shot' in col_lower and 'type' in col_lower:
+                            header_indices['shot_type'] = col_idx
+                        elif 'use' in col_lower and 'end' in col_lower and 'frame' in col_lower:
+                            header_indices['use_end_frame'] = col_idx
+                        elif 'transition' in col_lower and 'description' in col_lower:
+                            header_indices['transition_description'] = col_idx
 
                     print(f"      [DEBUG] 识别的列索引: {header_indices}")
                     break
@@ -422,6 +443,8 @@ class SmartScriptParser(IScriptParser):
                     try:
                         # 安全地获取各列数据
                         shot_number = int(columns[header_indices.get('no', 0)]) if 'no' in header_indices and header_indices['no'] < len(columns) else len(shots) + 1
+                        # v6.3 新增：Scene ID
+                        scene_id = columns[header_indices.get('scene_id', -1)] if 'scene_id' in header_indices and header_indices['scene_id'] < len(columns) else ""
                         subject = columns[header_indices.get('subject', 1)] if 'subject' in header_indices and header_indices['subject'] < len(columns) else ""
                         environment = columns[header_indices.get('environment', 2)] if 'environment' in header_indices and header_indices['environment'] < len(columns) else ""
                         relationship = columns[header_indices.get('relationship', 3)] if 'relationship' in header_indices and header_indices['relationship'] < len(columns) else ""
@@ -453,8 +476,20 @@ class SmartScriptParser(IScriptParser):
                         # v6.1 新增：主体-镜头同步字段
                         subject_camera_sync = columns[header_indices.get('subject_camera_sync', -1)] if 'subject_camera_sync' in header_indices and header_indices['subject_camera_sync'] < len(columns) else ""
 
+                        # v7.3 新增：智能首尾帧控制字段
+                        shot_type = columns[header_indices.get('shot_type', -1)] if 'shot_type' in header_indices and header_indices['shot_type'] < len(columns) else "dynamic"
+                        shot_type = shot_type.lower().strip() if shot_type else "dynamic"
+                        if shot_type not in ['static', 'dynamic']:
+                            shot_type = "dynamic"
+
+                        use_end_frame_str = columns[header_indices.get('use_end_frame', -1)] if 'use_end_frame' in header_indices and header_indices['use_end_frame'] < len(columns) else "No"
+                        use_end_frame = use_end_frame_str.lower().strip() in ['yes', 'true', '1', '是']
+
+                        transition_description = columns[header_indices.get('transition_description', -1)] if 'transition_description' in header_indices and header_indices['transition_description'] < len(columns) else ""
+
                         shot = ShotData(
                             shot_number=shot_number,
+                            scene_id=scene_id,  # v6.3 新增
                             subject=subject,
                             environment=environment,
                             subject_environment_relationship=relationship,
@@ -473,7 +508,11 @@ class SmartScriptParser(IScriptParser):
                             has_subject_in_shot=has_subject_in_shot,
                             camera_start_offset=camera_start_offset,
                             movement_rhythm=movement_rhythm,
-                            subject_camera_sync=subject_camera_sync
+                            subject_camera_sync=subject_camera_sync,
+                            # v7.3 新增：智能首尾帧控制
+                            shot_type=shot_type,
+                            use_end_frame=use_end_frame,
+                            transition_description=transition_description
                         )
                         shots.append(shot)
                         print(f"      [DEBUG] ✓ 成功解析镜头 {shot_number}")

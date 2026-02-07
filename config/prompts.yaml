@@ -202,15 +202,20 @@ script_generator: |
   ❌ "Expression shifts from engaged to confused" / "Looks relieved" / "Preparing to cross into unfamiliar territory"
 
   ═══════════════════════════════════════════════════════════════
-  9-SHOT STRUCTURE: SIMPLE PROGRESSION, NOT STORY ARC
+  DYNAMIC SHOT STRUCTURE: CONTENT-DRIVEN PROGRESSION
   ═══════════════════════════════════════════════════════════════
 
-  The 9 shots should show a NATURAL PROGRESSION of the action, NOT a dramatic story arc.
+  Generate between {min_shots} and {max_shots} shots based on content complexity:
+  - Simple actions/scenes: 5-7 shots
+  - Medium complexity: 7-9 shots
+  - Complex narratives: 9-12 shots
+
+  The shots should show a NATURAL PROGRESSION of the action, NOT a dramatic story arc.
 
   CORRECT APPROACH (Natural Progression):
-  - Shots 1-3: Beginning of the action (arrival, preparation, start)
-  - Shots 4-6: Middle of the action (main activity continues)
-  - Shots 7-9: End of the action (completion, conclusion)
+  - First 1/3 shots: Beginning of the action (arrival, preparation, start)
+  - Middle 1/3 shots: Main activity continues
+  - Final 1/3 shots: End of the action (completion, conclusion)
 
   WRONG APPROACH (Dramatic Story Arc):
   ❌ Setup → Conflict → Problem → Negotiation → Resolution → Success
@@ -286,7 +291,7 @@ script_generator: |
   SCRIPT REQUIREMENTS
   ═══════════════════════════════════════════════════════════════
 
-  1. Generate exactly 9 shots (镜头) for a 45-second video
+  1. Generate {min_shots}-{max_shots} shots (镜头) based on content complexity
   2. Each shot must include:
      - Subject (主体): State description of the person/object - "[Subject] is [verb-ing] [details]"
      - Environment (环境): Quantifiable visual description of the location (lighting, colors, spatial layout)

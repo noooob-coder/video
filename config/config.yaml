@@ -195,7 +195,7 @@ image_generation:
 
 # ===========================================
 # 视频生成配置 (图生视频) - Google Veo 3.1 Pro
-# 用于: 基于英雄帧图片生成视频
+# 用于: 基于首帧图片生成视频
 # ===========================================
 video_generation:
   provider: "veo"
@@ -206,13 +206,13 @@ video_generation:
   enhance_prompt: false  # 是否优化提示词（中文自动转英文）
   output_format: "mp4"
   timeout: 3600  # 60分钟超时
-  
+
   # 重试机制配置
   retry:
     max_retries: 3  # 最大重试次数
     retry_delay: 10  # 重试间隔（秒）
     backoff_multiplier: 1.5  # 退避倍数（每次重试延长等待时间）
-    
+
   # 轮询配置
   polling:
     interval: 20  # 轮询间隔（秒）
@@ -225,6 +225,19 @@ script_generation:
   target_duration: 45           # 目标视频总时长（秒）
   segment_count: 3              # 分段数量
   segment_duration: 15          # 每段时长（秒）
+
+# ===========================================
+# 分镜数量配置 (v7.1 动态分镜)
+# ===========================================
+shot_generation:
+  min_shots: 5                  # 最小分镜数量
+  max_shots: 12                 # 最大分镜数量
+  default_shots: null           # 默认分镜数量，null表示由LLM根据内容决定
+  shot_duration: 8              # 每个分镜的视频时长（秒）
+  # 分镜数量建议：
+  # - 简单动作/场景: 5-7 个分镜
+  # - 中等复杂度: 7-9 个分镜
+  # - 复杂叙事: 9-12 个分镜
 
 # ===========================================
 # 输出路径配置

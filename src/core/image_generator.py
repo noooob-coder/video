@@ -355,9 +355,11 @@ class ImageGenerator:
         prompt: str,
         output_path: Optional[str] = None,
         size: Optional[str] = None,
-        n: int = 1
+        n: int = 1,
+        max_retries: int = 5,
+        retry_delay: float = 3.0
     ) -> List[Image.Image]:
-        """使用 OpenAI 兼容 API 生成图像"""
+        """使用 OpenAI 兼容 API 生成图像（带重试机制）"""
         if size is None:
             if isinstance(self.image_size, list):
                 size = f"{self.image_size[0]}x{self.image_size[1]}"
@@ -366,44 +368,62 @@ class ImageGenerator:
 
         print(f"    调用 {self.model} 生成图像...")
 
-        try:
-            response = self.client.images.generate(
-                model=self.model,
-                prompt=prompt,
-                n=n,
-                size=size
-            )
+        last_error = None
+        current_delay = retry_delay
 
-            images = []
-            for i, img_data in enumerate(response.data):
-                image = None
+        for attempt in range(max_retries):
+            try:
+                if attempt > 0:
+                    print(f"    🔄 重试 {attempt}/{max_retries-1}...")
 
-                if img_data.url:
-                    print(f"    下载图像从 URL...")
-                    image = self._download_image(img_data.url)
-                elif img_data.b64_json:
-                    print(f"    解码 base64 图像...")
-                    image_bytes = base64.b64decode(img_data.b64_json)
-                    image = Image.open(BytesIO(image_bytes))
+                response = self.client.images.generate(
+                    model=self.model,
+                    prompt=prompt,
+                    n=n,
+                    size=size
+                )
 
-                if image:
-                    images.append(image)
+                images = []
+                for i, img_data in enumerate(response.data):
+                    image = None
 
-                    if output_path:
-                        if n > 1:
-                            path = Path(output_path)
-                            save_path = path.parent / f"{path.stem}_{i}{path.suffix}"
-                        else:
-                            save_path = Path(output_path)
-                        save_path.parent.mkdir(parents=True, exist_ok=True)
-                        image.save(save_path)
-                        print(f"    [OK] 图像已保存: {save_path}")
+                    if img_data.url:
+                        print(f"    下载图像从 URL...")
+                        image = self._download_image(img_data.url)
+                    elif img_data.b64_json:
+                        print(f"    解码 base64 图像...")
+                        image_bytes = base64.b64decode(img_data.b64_json)
+                        image = Image.open(BytesIO(image_bytes))
 
-            return images
+                    if image:
+                        images.append(image)
 
-        except Exception as e:
-            print(f"    [FAILED] 图像生成失败: {e}")
-            raise
+                        if output_path:
+                            if n > 1:
+                                path = Path(output_path)
+                                save_path = path.parent / f"{path.stem}_{i}{path.suffix}"
+                            else:
+                                save_path = Path(output_path)
+                            save_path.parent.mkdir(parents=True, exist_ok=True)
+                            image.save(save_path)
+                            print(f"    [OK] 图像已保存: {save_path}")
+
+                return images
+
+            except Exception as e:
+                last_error = e
+                error_str = str(e)
+                # 对于 5xx 服务端错误，进行重试
+                is_retryable = any(code in error_str for code in ['500', '502', '503', '504', 'timeout', 'Timeout'])
+
+                if attempt < max_retries - 1 and is_retryable:
+                    print(f"    [WARNING] 图像生成失败: {e}")
+                    print(f"    ⏳ 等待 {current_delay} 秒后重试...")
+                    time.sleep(current_delay)
+                    current_delay *= 2  # 指数退避
+                else:
+                    print(f"    [FAILED] 图像生成失败: {e}")
+                    raise
 
     def _download_image(self, url: str) -> Image.Image:
         """从 URL 下载图像"""
@@ -419,8 +439,8 @@ class ImageGenerator:
         output_path: Optional[str] = None,
         strength: float = 0.7,
         n: int = 1,
-        max_retries: int = 3,
-        retry_delay: float = 2.0
+        max_retries: int = 5,
+        retry_delay: float = 3.0
     ) -> List[Image.Image]:
         """
         基于参考图像生成新图像 (图生图)
@@ -453,8 +473,8 @@ class ImageGenerator:
         reference_image_path: str,
         output_path: Optional[str] = None,
         n: int = 1,
-        max_retries: int = 3,
-        retry_delay: float = 2.0
+        max_retries: int = 5,
+        retry_delay: float = 3.0
     ) -> List[Image.Image]:
         """使用 OpenAI 兼容 API 进行图生图"""
         print(f"    使用 {self.model} 进行图生图（生成{n}张）...")
@@ -655,8 +675,8 @@ class ImageGenerator:
         output_path: Optional[str] = None,
         strength: float = 0.7,
         n: int = 1,
-        max_retries: int = 3,
-        retry_delay: float = 2.0
+        max_retries: int = 5,
+        retry_delay: float = 3.0
     ) -> List[Image.Image]:
         """
         基于多张参考图像生成新图像 (多图生图)
@@ -814,8 +834,8 @@ class ImageGenerator:
         reference_image_paths: List[str],
         output_path: Optional[str] = None,
         n: int = 1,
-        max_retries: int = 3,
-        retry_delay: float = 2.0
+        max_retries: int = 5,
+        retry_delay: float = 3.0
     ) -> List[Image.Image]:
         """使用 OpenAI 兼容 API 进行多图生图"""
         print(f"    使用 {self.model} 进行多图生图（{len(reference_image_paths)}张参考图，生成{n}张）...")

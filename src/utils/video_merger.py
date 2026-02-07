@@ -192,18 +192,18 @@ class VideoMerger:
     def get_video_info(self, video_path: str) -> dict:
         """
         获取视频信息
-        
+
         Args:
             video_path: 视频文件路径
-            
+
         Returns:
             dict: 视频信息
         """
         if not Path(video_path).exists():
             raise FileNotFoundError(f"视频文件不存在: {video_path}")
-        
+
         clip = VideoFileClip(video_path)
-        
+
         info = {
             "duration": clip.duration,
             "fps": clip.fps,
@@ -212,7 +212,179 @@ class VideoMerger:
             "height": clip.h,
             "aspect_ratio": f"{clip.w}:{clip.h}"
         }
-        
+
         clip.close()
-        
+
         return info
+
+    def trim_video(
+        self,
+        video_path: str,
+        output_path: str,
+        target_duration: float,
+        trim_mode: str = "center"
+    ) -> str:
+        """
+        裁剪视频到目标时长
+
+        Args:
+            video_path: 输入视频路径
+            output_path: 输出视频路径
+            target_duration: 目标时长（秒）
+            trim_mode: 裁剪模式
+                - "start": 保留开头
+                - "end": 保留结尾
+                - "center": 保留中间部分（推荐）
+
+        Returns:
+            str: 输出文件路径
+        """
+        if not Path(video_path).exists():
+            raise FileNotFoundError(f"视频文件不存在: {video_path}")
+
+        clip = None
+        trimmed = None
+
+        try:
+            clip = VideoFileClip(video_path)
+            original_duration = clip.duration
+
+            # 如果目标时长大于等于原始时长，直接返回
+            if target_duration >= original_duration:
+                clip.close()
+                import shutil
+                shutil.copy(video_path, output_path)
+                return output_path
+
+            # 计算裁剪起止点
+            if trim_mode == "start":
+                start_time = 0
+                end_time = target_duration
+            elif trim_mode == "end":
+                start_time = original_duration - target_duration
+                end_time = original_duration
+            else:  # center
+                start_time = (original_duration - target_duration) / 2
+                end_time = start_time + target_duration
+
+            # 裁剪视频
+            trimmed = clip.subclip(start_time, end_time)
+
+            # 输出视频
+            trimmed.write_videofile(
+                output_path,
+                codec='libx264',
+                audio_codec='aac',
+                temp_audiofile='temp-audio-trim.m4a',
+                remove_temp=True,
+                fps=clip.fps or 24
+            )
+
+            return output_path
+
+        finally:
+            if trimmed:
+                try:
+                    trimmed.close()
+                except:
+                    pass
+            if clip:
+                try:
+                    clip.close()
+                except:
+                    pass
+
+    def trim_and_merge_videos(
+        self,
+        video_paths: List[str],
+        target_durations: List[float],
+        output_path: str,
+        trim_mode: str = "start",
+        trim_threshold: float = 0.6
+    ) -> str:
+        """
+        裁剪多个视频到各自目标时长后合并
+
+        Args:
+            video_paths: 视频文件路径列表
+            target_durations: 每个视频的目标时长列表
+            output_path: 输出文件路径
+            trim_mode: 裁剪模式 ("start", "end", "center")
+            trim_threshold: 安全阈值，只有当 目标/实际 < 此值时才裁剪
+                           例如 0.6 表示只裁剪需要丢弃40%以上内容的视频
+
+        Returns:
+            str: 输出文件路径
+        """
+        if len(video_paths) != len(target_durations):
+            raise ValueError(
+                f"Video count ({len(video_paths)}) does not match duration count ({len(target_durations)})"
+            )
+
+        print(f"\n[VIDEO] Starting trim-and-merge for {len(video_paths)} videos...")
+        print(f"  Trim mode: {trim_mode}, Safety threshold: {trim_threshold}")
+
+        clips = []
+
+        try:
+            for i, (video_path, target_dur) in enumerate(zip(video_paths, target_durations), 1):
+                if not Path(video_path).exists():
+                    raise FileNotFoundError(f"Video file not found: {video_path}")
+
+                clip = VideoFileClip(video_path)
+                original_dur = clip.duration
+
+                # 计算比例，决定是否裁剪
+                ratio = target_dur / original_dur if original_dur > 0 else 1.0
+
+                # 只有当比例低于阈值时才裁剪（即需要丢弃大量内容时）
+                if ratio < trim_threshold and target_dur < original_dur:
+                    if trim_mode == "start":
+                        start_time = 0
+                        end_time = target_dur
+                    elif trim_mode == "end":
+                        start_time = original_dur - target_dur
+                        end_time = original_dur
+                    else:  # center
+                        start_time = (original_dur - target_dur) / 2
+                        end_time = start_time + target_dur
+
+                    trimmed = clip.subclip(start_time, end_time)
+                    clip.close()
+                    clip = trimmed
+                    print(f"   {i}/{len(video_paths)}: {Path(video_path).name} TRIMMED ({original_dur:.1f}s -> {target_dur:.1f}s, ratio={ratio:.2f})")
+                elif target_dur < original_dur:
+                    # 比例高于阈值，不裁剪，保留完整视频
+                    print(f"   {i}/{len(video_paths)}: {Path(video_path).name} KEPT ({original_dur:.1f}s, target={target_dur:.1f}s, ratio={ratio:.2f} >= {trim_threshold})")
+                else:
+                    print(f"   {i}/{len(video_paths)}: {Path(video_path).name} ({original_dur:.1f}s, no trim needed)")
+
+                clips.append(clip)
+
+            # 合并视频
+            print("   Merging video clips...")
+            final_clip = concatenate_videoclips(clips, method="compose")
+
+            # 输出视频
+            print(f"   Writing output: {Path(output_path).name}")
+            final_clip.write_videofile(
+                output_path,
+                codec='libx264',
+                audio_codec='aac',
+                temp_audiofile='temp-audio.m4a',
+                remove_temp=True,
+                fps=24,
+                logger=None  # 减少输出噪音
+            )
+
+            print(f"   [OK] Merge complete: {output_path} (total: {final_clip.duration:.1f}s)")
+
+            final_clip.close()
+            return output_path
+
+        finally:
+            for clip in clips:
+                try:
+                    clip.close()
+                except:
+                    pass

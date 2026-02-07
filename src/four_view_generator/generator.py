@@ -1,15 +1,16 @@
 """
-四视图生成器 (v6.0)
+四视图生成器 (v6.0, v7.2 增强)
 生成包含正面、左侧、右侧、背面四个视角的主体参考图
 用于分层合成架构中的人物一致性参考
+v7.2 新增：同时生成详细的文字描述，用于视频生成时的角色一致性
 """
 from typing import Optional, TYPE_CHECKING
 import yaml
 from pathlib import Path
 from datetime import datetime
+import os
 
 if TYPE_CHECKING:
-    from ..models import MoodBoard, SceneReference, CameraRigConfig
     from ..core.subject_analyzer import SubjectAnalysis
     from ..core.style_manager import StyleManager
 
@@ -44,7 +45,7 @@ class FourViewGenerator(IGenerator):
 
         # 初始化图像生成API客户端 (nanobanana)
         self._image_generator = ImageGenerator(self._config_path)
-        print("  ✓ 四视图生成器初始化完成 (v6.0)")
+        print("  [OK] FourViewGenerator initialized (v6.0)")
 
     def generate(self, subject_description: str) -> FourView:
         """
@@ -71,25 +72,24 @@ class FourViewGenerator(IGenerator):
     def generate_with_style_and_rig(
         self,
         subject_description: str,
-        scene_reference: Optional['SceneReference'] = None,
         subject_analysis: Optional['SubjectAnalysis'] = None,
-        camera_rig: Optional['CameraRigConfig'] = None,
-        style_manager: Optional['StyleManager'] = None
+        style_manager: Optional['StyleManager'] = None,
+        session_id: Optional[str] = None
     ) -> FourView:
         """
-        基于智能分析生成主体四视图
+        基于智能分析生成主体四视图（v7.2 增强：同时生成详细文字描述）
 
         Args:
             subject_description: 主体描述
-            scene_reference: 场景参考（仅用于提取关键物品信息，不用于风格）
             subject_analysis: 智能分析结果（可选）
-            camera_rig: 摄影器材配置（可选，忽略）
             style_manager: 风格管理器（可选）
+            session_id: 会话ID（可选，用于文件命名一致性）
 
         Returns:
-            FourView对象
+            FourView对象（包含四视图图像和详细文字描述）
         """
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        # 使用 session_id 作为文件名前缀
+        timestamp = session_id or datetime.now().strftime("%Y%m%d_%H%M%S")
 
         # 生成纯粹的四视图（不受场景风格影响）
         four_view_path = self._generate_intelligent_four_view(
@@ -99,23 +99,101 @@ class FourViewGenerator(IGenerator):
             timestamp
         )
 
-        four_view = FourView(
-            four_view_path=four_view_path,
-            subject_description=subject_description
+        # v7.2 新增：生成详细的文字描述（用于视频生成）
+        detailed_description = self._generate_detailed_description(
+            subject_description,
+            subject_analysis
         )
 
-        # 使用GPT判断是否为动漫风格
-        print("    🔍 使用GPT分析四视图风格...")
-        is_anime, style_analysis = self._analyze_style_with_gpt(four_view_path)
-        four_view.is_anime_style = is_anime
-        four_view.style_analysis = style_analysis
+        four_view = FourView(
+            four_view_path=four_view_path,
+            subject_description=subject_description,
+            detailed_description=detailed_description
+        )
 
-        if is_anime:
-            print(f"    ⚠️ 检测到动漫风格: {style_analysis}")
-        else:
-            print(f"    ✓ 确认为真实风格: {style_analysis}")
+        # 直接设置为真实风格（工作流强制要求真实风格，无需 GPT 分析）
+        four_view.is_anime_style = False
+        four_view.style_analysis = "默认真实风格（分层合成工作流）"
+        print(f"    [OK] Style: Photorealistic")
+        print(f"    [OK] Generated detailed description for video consistency")
 
         return four_view
+
+    def _generate_detailed_description(
+        self,
+        subject_description: str,
+        subject_analysis: Optional['SubjectAnalysis'] = None
+    ) -> str:
+        """
+        使用 LLM 生成详细的角色文字描述（v7.2 新增）
+
+        这个描述将用于视频生成时保持角色一致性
+
+        Args:
+            subject_description: 原始主体描述
+            subject_analysis: 智能分析结果
+
+        Returns:
+            str: 详细的角色文字描述（英文）
+        """
+        from openai import OpenAI
+
+        try:
+            # 初始化 OpenAI 客户端
+            client = OpenAI(
+                api_key=os.getenv('OPENAI_API_KEY'),
+                base_url=os.getenv('OPENAI_BASE_URL', 'https://api.openai.com/v1')
+            )
+
+            # 构建提示词
+            analysis_info = ""
+            if subject_analysis:
+                analysis_info = f"""
+Subject Analysis:
+- Name: {subject_analysis.subject_name}
+- Type: {subject_analysis.subject_type}
+- Key Features: {', '.join(subject_analysis.key_features) if subject_analysis.key_features else 'N/A'}
+"""
+
+            prompt = f"""Based on the following subject description, generate a DETAILED and SPECIFIC character description for video generation consistency.
+
+Original Description: {subject_description}
+{analysis_info}
+
+REQUIREMENTS:
+1. Output MUST be in English
+2. Be EXTREMELY SPECIFIC about:
+   - Ethnicity/Race (e.g., "East Asian", "Caucasian", "African American", "South Asian", "Hispanic/Latino")
+   - Exact skin tone (e.g., "fair skin", "olive complexion", "dark brown skin")
+   - Hair: color, length, style, texture (e.g., "short black straight hair", "long wavy auburn hair")
+   - Face: shape, notable features (e.g., "oval face with high cheekbones", "round face with dimples")
+   - Body type: height, build (e.g., "tall and athletic", "petite and slender", "medium height, stocky build")
+   - Age appearance (e.g., "appears to be in early 30s", "elderly, around 70 years old")
+   - Clothing: specific items, colors, materials (e.g., "navy blue wool suit with white dress shirt")
+   - Distinctive features: scars, tattoos, accessories, glasses, jewelry
+
+3. Format: Write as a single paragraph, 80-150 words
+4. Purpose: This description will be used in EVERY video generation prompt to maintain character consistency across all shots
+
+CRITICAL: Be specific enough that the same character can be recreated consistently. Avoid vague terms like "attractive" or "normal" - use concrete descriptors.
+
+Output the description only, no explanations:"""
+
+            response = client.chat.completions.create(
+                model="gpt-4o-mini",  # 使用快速模型
+                messages=[{"role": "user", "content": prompt}],
+                max_tokens=300,
+                temperature=0.3
+            )
+
+            detailed_desc = response.choices[0].message.content.strip()
+            print(f"    [OK] Generated detailed character description ({len(detailed_desc)} chars)")
+            return detailed_desc
+
+        except Exception as e:
+            print(f"    [WARN] Failed to generate detailed description: {e}")
+            # 回退：返回原始描述
+            return subject_description
 
     def _generate_four_view_image(self, subject_description: str, timestamp: str) -> str:
         """
@@ -137,9 +215,9 @@ class FourViewGenerator(IGenerator):
         # 使用 nanobanana API 生成四视图
         try:
             self._image_generator.generate(prompt, str(image_path))
-            print(f"    ✓ 生成主体四视图: {image_filename}")
+            print(f"    [OK] Generated four views: {image_filename}")
         except Exception as e:
-            print(f"    ✗ 生成主体四视图失败: {e}")
+            print(f"    [FAILED] Four view generation failed: {e}")
             image_path.touch()  # 创建占位文件
 
         return str(image_path)
@@ -162,6 +240,7 @@ class FourViewGenerator(IGenerator):
         if style_manager:
             style_enforcement_text = style_manager.get_style_enforcement_text()
 
+        # 构建纯粹的四视图提示词
         prompt = f"""
 ⚠️⚠️⚠️ CRITICAL LANGUAGE REQUIREMENT ⚠️⚠️⚠️
 
@@ -171,6 +250,16 @@ YOU MUST RESPOND IN ENGLISH ONLY.
 - This is NON-NEGOTIABLE for video generation compatibility
 
 ═══════════════════════════════════════════════════════════════
+⚠️ MANDATORY STYLE: PHOTOREALISTIC ONLY
+═══════════════════════════════════════════════════════════════
+
+This workflow REQUIRES photorealistic style. DO NOT use:
+❌ Anime, manga, cartoon, or illustrated styles
+❌ Stylized, cel-shaded, or 2D animation aesthetics
+❌ Exaggerated proportions or anime-style features
+
+REQUIRED: Realistic human proportions, natural skin textures,
+photographic lighting, cinema-quality rendering.
 
 {style_enforcement_text}
 
@@ -194,6 +283,7 @@ LAYOUT: FOUR VIEWS IN ONE IMAGE (Horizontal Arrangement)
 MANDATORY REQUIREMENTS
 ═══════════════════════════════════════════════════════════════
 
+✓ PHOTOREALISTIC style - like a real photograph
 ✓ Same character in all FOUR views
 ✓ Pure white background (#FFFFFF)
 ✓ Neutral, even lighting - like a photography studio
@@ -206,6 +296,7 @@ MANDATORY REQUIREMENTS
 WHAT TO EXCLUDE (MANDATORY)
 ═══════════════════════════════════════════════════════════════
 
+❌ NO anime, cartoon, or illustrated styles
 ❌ NO environment elements or background scenery
 ❌ NO artistic styling or mood effects
 ❌ NO action poses (neutral standing pose only)
@@ -218,14 +309,14 @@ TECHNICAL SPECIFICATIONS
 
 - Aspect Ratio: 16:9 or 4:1 (wide format for four views)
 - Quality: High resolution, clear details
-- Style: Character design reference sheet
+- Style: PHOTOREALISTIC character reference sheet
 - Background: Pure white, clean
 - Pose: Neutral standing pose, arms slightly away from body
 - Purpose: Visual reference for consistent character appearance in video production
 
 ═══════════════════════════════════════════════════════════════
 
-OUTPUT: A single image containing FOUR views of the SAME character on a pure white background:
+OUTPUT: A single PHOTOREALISTIC image containing FOUR views of the SAME character on a pure white background:
 [Left Side] | [Front] | [Right Side] | [Back]
 
 This reference sheet will be used for character-only image generation in a compositing workflow.
@@ -265,12 +356,12 @@ This reference sheet will be used for character-only image generation in a compo
 
         try:
             # 不使用图生图，直接生成纯粹的角色参考
-            print(f"    📝 生成纯粹的主体四视图（不受场景风格影响）...")
+            print(f"    Generating pure subject four views (not affected by scene style)...")
             self._image_generator.generate(prompt, str(image_path))
-            print(f"    ✓ 生成纯粹的主体四视图: {image_filename}")
+            print(f"    [OK] Generated pure subject four views: {image_filename}")
 
         except Exception as e:
-            print(f"    ❌ 生成主体四视图失败: {e}")
+            print(f"    [FAILED] Four view generation failed: {e}")
             # 创建占位文件
             image_path.touch()
 
@@ -311,6 +402,16 @@ YOU MUST RESPOND IN ENGLISH ONLY.
 - This is NON-NEGOTIABLE for video generation compatibility
 
 ═══════════════════════════════════════════════════════════════
+⚠️ MANDATORY STYLE: PHOTOREALISTIC ONLY
+═══════════════════════════════════════════════════════════════
+
+This workflow REQUIRES photorealistic style. DO NOT use:
+❌ Anime, manga, cartoon, or illustrated styles
+❌ Stylized, cel-shaded, or 2D animation aesthetics
+❌ Exaggerated proportions or anime-style features
+
+REQUIRED: Realistic human proportions, natural skin textures,
+photographic lighting, cinema-quality rendering.
 
 {style_enforcement_text}
 
@@ -334,7 +435,7 @@ SUBJECT INFORMATION
 LAYOUT: FOUR VIEWS IN ONE IMAGE
 ═══════════════════════════════════════════════════════════════
 
-[Format]: Professional character reference sheet with FOUR VIEWS in one image
+[Format]: Professional PHOTOREALISTIC character reference sheet with FOUR VIEWS in one image
 [View Arrangement - LEFT to RIGHT]:
 1. LEFT: Left side view (profile facing left)
 2. CENTER-LEFT: Front view (facing forward)
@@ -343,12 +444,13 @@ LAYOUT: FOUR VIEWS IN ONE IMAGE
 
 [Background]: PURE WHITE background, absolutely NO environment elements
 [Lighting]: Neutral, even lighting - like a photography studio reference
-[Style]: Clean character design sheet, professional reference quality
+[Style]: PHOTOREALISTIC - like a real photograph, NOT illustrated
 
 ═══════════════════════════════════════════════════════════════
 WHAT TO INCLUDE (MANDATORY)
 ═══════════════════════════════════════════════════════════════
 
+✓ PHOTOREALISTIC rendering - like a real photograph
 ✓ Character's physical appearance (face, body, proportions)
 ✓ Character's clothing and accessories
 ✓ Character's hair style and color
@@ -361,6 +463,7 @@ WHAT TO INCLUDE (MANDATORY)
 WHAT TO EXCLUDE (MANDATORY)
 ═══════════════════════════════════════════════════════════════
 
+❌ NO anime, cartoon, manga, or illustrated styles
 ❌ NO environment or background scenery
 ❌ NO mood lighting or atmospheric effects
 ❌ NO camera effects or film grain
@@ -386,11 +489,11 @@ TECHNICAL SPECIFICATIONS
 
 - Aspect Ratio: 16:9 or 4:1 (wide format for four views)
 - Quality: High resolution, clear details
-- Style: Character design reference sheet
+- Style: PHOTOREALISTIC character reference sheet
 - Background: Pure white, clean
 - Purpose: Visual reference for consistent character appearance in compositing workflow
 
-OUTPUT: A single image containing FOUR views of the SAME character on a pure white background:
+OUTPUT: A single PHOTOREALISTIC image containing FOUR views of the SAME character on a pure white background:
 [Left Side] | [Front] | [Right Side] | [Back]
 """
 
@@ -443,7 +546,7 @@ OUTPUT: A single image containing FOUR views of the SAME character on a pure whi
 
         # 检查文件是否存在
         if not Path(image_path).exists():
-            print(f"    ⚠️ 图片文件不存在，跳过风格分析")
+            print(f"    [WARNING] Image file not found, skipping style analysis")
             return False, "图片文件不存在，默认为真实风格"
 
         try:
@@ -530,6 +633,6 @@ Be strict: if there are ANY anime/manga characteristics, mark it as anime style.
             return is_anime, analysis
 
         except Exception as e:
-            print(f"    ⚠️ GPT风格分析失败: {e}")
+            print(f"    [WARNING] GPT style analysis failed: {e}")
             # 失败时默认为真实风格（保守策略）
             return False, f"分析失败，默认为真实风格: {str(e)}"

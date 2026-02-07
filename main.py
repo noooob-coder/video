@@ -1,8 +1,10 @@
 """
-主程序入口 - 使用 Hero Frame Pipeline（v3.6）
+AI 视频生成系统 v7.0 (Multi-Agent 架构)
+主程序入口
 """
-import sys
 import asyncio
+import sys
+import logging
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -12,88 +14,173 @@ load_dotenv()
 # 添加src目录到路径
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 
-from src.hero_frame_pipeline import generate_video_with_hero_frames, HeroFramePipelineConfig
+# 配置日志
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
 
 
-async def main():
-    """主函数"""
-    print("AI视频生成系统 v4.0 (四宫格模式)")
-    print("=" * 60)
-    print("🚀 新工作流特性:")
-    print("- Stage 1a: 完整剧本生成（CRAG知识增强）")
-    print("- Stage 1b: 节拍拆解（9个分镜，专业编剧）")
-    print("- Stage 2: 专业摄影器材自动配置")
-    print("- Stage 3: 情绪板生成")
-    print("- Stage 4: 智能主体分析和三视图生成")
-    print("- Stage 5: 四宫格生成（每个分镜一个2x2四宫格）")
-    print("- Stage 6: 基于四宫格生成视频")
-    print("- Stage 7: 视频合并")
-    print("=" * 60)
+def print_banner():
+    """打印启动横幅"""
+    banner = """
+╔══════════════════════════════════════════════════════════════╗
+║                                                              ║
+║     🎬 AI 视频生成系统 v7.0 (Multi-Agent 架构)               ║
+║                                                              ║
+║     特性:                                                    ║
+║     • 8 个独立 Agent 协作                                    ║
+║     • 支持并行执行                                           ║
+║     • 多角色四视图生成                                       ║
+║     • 用户确认点 + 回退机制                                  ║
+║                                                              ║
+╚══════════════════════════════════════════════════════════════╝
+    """
+    print(banner)
 
-    # 获取用户输入
-    theme = input("\n请输入视频主题: ").strip()
 
-    if not theme:
-        print("主题不能为空!")
-        return
+def print_pipeline_info():
+    """打印流水线信息"""
+    info = """
+📋 执行流水线:
 
-    # 可选：输入风格
-    style = input("请输入视觉风格: ").strip()
+   Stage 0: StyleDecisionAgent      - 风格决策
+   Stage 1a: FullScriptAgent        - 完整剧本生成 (CRAG) [确认点]
+   Stage 1b: BeatBreakdownAgent     - 节拍拆解 (5-12镜头) [确认点]
+   Stage 2: CameraRigAgent          - 摄影器材选择 ─┐
+            SubjectAnalysisAgent    - 主体分析     ─┴─ 并行
+   Stage 3: SceneGeneratorAgent     - 场景参考图 ─┐
+   Stage 4: FourViewAgent           - 四视图生成 ─┴─ 并行 (多角色)
+   Stage 5: CompleteFrameAgent      - 完整帧生成 [确认点]
+   Stage 6a: VideoGeneratorAgent    - 视频生成
+   Stage 6b: VideoMergerAgent       - 视频合并
 
-    # 可选：特殊要求
-    special_requests = input("请输入特殊要求 (可选): ").strip()
+   [确认点] = 需要用户确认才能继续
+    """
+    print(info)
 
-    # 创建 Hero Frame Pipeline 配置
-    config = HeroFramePipelineConfig(
-        enable_rag=True,
-        auto_approve=False,
-        max_retry=3
+
+async def run_agent_mode(
+    theme: str,
+    style: str = "",
+    special_requests: str = "",
+    auto_approve: bool = False
+):
+    """
+    运行 Agent 模式
+
+    Args:
+        theme: 主题
+        style: 风格
+        special_requests: 特殊要求
+        auto_approve: 是否自动批准
+    """
+    from src.agents import Orchestrator, create_default_pipeline
+
+    # 创建编排器
+    orchestrator = Orchestrator()
+    orchestrator.set_pipeline(create_default_pipeline())
+
+    # 注册事件处理器
+    def on_progress(data):
+        agent = data.get("agent", "")
+        current = data.get("current", 0)
+        total = data.get("total", 0)
+        message = data.get("message", "")
+        progress = data.get("progress", 0)
+        print(f"   📊 [{agent}] {message} ({current}/{total}) {progress*100:.0f}%")
+
+    orchestrator.on("agent_progress", on_progress)
+
+    # 运行流水线
+    ctx = await orchestrator.run(
+        theme=theme,
+        style=style,
+        special_requests=special_requests,
+        auto_approve=auto_approve
     )
 
-    print(f"\n开始生成视频...")
-    print(f"主题: {theme}")
-    print(f"风格: {style}")
-    if special_requests:
-        print(f"特殊要求: {special_requests}")
-    print("\n" + "=" * 60)
+    return ctx
 
+
+def interactive_mode():
+    """交互模式"""
+    print_banner()
+    print_pipeline_info()
+
+    print("\n" + "="*60)
+    print("📝 请输入视频生成参数")
+    print("="*60)
+
+    # 获取用户输入
+    theme = input("\n主题 (必填): ").strip()
+    if not theme:
+        print("❌ 主题不能为空")
+        return
+
+    style = input("风格 (可选，默认写实): ").strip()
+    special_requests = input("特殊要求 (可选): ").strip()
+
+    auto_approve_input = input("自动批准所有确认点? [y/N]: ").strip().lower()
+    auto_approve = auto_approve_input in ['y', 'yes']
+
+    print("\n" + "="*60)
+    print("🚀 开始生成...")
+    print("="*60)
+
+    # 运行
     try:
-        # 执行四宫格工作流程
-        final_video = await generate_video_with_hero_frames(
+        ctx = asyncio.run(run_agent_mode(
             theme=theme,
             style=style,
             special_requests=special_requests,
-            config=config
-        )
+            auto_approve=auto_approve
+        ))
 
-        print("\n" + "=" * 60)
-        print("🎉 视频生成完成!")
-        print(f"📁 最终视频路径: {final_video.final_video_path}")
-        
-        if final_video.mood_board and hasattr(final_video.mood_board, 'mood_board_path'):
-            print(f"🎨 情绪板图片: {final_video.mood_board.mood_board_path}")
-        
-        if final_video.character_view:
-            print(f"👤 角色三视图: {final_video.character_view.character_view_path}")
-        
-        print("\n✨ 四宫格工作流特点:")
-        print("- Stage 1a: 完整剧本（CRAG知识增强）")
-        print("- Stage 1b: 节拍拆解（9个分镜，专业编剧）")
-        print("- Stage 5: 每个分镜生成一个2x2四宫格（连续序列）")
-        print("- Stage 6: 基于四宫格生成视频")
-        print("- 保持视觉连续性和整体风格统一")
-        print("=" * 60)
+        # 显示结果
+        print("\n" + "="*60)
+        print("📊 生成结果摘要")
+        print("="*60)
+        summary = ctx.to_summary()
+        for key, value in summary.items():
+            print(f"   {key}: {value}")
 
+        if ctx.final_video:
+            print(f"\n🎬 最终视频: {ctx.final_video}")
+
+    except KeyboardInterrupt:
+        print("\n\n⚠️ 用户取消")
     except Exception as e:
-        print(f"\n❌ 视频生成失败: {e}")
-        print("请检查:")
-        print("1. API密钥是否正确设置")
-        print("2. 网络连接是否正常")
-        print("3. 配置文件是否正确")
-        return
+        print(f"\n❌ 生成失败: {e}")
+        logger.exception("生成失败")
 
-    print("\n感谢使用AI视频生成系统!")
+
+def main():
+    """主入口"""
+    if len(sys.argv) > 1:
+        # 命令行模式
+        import argparse
+        parser = argparse.ArgumentParser(description="AI 视频生成系统 v7.0 (Multi-Agent)")
+        parser.add_argument("theme", help="视频主题")
+        parser.add_argument("--style", "-s", default="", help="视觉风格")
+        parser.add_argument("--requests", "-r", default="", help="特殊要求")
+        parser.add_argument("--auto-approve", "-y", action="store_true", help="自动批准所有确认点")
+
+        args = parser.parse_args()
+
+        print_banner()
+
+        asyncio.run(run_agent_mode(
+            theme=args.theme,
+            style=args.style,
+            special_requests=args.requests,
+            auto_approve=args.auto_approve
+        ))
+    else:
+        # 交互模式
+        interactive_mode()
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    main()

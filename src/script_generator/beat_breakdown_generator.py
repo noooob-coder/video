@@ -1,20 +1,37 @@
 """
-节拍拆解器（Stage 1b）- v6.0 分层合成架构
-将完整剧本拆解成9个分镜的结构化剧本
-使用 GPT-5.2 和专业编剧提示词
-新增：start_subject_action 和 end_subject_action 字段
+节拍拆解器（Stage 1b）- v7.3 智能首尾帧 + 动态分镜 + 内容密度节奏控制
+将完整剧本拆解成动态数量的分镜（5-12个，根据内容复杂度）
+每个镜头分配 scene_id，对应 Stage 1a 定义的场景
+
+v7.3 新增：智能首尾帧控制
+- 新增 Shot Type 字段：static（静态/对话/特写）或 dynamic（动作/移动/变化）
+- 新增 Use End Frame 字段：是否使用尾帧约束
+- 新增 Transition Description 字段：首尾帧过渡描述（8秒内可完成的变化）
+- LLM 根据镜头类型和变化幅度决定是否使用尾帧
+
+v7.1 新增：动态分镜数量
+- 移除固定9分镜限制，改为根据内容复杂度动态生成
+- 分镜数量范围：5-12个（可配置）
+- 简单场景：5-7个分镜
+- 中等复杂度：7-9个分镜
+- 复杂叙事：9-12个分镜
+
+v6.5 特性：内容密度节奏控制
+- 由于 Veo 3.1 生成固定时长视频（8秒），无法通过时长控制节奏
+- 改为通过内容密度控制节奏：快节奏=多动作，慢节奏=单动作
+- Duration 字段格式改为 "8s-fast" / "8s-medium" / "8s-slow"
 """
-from typing import Optional
+from typing import Optional, List
 from langchain_core.messages import SystemMessage, HumanMessage
 
 from ..interfaces import IGenerator, ILLMProvider, IScriptParser
-from ..models import Script, FullScript, ReviewStatus
-from ..core import PromptManager, LangChainLLMProvider
+from ..models import Script, FullScript, ReviewStatus, SceneDefinition
+from ..core import PromptManager, LangChainLLMProvider, ConfigManager
 from .stage3_script.script_parser import ChineseScriptParser
 
 
 class BeatBreakdownGenerator(IGenerator):
-    """节拍拆解器 - 将完整剧本拆解成9个分镜"""
+    """节拍拆解器 - 将完整剧本拆解成动态数量的分镜（v7.1）"""
 
     def __init__(
         self,
@@ -35,26 +52,38 @@ class BeatBreakdownGenerator(IGenerator):
         self._script_parser = script_parser or ChineseScriptParser()
         self._prompt_manager = PromptManager()
 
+        # 加载分镜数量配置
+        self._config_manager = ConfigManager()
+        shot_config = self._config_manager.get("shot_generation", {})
+        self._min_shots = shot_config.get("min_shots", 5)
+        self._max_shots = shot_config.get("max_shots", 12)
+        self._default_shots = shot_config.get("default_shots", None)
+
         print(f"  {self._llm_provider.get_model_info()}")
-        print("  ✓ 节拍拆解器初始化完成（专业编剧模式）")
+        print(f"  ✓ 节拍拆解器初始化完成（动态分镜: {self._min_shots}-{self._max_shots}个）")
 
     def generate(self, full_script: FullScript) -> Script:
         """
-        将完整剧本拆解成9个分镜
+        将完整剧本拆解成动态数量的分镜（v7.1）
 
         Args:
-            full_script: 完整剧本对象
+            full_script: 完整剧本对象（包含场景定义）
 
         Returns:
-            Script: 9个分镜的结构化剧本
+            Script: 动态数量分镜的结构化剧本（每个镜头有 scene_id）
         """
-        print("  🎬 开始节拍拆解（9个分镜）...")
+        print(f"  🎬 开始节拍拆解（动态分镜: {self._min_shots}-{self._max_shots}个）...")
+
+        # 获取场景定义
+        scene_definitions = full_script.scene_definitions or []
+        if scene_definitions:
+            print(f"    使用预定义场景: {[s.scene_id for s in scene_definitions]}")
 
         # 构建专业编剧系统提示词
-        system_prompt = self._build_professional_screenwriter_prompt()
+        system_prompt = self._build_professional_screenwriter_prompt(scene_definitions)
 
         # 构建用户消息
-        user_message = self._build_breakdown_message(full_script)
+        user_message = self._build_breakdown_message(full_script, scene_definitions)
 
         messages = [
             SystemMessage(content=system_prompt),
@@ -72,6 +101,11 @@ class BeatBreakdownGenerator(IGenerator):
         try:
             shots = self._script_parser.parse_structured_shots(script_content)
             print(f"  ✓ 成功解析 {len(shots)} 个结构化镜头")
+
+            # 验证 scene_id 分配
+            scene_ids_used = set(shot.scene_id for shot in shots if shot.scene_id)
+            if scene_ids_used:
+                print(f"    场景分配: {scene_ids_used}")
         except Exception as e:
             print(f"  ⚠️  结构化镜头解析失败，使用文本描述: {e}")
 
@@ -81,18 +115,60 @@ class BeatBreakdownGenerator(IGenerator):
             theme=full_script.theme,
             visual_style=full_script.visual_style,
             content=script_content,
+            scene_definitions=scene_definitions,  # v6.3: 传递场景定义
             scenes=scenes,
             shots=shots,
             review_status=ReviewStatus.PENDING,
             script_type="storyboard_single_section",
-            total_shots=9
+            total_shots=len(shots)  # v7.1: 动态计算分镜数量
         )
 
-    def _build_professional_screenwriter_prompt(self) -> str:
-        """构建专业编剧系统提示词（英文）- v6.1 精简版"""
-        return """⚠️ CRITICAL: ALL content MUST be in ENGLISH for video generation compatibility.
+    def _build_professional_screenwriter_prompt(self, scene_definitions: List[SceneDefinition] = None) -> str:
+        """构建专业编剧系统提示词（英文）- v7.3 智能首尾帧 + 动态分镜 + 内容密度节奏控制版"""
+
+        # 构建场景定义说明
+        scene_section = ""
+        if scene_definitions:
+            scene_list = "\n".join([
+                f"  - {s.scene_id}: {s.scene_name} ({s.location_type})"
+                for s in scene_definitions
+            ])
+            scene_section = f"""
+═══════════════════════════════════════════════════════════════
+SCENE DEFINITIONS (v6.3 Scene-First Architecture)
+═══════════════════════════════════════════════════════════════
+
+The following scenes have been pre-defined. You MUST assign each shot to ONE of these scenes.
+
+AVAILABLE SCENES:
+{scene_list}
+
+RULES:
+1. Each shot MUST have a Scene ID from the list above
+2. Use the scene that matches WHERE the action takes place
+3. "Preparing at home" → use home scene
+4. "Performing on stage" → use stage scene
+5. Transitional shots use the DESTINATION scene
+
+"""
+
+        return f"""⚠️ CRITICAL: ALL content MUST be in ENGLISH for video generation compatibility.
 
 You are a PROFESSIONAL SCREENWRITER and CINEMATOGRAPHER.
+
+═══════════════════════════════════════════════════════════════
+DYNAMIC SHOT COUNT (v7.1)
+═══════════════════════════════════════════════════════════════
+
+Generate between {self._min_shots} and {self._max_shots} shots based on content complexity:
+- Simple actions/scenes: {self._min_shots}-7 shots
+- Medium complexity: 7-9 shots
+- Complex narratives: 9-{self._max_shots} shots
+
+Choose the appropriate number based on:
+1. How many distinct actions/events occur in the script
+2. How many scene transitions are needed
+3. The narrative complexity and pacing requirements
 
 ═══════════════════════════════════════════════════════════════
 THREE CORE PRINCIPLES
@@ -111,6 +187,32 @@ THREE CORE PRINCIPLES
 
 3. FINAL STATE FIRST, THEN TECHNICAL CONTROLS
    ❌ "Using 35mm lens, we see a woman" → ✅ "A woman standing in doorway, 35mm at f/2.0, backlit"
+{scene_section}
+═══════════════════════════════════════════════════════════════
+CONTENT DENSITY RHYTHM CONTROL (v6.5) - CRITICAL
+═══════════════════════════════════════════════════════════════
+
+⚠️ Since Veo 3.1 generates FIXED 8-second videos, rhythm is controlled by CONTENT DENSITY, not duration.
+
+DURATION FORMAT: "8s-[pacing]" where pacing is: fast, medium, or slow
+
+| Pacing | Actions/Events | Visual Description Style | Example |
+|--------|----------------|-------------------------|---------|
+| fast   | 3-4 actions    | Multiple state changes, rapid progression | "Cat leaps onto table → knocks over cup → liquid spills → cat jumps down and runs" |
+| medium | 2 actions      | Two clear state changes | "Cat slowly approaches → gracefully leaps onto table" |
+| slow   | 1 action/static| Single continuous action or contemplative | "Cat curled on windowsill, sunlight slowly shifting across fur" |
+
+RHYTHM DISTRIBUTION (recommended ratio):
+- 20-30% fast shots (action peaks, climax moments)
+- 50-60% medium shots (narrative progression)
+- 10-20% slow shots (emotional beats, establishing shots)
+
+CRITICAL RULES:
+1. Visual Description MUST match the pacing density
+2. fast = describe 3-4 sequential actions/changes
+3. medium = describe 2 sequential actions/changes
+4. slow = describe 1 continuous action or static observation
+5. Movement Rhythm should complement the pacing (fast pacing = dynamic camera, slow pacing = gentle drift)
 
 ═══════════════════════════════════════════════════════════════
 SUBJECT ACTION FIELDS (v6.0)
@@ -138,7 +240,9 @@ ANTI-POSED SYSTEM (v6.1) - NATURAL CINEMATOGRAPHY
 
 3. Movement Rhythm (ALL SHOTS):
    Format: "[Start] → [Mid] → [End]"
-   ✅ "Slow drift → acceleration → micro-pause before settling"
+   For fast pacing: "Quick pan → rapid track → sharp settle"
+   For medium pacing: "Steady drift → smooth acceleration → gentle settle"
+   For slow pacing: "Imperceptible drift → subtle float → soft rest"
    ❌ "Smooth constant speed"
 
 4. Subject Camera Sync (ONLY when Has Subject=Yes, else "N/A"):
@@ -149,23 +253,81 @@ ANTI-POSED SYSTEM (v6.1) - NATURAL CINEMATOGRAPHY
 PRINCIPLES: Imperfect start, organic rhythm, subject leads camera, reactive discovery.
 
 ═══════════════════════════════════════════════════════════════
+SMART START/END FRAME CONTROL (v7.3) - CRITICAL
+═══════════════════════════════════════════════════════════════
+
+⚠️ End frames constrain video generation but can cause issues if start/end differ too much.
+You MUST decide for each shot whether to use end frame constraint.
+
+THREE NEW FIELDS:
+1. Shot Type: "static" or "dynamic"
+   - static: Dialogue, close-up, contemplative, minimal movement
+   - dynamic: Action, movement, significant change, travel
+
+2. Use End Frame: "Yes" or "No"
+   - Yes: Generate end frame to constrain video (for controlled transitions)
+   - No: Only use start frame, let video flow naturally
+
+3. Transition Description: What happens in 8 seconds (ONLY if Use End Frame = Yes)
+   - Must be achievable in 8 seconds
+   - Must be logically consistent (if walking to door, must reach door)
+   - Format: "[Subject] [action] [result]"
+
+DECISION RULES:
+| Shot Type | Change Magnitude | Use End Frame | Reason |
+|-----------|------------------|---------------|--------|
+| static    | Minimal          | No            | No significant change to constrain |
+| static    | Expression/pose  | Yes           | Subtle change needs control |
+| dynamic   | Small movement   | Yes           | Ensure movement completes properly |
+| dynamic   | Large travel     | No            | Too much change causes weird interpolation |
+| dynamic   | Action sequence  | Yes           | Control action completion |
+
+EXAMPLES:
+| Shot Type | Use End Frame | Transition Description |
+|-----------|---------------|------------------------|
+| static    | No            | (empty) |
+| static    | Yes           | Subject's expression shifts from neutral to slight smile |
+| dynamic   | Yes           | Subject walks 3 steps forward and sits down on chair |
+| dynamic   | No            | (empty - subject running across field, too much change) |
+| dynamic   | Yes           | Subject reaches for door handle and begins to open door |
+
+⚠️ CRITICAL CONSISTENCY RULES:
+1. If subject is "walking to door", end frame MUST show them at/through door
+2. If subject is "sitting down", end frame MUST show them seated
+3. If action cannot complete in 8s, either simplify or set Use End Frame = No
+4. Transition Description must match Start/End Frame Intentions
+
+═══════════════════════════════════════════════════════════════
 TASK
 ═══════════════════════════════════════════════════════════════
 
-Break down script into EXACTLY 9 SHOTS in a Markdown table with 20 columns:
+Break down script into {self._min_shots}-{self._max_shots} SHOTS in a Markdown table with 24 columns:
 
-| No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Optical Rig | Tri-Axis Movement | Narrative Intent | Visual Description | Start Frame Intention | End Frame Intention | Start Subject Action | End Subject Action | Reference Anchor | Sound Design | Director's Note | Has Subject | Camera Start Offset | Movement Rhythm | Subject Camera Sync |
+| No. | Scene ID | Subject | Environment | Subject-Environment Relationship | Duration | Optical Rig | Tri-Axis Movement | Narrative Intent | Visual Description | Start Frame Intention | End Frame Intention | Start Subject Action | End Subject Action | Reference Anchor | Sound Design | Director's Note | Has Subject | Camera Start Offset | Movement Rhythm | Subject Camera Sync | Shot Type | Use End Frame | Transition Description |
 
 CRITICAL:
-- EXACTLY 9 shots, EXACTLY 20 columns
+- Generate {self._min_shots}-{self._max_shots} shots based on content complexity, EXACTLY 24 columns
+- Scene ID: MUST be one of the pre-defined scene IDs (e.g., scene_a, scene_b)
+- Duration: Format "8s-fast", "8s-medium", or "8s-slow" (controls content density)
+- Visual Description: MUST match the pacing (fast=3-4 actions, medium=2 actions, slow=1 action)
+- Shot Type: "static" or "dynamic" based on shot content
+- Use End Frame: "Yes" or "No" based on decision rules above
+- Transition Description: ONLY fill if Use End Frame = Yes, describe 8-second achievable change
 - ALL content in English
 - Subject Action: ONLY physical state, NO environment
 - Subject Camera Sync: "N/A" when Has Subject is "No"
 """
 
-    def _build_breakdown_message(self, full_script: FullScript) -> str:
-        """构建拆解消息 - v6.1 精简版"""
-        return f"""Break down the following script into EXACTLY 9 SHOTS.
+    def _build_breakdown_message(self, full_script: FullScript, scene_definitions: List[SceneDefinition] = None) -> str:
+        """构建拆解消息 - v7.3 智能首尾帧 + 动态分镜 + 内容密度节奏控制版"""
+
+        # 构建场景列表说明
+        scene_info = ""
+        if scene_definitions:
+            scene_list = ", ".join([f"{s.scene_id} ({s.scene_name})" for s in scene_definitions])
+            scene_info = f"\nAVAILABLE SCENE IDs: {scene_list}\n"
+
+        return f"""Break down the following script into {self._min_shots}-{self._max_shots} SHOTS based on content complexity.
 
 SCRIPT:
 ---
@@ -174,12 +336,36 @@ SCRIPT:
 
 THEME: {full_script.theme}
 STYLE: {full_script.visual_style if full_script.visual_style else 'Professional cinematic'}
+{scene_info}
 
-OUTPUT: Markdown table with 20 columns, 9 rows.
+⚠️ DYNAMIC SHOT COUNT (v7.1):
+- Choose shot count based on content complexity:
+  - Simple actions: {self._min_shots}-7 shots
+  - Medium complexity: 7-9 shots
+  - Complex narratives: 9-{self._max_shots} shots
 
-| No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Optical Rig | Tri-Axis Movement | Narrative Intent | Visual Description | Start Frame Intention | End Frame Intention | Start Subject Action | End Subject Action | Reference Anchor | Sound Design | Director's Note | Has Subject | Camera Start Offset | Movement Rhythm | Subject Camera Sync |
-|---|---|---|---|---:|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | ... | ... | ... | 6 | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | Yes/No | ... | ... | .../N/A |
+⚠️ RHYTHM CONTROL (v6.5):
+- All videos are 8 seconds (Veo 3.1 fixed duration)
+- Control rhythm through CONTENT DENSITY in Visual Description
+- Duration format: "8s-fast", "8s-medium", or "8s-slow"
+
+RECOMMENDED RHYTHM PATTERN (adjust based on shot count):
+- First ~20%: slow/medium (Establishing, set the mood)
+- Middle ~60%: medium/fast (Development, climax)
+- Final ~20%: medium/slow (Resolution, emotional landing)
+
+⚠️ SMART END FRAME CONTROL (v7.3):
+- For each shot, decide Shot Type (static/dynamic)
+- Decide Use End Frame (Yes/No) based on change magnitude
+- If Use End Frame = Yes, write Transition Description (8s achievable)
+- Ensure logical consistency: actions must complete properly
+
+OUTPUT: Markdown table with 24 columns, {self._min_shots}-{self._max_shots} rows.
+
+| No. | Scene ID | Subject | Environment | Subject-Environment Relationship | Duration | Optical Rig | Tri-Axis Movement | Narrative Intent | Visual Description | Start Frame Intention | End Frame Intention | Start Subject Action | End Subject Action | Reference Anchor | Sound Design | Director's Note | Has Subject | Camera Start Offset | Movement Rhythm | Subject Camera Sync | Shot Type | Use End Frame | Transition Description |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | scene_a | ... | ... | ... | 8s-slow | ... | ... | ... | [1 action/static observation] | ... | ... | ... | ... | ... | ... | ... | Yes/No | ... | ... | .../N/A | static/dynamic | Yes/No | (if Yes: describe 8s change) |
+| 2 | scene_a | ... | ... | ... | 8s-medium | ... | ... | ... | [2 sequential actions] | ... | ... | ... | ... | ... | ... | ... | Yes/No | ... | ... | .../N/A | static/dynamic | Yes/No | (if Yes: describe 8s change) |
 | ... |
 
 Begin now.

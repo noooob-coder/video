@@ -1,20 +1,20 @@
 """
-场景生成器 (v6.0)
-生成纯背景场景图（无人物），用于分层合成
-基于剧本环境描述生成高质量背景参考图
+场景生成器 (v6.3)
+场景优先架构：使用 Stage 1a 预定义的场景，直接生成参考图
+不再需要事后分析 environment 字段
 """
-from typing import Optional, List
+from typing import Optional, List, Dict
 import yaml
 from pathlib import Path
 from datetime import datetime
 
-from ..models import Script, SceneReference, ReviewStatus
+from ..models import Script, SceneReference, MultiSceneReference, SceneDefinition
 from ..core import PromptManager, ImageGenerator
 from ..interfaces import IGenerator
 
 
 class SceneGenerator(IGenerator):
-    """场景生成器 - 生成纯背景场景图（无人物）"""
+    """场景生成器 - v6.3 场景优先架构"""
 
     def __init__(self, config_path: Optional[str] = None):
         """
@@ -42,127 +42,587 @@ class SceneGenerator(IGenerator):
         # 初始化图像生成API客户端
         self._image_generator = ImageGenerator(self._config_path)
 
-        print("  ✓ 场景生成器初始化完成 (纯背景模式)")
+        print("  [OK] SceneGenerator initialized (scene-first mode v6.3)")
 
     def generate(
         self,
         script: Script,
-        visual_style: Optional[str] = None
-    ) -> SceneReference:
+        visual_style: Optional[str] = None,
+        session_id: Optional[str] = None
+    ) -> MultiSceneReference:
         """
-        基于剧本生成场景参考图（纯背景，无人物）
+        基于剧本生成多个场景参考图
+
+        v6.3: 优先使用预定义的场景（scene_definitions），
+              如果没有则回退到 environment 分析
 
         Args:
-            script: 审核通过的剧本
+            script: 审核通过的剧本（包含 scene_definitions 和 shots）
             visual_style: 视觉风格（可选）
+            session_id: 会话ID（可选，用于文件命名一致性）
 
         Returns:
-            SceneReference对象（包含场景图片路径）
+            MultiSceneReference对象（包含多个场景和镜头映射）
         """
-        print("  🎬 开始生成场景参考图（纯背景模式）...")
+        self._session_id = session_id or datetime.now().strftime("%Y%m%d_%H%M%S")
 
-        # Step 1: 提取环境信息
-        environments = self._extract_environments(script)
+        print(f"  [SceneGenerator] Generating scenes (session: {self._session_id})...")
 
-        # Step 2: 生成场景描述
-        scene_description = self._build_scene_description(script, environments, visual_style)
+        # v6.3: 检查是否有预定义场景
+        if script.scene_definitions:
+            print(f"    Using pre-defined scenes from Stage 1a ({len(script.scene_definitions)} scenes)")
+            return self._generate_from_definitions(script, visual_style)
+        else:
+            print(f"    No pre-defined scenes, falling back to environment analysis")
+            return self._generate_from_analysis(script, visual_style)
 
-        # Step 3: 生成场景图片
-        scene_image_path = self._generate_scene_image(scene_description, script)
-
-        # Step 4: 提取风格元素
-        color_palette, style_keywords = self._extract_style_elements(script, environments)
-
-        scene_reference = SceneReference(
-            scene_image_path=scene_image_path,
-            environment_description=scene_description,
-            color_palette=color_palette,
-            style_keywords=style_keywords,
-            lighting_style=self._determine_lighting_style(environments),
-            atmosphere=self._determine_atmosphere(script)
-        )
-
-        print("  ✓ 场景参考图生成完成")
-        return scene_reference
-
-    def _extract_environments(self, script: Script) -> List[str]:
-        """
-        从剧本中提取所有环境描述
-
-        Args:
-            script: 剧本对象
-
-        Returns:
-            List[str]: 环境描述列表
-        """
-        environments = []
-
-        if hasattr(script, 'shots') and script.shots:
-            for shot in script.shots[:9]:
-                if hasattr(shot, 'environment') and shot.environment:
-                    env = shot.environment.strip()
-                    if env and env not in environments:
-                        environments.append(env)
-
-        # 如果没有结构化数据，从剧本内容中提取
-        if not environments:
-            environments = [f"Environment related to {script.theme}"]
-
-        return environments
-
-    def _build_scene_description(
+    def _generate_from_definitions(
         self,
         script: Script,
-        environments: List[str],
         visual_style: Optional[str] = None
-    ) -> str:
+    ) -> MultiSceneReference:
         """
-        构建场景描述
+        v6.3: 基于预定义场景生成参考图
 
         Args:
-            script: 剧本对象
-            environments: 环境列表
+            script: 剧本对象（包含 scene_definitions）
             visual_style: 视觉风格
 
         Returns:
-            str: 场景描述
+            MultiSceneReference
         """
-        # 合并所有环境描述
-        env_text = " | ".join(environments[:3])  # 最多取3个主要环境
+        scene_references = []
+        shot_scene_mapping = {}
 
-        style_text = visual_style if visual_style else "Photorealistic, cinema-quality"
+        # 为每个预定义场景生成参考图
+        for i, scene_def in enumerate(script.scene_definitions):
+            print(f"    Generating scene {i+1}/{len(script.scene_definitions)}: {scene_def.scene_name[:30]}...")
 
-        return f"""Theme: {script.theme}
-Environments: {env_text}
-Visual Style: {style_text}"""
+            scene_ref = self._generate_scene_from_definition(
+                scene_def=scene_def,
+                script=script,
+                visual_style=visual_style,
+                scene_index=i
+            )
+            scene_references.append(scene_ref)
 
-    def _generate_scene_image(self, scene_description: str, script: Script) -> str:
+        # 建立镜头到场景的映射（基于 shot.scene_id）
+        for i, shot in enumerate(script.shots[:9]):
+            if shot.scene_id:
+                shot_scene_mapping[i] = shot.scene_id
+            else:
+                # 如果镜头没有 scene_id，使用第一个场景
+                shot_scene_mapping[i] = script.scene_definitions[0].scene_id if script.scene_definitions else "scene_default"
+
+        print(f"    Shot-Scene mapping: {shot_scene_mapping}")
+
+        return MultiSceneReference(
+            scenes=scene_references,
+            shot_scene_mapping=shot_scene_mapping
+        )
+
+    def _generate_scene_from_definition(
+        self,
+        scene_def: SceneDefinition,
+        script: Script,
+        visual_style: Optional[str],
+        scene_index: int
+    ) -> SceneReference:
+        """
+        基于场景定义生成单个场景参考图
+
+        Args:
+            scene_def: 场景定义
+            script: 剧本对象
+            visual_style: 视觉风格
+            scene_index: 场景索引
+
+        Returns:
+            SceneReference
+        """
+        # 构建场景图片生成提示词
+        prompt = self._build_scene_prompt_from_definition(scene_def, script, visual_style)
+
+        # 生成场景图片
+        safe_scene_name = "".join(c if c.isalnum() else "_" for c in scene_def.scene_name[:20])
+        image_filename = f"{self._session_id}_scene_{scene_index:02d}_{safe_scene_name}.png"
+        image_path = self.scene_dir / image_filename
+
+        scene_image_path = None
+        try:
+            print(f"      Generating scene image: {scene_def.scene_name[:30]}...")
+            self._image_generator.generate(prompt, str(image_path))
+
+            if image_path.exists() and image_path.stat().st_size > 0:
+                print(f"      [OK] Scene image generated")
+                scene_image_path = str(image_path)
+            else:
+                print(f"      [FAILED] Scene image file is empty or missing")
+        except Exception as e:
+            print(f"      [FAILED] Scene image generation failed: {e}")
+
+        # 提取风格元素
+        color_palette, style_keywords = self._extract_style_from_definition(scene_def)
+
+        return SceneReference(
+            scene_image_path=scene_image_path,
+            image_path=scene_image_path,
+            scene_id=scene_def.scene_id,
+            scene_name=scene_def.scene_name,
+            environment_description=scene_def.description,
+            color_palette=color_palette,
+            style_keywords=style_keywords,
+            visual_style_guide=f"Style: {visual_style or 'Photorealistic'} | Scene: {scene_def.scene_name}",
+            lighting_style=scene_def.lighting or self._determine_lighting_style([scene_def.location_type]),
+            lighting_direction=self._determine_lighting_direction([scene_def.location_type]),
+            atmosphere=scene_def.atmosphere or "Professional cinematic atmosphere"
+        )
+
+    def _build_scene_prompt_from_definition(
+        self,
+        scene_def: SceneDefinition,
+        script: Script,
+        visual_style: Optional[str]
+    ) -> str:
+        """基于场景定义构建提示词 (v7.3 使用 background_people 字段)"""
+
+        key_elements = "\n".join([f"   - {elem}" for elem in scene_def.key_elements]) if scene_def.key_elements else "   - Props appropriate for the scene"
+
+        # v7.3: 直接使用场景定义中的 background_people 字段
+        background_people = getattr(scene_def, 'background_people', 'NONE') or 'NONE'
+        has_background_people = background_people.upper() != 'NONE' and background_people.strip() != ''
+
+        # 根据 background_people 字段决定人物规则
+        if has_background_people:
+            people_rules = f"""
+═══════════════════════════════════════════════════════════════
+⚠️ BACKGROUND PEOPLE REQUIREMENTS (from scene definition)
+═══════════════════════════════════════════════════════════════
+
+This scene REQUIRES background people as specified:
+BACKGROUND: {background_people}
+
+1. INCLUDE BACKGROUND PEOPLE AS DESCRIBED:
+   ✓ Show background people matching the description above
+   ✓ Background people should be slightly out of focus (depth of field)
+   ✓ They should appear natural and appropriate for the setting
+   ✓ Determine the appropriate NUMBER based on the scene size and context
+
+2. FOREGROUND RULES:
+   ❌ NO main characters or protagonists in the frame
+   ❌ NO close-up people in the foreground
+   ✓ Keep foreground/main area clear for subject insertion later
+
+3. CONSISTENCY IS CRITICAL:
+   ✓ This background arrangement will be the REFERENCE for all shots
+   ✓ Same general density, positioning, and attire style must be maintained
+"""
+        else:
+            people_rules = """
+═══════════════════════════════════════════════════════════════
+⚠️⚠️⚠️ NO BACKGROUND PEOPLE IN THIS SCENE ⚠️⚠️⚠️
+═══════════════════════════════════════════════════════════════
+
+This scene is defined as having NO background people (BACKGROUND: NONE).
+
+1. ABSOLUTELY NO PEOPLE:
+   ❌ NO humans, people, persons, figures, silhouettes
+   ❌ NO body parts (hands, feet, faces, shadows of people)
+   ❌ NO crowds, audiences, groups, bystanders
+   ❌ NO implied recent presence (steaming coffee, moving curtains)
+
+2. PURE ENVIRONMENT ONLY:
+   ✓ Show ONLY the location/setting/environment
+   ✓ Include architectural elements, furniture, props
+   ✓ Capture the atmosphere of an empty space
+"""
+
+        return f"""Generate a SCENE REFERENCE IMAGE for visual consistency.
+
+STORY THEME: {script.theme}
+
+SCENE: {scene_def.scene_name}
+LOCATION TYPE: {scene_def.location_type}
+DESCRIPTION: {scene_def.description}
+ATMOSPHERE: {scene_def.atmosphere or 'Professional cinematic'}
+LIGHTING: {scene_def.lighting or 'Cinematic lighting'}
+
+KEY ELEMENTS TO INCLUDE:
+{key_elements}
+
+═══════════════════════════════════════════════════════════════
+⚠️ MANDATORY STYLE: PHOTOREALISTIC ONLY
+═══════════════════════════════════════════════════════════════
+
+REQUIRED: Realistic textures, natural lighting,
+photographic quality, cinema-grade rendering.
+
+❌ NO anime, cartoon, illustrated, or stylized aesthetics.
+{people_rules}
+═══════════════════════════════════════════════════════════════
+COMPOSITION & QUALITY
+═══════════════════════════════════════════════════════════════
+
+1. LEAVE SPACE FOR SUBJECT:
+   ✓ Keep main area clear for subject to be added later
+   ✓ Consider natural standing/sitting positions
+   ✓ Ensure lighting direction supports later compositing
+
+2. VISUAL QUALITY:
+   ✓ PHOTOREALISTIC, cinema-quality
+   ✓ Professional cinematography aesthetic
+   ✓ High resolution, sharp details
+   ✓ 16:9 aspect ratio composition
+
+═══════════════════════════════════════════════════════════════
+⚠️⚠️⚠️ CRITICAL: REFERENCE IMAGE FOR CONSISTENCY ⚠️⚠️⚠️
+═══════════════════════════════════════════════════════════════
+
+This image will be used as the MASTER REFERENCE for ALL shots in this scene.
+EVERY element you include here MUST appear consistently in all subsequent frames:
+- Same architectural layout
+- Same lighting setup and direction
+- Same props and furniture positions
+- Same background people (if any) density and arrangement
+- Same color palette and atmosphere
+
+OUTPUT: One professional PHOTOREALISTIC cinematic scene reference image."""
+
+    def _extract_style_from_definition(self, scene_def: SceneDefinition) -> tuple:
+        """从场景定义提取风格元素"""
+        location_type = scene_def.location_type.lower()
+
+        # 根据场所类型设置默认风格
+        if any(word in location_type for word in ["concert", "theater", "stage", "backstage"]):
+            color_palette = ["#1A1A2E", "#16213E", "#E94560"]
+            style_keywords = ["elegant", "dramatic", "theatrical"]
+        elif any(word in location_type for word in ["nature", "outdoor", "forest", "park"]):
+            color_palette = ["#2D5016", "#4A7023", "#8BC34A"]
+            style_keywords = ["natural", "organic", "serene"]
+        elif any(word in location_type for word in ["city", "urban", "street"]):
+            color_palette = ["#263238", "#455A64", "#FF6F00"]
+            style_keywords = ["urban", "modern", "dynamic"]
+        else:
+            color_palette = ["#2C3E50", "#34495E", "#7F8C8D"]
+            style_keywords = ["cinematic", "atmospheric", "professional"]
+
+        return color_palette, style_keywords
+
+    def _generate_from_analysis(
+        self,
+        script: Script,
+        visual_style: Optional[str] = None
+    ) -> MultiSceneReference:
+        """
+        回退方案：基于 environment 字段分析生成场景（v6.2 逻辑）
+
+        Args:
+            script: 剧本对象
+            visual_style: 视觉风格
+
+        Returns:
+            MultiSceneReference
+        """
+        # Step 1: 分析剧本，提取不同场景
+        unique_scenes = self._analyze_unique_scenes(script)
+        print(f"    Found {len(unique_scenes)} unique scenes (from analysis)")
+
+        # Step 2: 建立镜头到场景的映射
+        shot_scene_mapping = self._build_shot_scene_mapping(script, unique_scenes)
+
+        # Step 3: 为每个独特场景生成参考图
+        scene_references = []
+        for i, scene_info in enumerate(unique_scenes):
+            print(f"    Generating scene {i+1}/{len(unique_scenes)}: {scene_info['name'][:30]}...")
+            scene_ref = self._generate_single_scene(
+                scene_info=scene_info,
+                script=script,
+                visual_style=visual_style,
+                scene_index=i
+            )
+            scene_references.append(scene_ref)
+
+        return MultiSceneReference(
+            scenes=scene_references,
+            shot_scene_mapping=shot_scene_mapping
+        )
+
+    def _analyze_unique_scenes(self, script: Script) -> List[Dict]:
+        """
+        分析剧本，提取独特的场景
+
+        Args:
+            script: 剧本对象
+
+        Returns:
+            List[Dict]: 独特场景列表，每个包含 {id, name, description, shot_indices}
+        """
+        unique_scenes = []
+        scene_map = {}  # 用于去重
+
+        if not hasattr(script, 'shots') or not script.shots:
+            # 没有结构化数据，创建单一默认场景
+            return [{
+                'id': 'scene_0',
+                'name': f"Scene for {script.theme}",
+                'description': script.theme,
+                'shot_indices': list(range(9)),
+                'environments': [script.theme]
+            }]
+
+        for i, shot in enumerate(script.shots[:9]):
+            env = getattr(shot, 'environment', '') or ''
+
+            # 提取场景关键特征用于去重
+            scene_key = self._extract_scene_key(env)
+
+            if scene_key not in scene_map:
+                scene_id = f"scene_{len(scene_map)}"
+                scene_map[scene_key] = {
+                    'id': scene_id,
+                    'name': scene_key,
+                    'description': env,
+                    'shot_indices': [i],
+                    'environments': [env]
+                }
+            else:
+                scene_map[scene_key]['shot_indices'].append(i)
+                if env not in scene_map[scene_key]['environments']:
+                    scene_map[scene_key]['environments'].append(env)
+
+        unique_scenes = list(scene_map.values())
+
+        # 如果没有提取到场景，创建默认场景
+        if not unique_scenes:
+            unique_scenes = [{
+                'id': 'scene_0',
+                'name': f"Scene for {script.theme}",
+                'description': script.theme,
+                'shot_indices': list(range(9)),
+                'environments': [script.theme]
+            }]
+
+        return unique_scenes
+
+    def _extract_scene_key(self, environment: str) -> str:
+        """
+        从环境描述中提取场景关键特征（用于去重）
+        使用优先级权重和词边界匹配，更具体的场景类型优先匹配
+
+        Args:
+            environment: 环境描述
+
+        Returns:
+            str: 场景关键特征
+        """
+        import re
+        env_lower = environment.lower()
+
+        # 场景类型关键词（按优先级排序，更具体的在前）
+        # 优先级: 具体场所 > 通用场所 > 环境类型
+        location_keywords_priority = [
+            # 高优先级：具体场所（表演/艺术相关）
+            ('backstage', ['backstage', 'dressing room', 'green room', 'behind the stage', 'behind stage']),
+            ('concert hall', ['concert hall', 'concert venue', 'music hall', 'auditorium', 'symphony hall', 'philharmonic']),
+            ('theater', ['theater', 'theatre', 'opera house', 'playhouse', 'performance hall', 'drama hall']),
+            ('recording studio', ['recording studio', 'sound studio', 'music studio']),
+
+            # 高优先级：具体场所（其他）
+            ('restaurant', ['restaurant', 'cafe', 'diner', 'bistro']),
+            ('classroom', ['classroom', 'lecture hall', 'school room']),
+            ('hospital', ['hospital', 'clinic', 'medical center', 'emergency room']),
+            ('airport', ['airport', 'terminal', 'departure hall', 'arrival hall']),
+            ('train station', ['train station', 'railway station']),
+            ('subway', ['subway station', 'metro station', 'underground station']),
+
+            # 中优先级：通用场所
+            ('stage', ['on stage', 'the stage', 'main stage', 'center stage', 'performance area']),
+            ('office', ['office', 'workplace', 'cubicle', 'workspace']),
+            ('hotel', ['hotel', 'motel', 'inn']),
+            ('shop', ['shop', 'store', 'boutique', 'mall', 'market']),
+            ('gym', ['gym', 'fitness center', 'workout room']),
+            ('library', ['library', 'reading room']),
+            ('museum', ['museum', 'gallery', 'exhibition hall']),
+
+            # 中低优先级：居住场所（需要更严格的匹配）
+            ('kitchen', ['in the kitchen', 'kitchen area', 'cooking area']),
+            ('bedroom', ['in the bedroom', 'bedroom', 'sleeping room']),
+            ('living room', ['living room', 'lounge', 'sitting room']),
+            ('bathroom', ['bathroom', 'restroom', 'washroom']),
+            ('dining room', ['dining room', 'dining area']),
+
+            # 低优先级：环境类型
+            ('street', ['street', 'road', 'avenue', 'sidewalk', 'alley', 'lane']),
+            ('park', ['park', 'garden', 'playground', 'square']),
+            ('city', ['city', 'urban', 'downtown', 'skyline', 'cityscape']),
+            ('forest', ['forest', 'woods', 'jungle', 'woodland']),
+            ('beach', ['beach', 'ocean', 'sea', 'coast', 'shore', 'seaside']),
+            ('mountain', ['mountain', 'hill', 'peak', 'cliff', 'highland']),
+            ('river', ['river', 'lake', 'pond', 'waterfall', 'stream']),
+            ('desert', ['desert', 'sand dunes']),
+            ('countryside', ['countryside', 'rural', 'farm', 'field', 'meadow']),
+        ]
+
+        # 需要词边界匹配的模糊词（避免 "leaves home" 匹配到 home）
+        boundary_required_keywords = {
+            'home': [r'\bat home\b', r'\bhome\b(?!\s+to)', r'\btheir home\b', r'\bhis home\b', r'\bher home\b'],
+            'house': [r'\bin the house\b', r'\bthe house\b', r'\btheir house\b'],
+            'apartment': [r'\bin the apartment\b', r'\bthe apartment\b', r'\btheir apartment\b'],
+            'platform': [r'\bon the platform\b', r'\bthe platform\b'],  # 避免与 train platform 混淆
+        }
+
+        # 第一遍：按优先级顺序匹配（使用简单包含检查）
+        for scene_type, keywords in location_keywords_priority:
+            for keyword in keywords:
+                if keyword in env_lower:
+                    return scene_type
+
+        # 第二遍：检查需要词边界的关键词
+        for scene_type, patterns in boundary_required_keywords.items():
+            for pattern in patterns:
+                if re.search(pattern, env_lower):
+                    return scene_type
+
+        # 如果没有匹配，使用环境描述的前30个字符作为key
+        return environment[:30].strip() if environment else "default_scene"
+
+    def _build_shot_scene_mapping(
+        self,
+        script: Script,
+        unique_scenes: List[Dict]
+    ) -> Dict[int, str]:
+        """
+        建立镜头到场景的映射
+
+        Args:
+            script: 剧本对象
+            unique_scenes: 独特场景列表
+
+        Returns:
+            Dict[int, str]: {shot_index: scene_id}
+        """
+        mapping = {}
+
+        for scene_info in unique_scenes:
+            for shot_idx in scene_info['shot_indices']:
+                mapping[shot_idx] = scene_info['id']
+
+        # 确保所有9个镜头都有映射
+        default_scene_id = unique_scenes[0]['id'] if unique_scenes else 'scene_0'
+        for i in range(9):
+            if i not in mapping:
+                mapping[i] = default_scene_id
+
+        return mapping
+
+    def _generate_single_scene(
+        self,
+        scene_info: Dict,
+        script: Script,
+        visual_style: Optional[str],
+        scene_index: int
+    ) -> SceneReference:
+        """
+        生成单个场景参考图
+
+        Args:
+            scene_info: 场景信息
+            script: 剧本对象
+            visual_style: 视觉风格
+            scene_index: 场景索引
+
+        Returns:
+            SceneReference: 场景参考对象
+        """
+        # 合并该场景的所有环境描述
+        environments = scene_info.get('environments', [])
+        env_description = " | ".join(environments[:3])
+
+        # 构建场景描述
+        scene_description = f"""Theme: {script.theme}
+Scene: {scene_info['name']}
+Environments: {env_description}
+Visual Style: {visual_style or 'Photorealistic, cinema-quality'}"""
+
+        # 生成场景图片
+        scene_image_path = self._generate_scene_image(
+            scene_info=scene_info,
+            script=script,
+            scene_index=scene_index
+        )
+
+        # 如果场景图片生成失败，记录警告但继续（使用 None）
+        if scene_image_path is None:
+            print(f"      [WARNING] Scene {scene_info['name']} has no reference image")
+
+        # 提取风格元素
+        color_palette, style_keywords = self._extract_style_elements(script, environments)
+
+        # 生成视觉风格指南
+        visual_style_guide = self._build_visual_style_guide(script, environments, visual_style)
+
+        return SceneReference(
+            scene_image_path=scene_image_path,
+            image_path=scene_image_path,  # 别名
+            scene_id=scene_info['id'],
+            scene_name=scene_info['name'],
+            environment_description=env_description,
+            color_palette=color_palette,
+            style_keywords=style_keywords,
+            visual_style_guide=visual_style_guide,
+            lighting_style=self._determine_lighting_style(environments),
+            lighting_direction=self._determine_lighting_direction(environments),
+            atmosphere=self._determine_atmosphere_from_env(environments)
+        )
+
+    def _generate_scene_image(
+        self,
+        scene_info: Dict,
+        script: Script,
+        scene_index: int
+    ) -> str:
         """
         生成场景图片（纯背景，无人物）
 
         Args:
-            scene_description: 场景描述
+            scene_info: 场景信息
             script: 剧本对象
+            scene_index: 场景索引
 
         Returns:
             str: 图片路径
         """
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        timestamp = self._session_id
+        environments = scene_info.get('environments', [])
+        scene_name = scene_info.get('name', 'scene')
 
-        # 提取环境和物品信息
-        environments = self._extract_environments(script)
-        key_objects = self._extract_key_objects(script)
+        # 提取关键物品
+        key_objects = self._extract_key_objects_for_scene(script, scene_info)
 
         # 构建纯背景场景提示词
         prompt = f"""Generate a PURE BACKGROUND SCENE IMAGE with NO PEOPLE or CHARACTERS.
 
 STORY THEME: {script.theme}
 
+SCENE TYPE: {scene_name}
+
 ENVIRONMENTS TO SHOW:
 {chr(10).join([f"   - {env}" for env in environments[:3]])}
 
 KEY OBJECTS/PROPS TO INCLUDE:
 {key_objects}
+
+═══════════════════════════════════════════════════════════════
+⚠️ MANDATORY STYLE: PHOTOREALISTIC ONLY
+═══════════════════════════════════════════════════════════════
+
+This workflow REQUIRES photorealistic style. DO NOT use:
+❌ Anime, manga, cartoon, or illustrated styles
+❌ Stylized, cel-shaded, or 2D animation aesthetics
+❌ Painted or artistic interpretations
+
+REQUIRED: Realistic textures, natural lighting,
+photographic quality, cinema-grade rendering.
 
 ═══════════════════════════════════════════════════════════════
 ⚠️⚠️⚠️ CRITICAL REQUIREMENTS - PURE BACKGROUND ONLY ⚠️⚠️⚠️
@@ -188,82 +648,89 @@ KEY OBJECTS/PROPS TO INCLUDE:
    ✓ Maintain proper perspective for human-scale subjects
 
 4. VISUAL QUALITY:
-   ✓ Photorealistic, cinema-quality
+   ✓ PHOTOREALISTIC, cinema-quality (NOT anime/cartoon)
    ✓ Professional cinematography aesthetic
    ✓ High resolution, sharp details
    ✓ 16:9 aspect ratio composition
    ✓ Natural lighting appropriate for the scene
 
 5. FORBIDDEN ELEMENTS:
+   ❌ NO anime, cartoon, or illustrated styles
    ❌ NO mood board layouts or collages
    ❌ NO multiple panels, grids, or split screens
    ❌ NO text, labels, titles, or annotations
    ❌ NO color palette swatches
 
-THINK OF THIS AS: An empty movie set, ready for actors to enter.
+THINK OF THIS AS: An empty PHOTOREALISTIC movie set, ready for actors to enter.
 
-OUTPUT: One professional cinematic background image showing an empty scene."""
+OUTPUT: One professional PHOTOREALISTIC cinematic background image showing an empty scene."""
 
-        image_filename = f"{timestamp}_scene_background.png"
+        # 使用场景名称生成文件名
+        safe_scene_name = "".join(c if c.isalnum() else "_" for c in scene_name[:20])
+        image_filename = f"{timestamp}_scene_{scene_index:02d}_{safe_scene_name}.png"
         image_path = self.scene_dir / image_filename
 
         try:
-            print(f"    正在生成场景背景图像...")
+            print(f"      Generating scene image: {scene_name[:30]}...")
             self._image_generator.generate(prompt, str(image_path))
-            print(f"    ✓ 生成场景背景图像完成")
-            return str(image_path)
-        except Exception as e:
-            print(f"    ✗ 生成场景背景图像失败: {e}")
-            # 创建占位文件以避免程序崩溃
-            image_path.touch()
-            return str(image_path)
 
-    def _extract_key_objects(self, script: Script) -> str:
+            # 验证生成的文件是否有效
+            if image_path.exists() and image_path.stat().st_size > 0:
+                print(f"      [OK] Scene image generated")
+                return str(image_path)
+            else:
+                print(f"      [FAILED] Scene image file is empty or missing")
+                return None
+        except Exception as e:
+            print(f"      [FAILED] Scene image generation failed: {e}")
+            return None
+
+    def _extract_key_objects_for_scene(self, script: Script, scene_info: Dict) -> str:
         """
-        从剧本中提取关键物品（不包括人物）
+        从剧本中提取该场景相关的关键物品
 
         Args:
             script: 剧本对象
+            scene_info: 场景信息
 
         Returns:
             str: 关键物品描述
         """
         objects = []
+        shot_indices = scene_info.get('shot_indices', [])
 
         if hasattr(script, 'shots') and script.shots:
-            for shot in script.shots[:9]:
-                if hasattr(shot, 'visual_description') and shot.visual_description:
-                    desc = shot.visual_description.lower()
+            for i in shot_indices:
+                if i < len(script.shots):
+                    shot = script.shots[i]
+                    if hasattr(shot, 'visual_description') and shot.visual_description:
+                        desc = shot.visual_description.lower()
 
-                    # 物品关键词库（排除人物相关）
-                    common_objects = [
-                        # 音乐相关
-                        "piano", "keyboard", "violin", "guitar", "drum", "cello",
-                        "podium", "baton", "music stand", "sheet music", "score",
-                        "microphone", "speaker", "amplifier",
-                        # 家具
-                        "chair", "table", "desk", "sofa", "bed", "shelf", "cabinet",
-                        "lamp", "chandelier", "spotlight",
-                        "door", "window", "curtain", "screen", "mirror",
-                        # 建筑元素
-                        "stairs", "elevator", "hallway", "corridor", "entrance",
-                        "column", "arch", "balcony", "railing",
-                        # 其他
-                        "clock", "phone", "computer", "camera", "umbrella",
-                        "glass", "cup", "bottle", "plate"
-                    ]
+                        # 物品关键词库
+                        common_objects = [
+                            "piano", "keyboard", "violin", "guitar", "drum", "cello",
+                            "podium", "baton", "music stand", "sheet music", "score",
+                            "microphone", "speaker", "amplifier",
+                            "chair", "table", "desk", "sofa", "bed", "shelf", "cabinet",
+                            "lamp", "chandelier", "spotlight",
+                            "door", "window", "curtain", "screen", "mirror",
+                            "stairs", "elevator", "hallway", "corridor", "entrance",
+                            "column", "arch", "balcony", "railing",
+                            "clock", "phone", "computer", "camera", "umbrella",
+                            "glass", "cup", "bottle", "plate"
+                        ]
 
-                    for obj in common_objects:
-                        if obj in desc and obj not in objects:
-                            objects.append(obj)
-                            if len(objects) >= 5:
-                                break
+                        for obj in common_objects:
+                            if obj in desc and obj not in objects:
+                                objects.append(obj)
+                                if len(objects) >= 5:
+                                    break
 
                 if len(objects) >= 5:
                     break
 
         if not objects:
-            objects = [f"props and objects from {script.theme}"]
+            objects = [f"props appropriate for {scene_info.get('name', 'the scene')}"]
 
         return "\n".join([f"   - {obj}" for obj in objects])
 
@@ -278,35 +745,26 @@ OUTPUT: One professional cinematic background image showing an empty scene."""
         Returns:
             tuple: (color_palette, style_keywords)
         """
-        # 基于环境推断颜色和风格
-        color_palette = ["#2C3E50", "#34495E", "#7F8C8D"]  # 默认电影色调
+        color_palette = ["#2C3E50", "#34495E", "#7F8C8D"]
         style_keywords = ["cinematic", "atmospheric", "professional"]
 
-        # 根据主题调整
         theme_lower = script.theme.lower() if script.theme else ""
+        env_text = " ".join(environments).lower()
 
-        if any(word in theme_lower for word in ["concert", "music", "orchestra"]):
-            color_palette = ["#1A1A2E", "#16213E", "#E94560"]  # 音乐厅色调
+        if any(word in theme_lower or word in env_text for word in ["concert", "music", "orchestra"]):
+            color_palette = ["#1A1A2E", "#16213E", "#E94560"]
             style_keywords = ["elegant", "dramatic", "theatrical"]
-        elif any(word in theme_lower for word in ["nature", "outdoor", "forest"]):
-            color_palette = ["#2D5016", "#4A7023", "#8BC34A"]  # 自然色调
+        elif any(word in theme_lower or word in env_text for word in ["nature", "outdoor", "forest", "park"]):
+            color_palette = ["#2D5016", "#4A7023", "#8BC34A"]
             style_keywords = ["natural", "organic", "serene"]
-        elif any(word in theme_lower for word in ["city", "urban", "street"]):
-            color_palette = ["#263238", "#455A64", "#FF6F00"]  # 城市色调
+        elif any(word in theme_lower or word in env_text for word in ["city", "urban", "street"]):
+            color_palette = ["#263238", "#455A64", "#FF6F00"]
             style_keywords = ["urban", "modern", "dynamic"]
 
         return color_palette, style_keywords
 
     def _determine_lighting_style(self, environments: List[str]) -> str:
-        """
-        根据环境确定光照风格
-
-        Args:
-            environments: 环境列表
-
-        Returns:
-            str: 光照风格描述
-        """
+        """根据环境确定光照风格"""
         env_text = " ".join(environments).lower()
 
         if any(word in env_text for word in ["concert", "stage", "theater"]):
@@ -318,23 +776,63 @@ OUTPUT: One professional cinematic background image showing an empty scene."""
         else:
             return "Cinematic lighting with balanced exposure"
 
-    def _determine_atmosphere(self, script: Script) -> str:
-        """
-        根据剧本确定氛围
+    def _determine_lighting_direction(self, environments: List[str]) -> str:
+        """根据环境确定光源方向"""
+        env_text = " ".join(environments).lower()
 
-        Args:
-            script: 剧本对象
+        if any(word in env_text for word in ["concert", "stage", "theater", "performance"]):
+            return "top-front (stage spotlights from above)"
+        elif any(word in env_text for word in ["outdoor", "nature", "park", "street", "city"]):
+            return "top-left (natural sunlight)"
+        elif any(word in env_text for word in ["office", "room", "indoor", "home"]):
+            return "side-left (window light or practical sources)"
+        elif any(word in env_text for word in ["night", "evening", "dark"]):
+            return "top-front (artificial lighting)"
+        else:
+            return "top-left (cinematic key light)"
 
-        Returns:
-            str: 氛围描述
-        """
+    def _build_visual_style_guide(
+        self,
+        script: Script,
+        environments: List[str],
+        visual_style: Optional[str] = None
+    ) -> str:
+        """构建视觉风格指南"""
+        style = visual_style if visual_style else "Photorealistic, cinema-quality"
         theme_lower = script.theme.lower() if script.theme else ""
+        env_text = " ".join(environments).lower()
+
+        guide_parts = [f"Style: {style}"]
 
         if any(word in theme_lower for word in ["concert", "performance", "music"]):
-            return "Anticipation and artistic elegance"
+            guide_parts.append("Aesthetic: Dramatic theatrical lighting, rich shadows, elegant composition")
         elif any(word in theme_lower for word in ["action", "chase", "thriller"]):
-            return "Tension and dynamic energy"
+            guide_parts.append("Aesthetic: High contrast, dynamic angles, tension-building composition")
         elif any(word in theme_lower for word in ["romance", "love", "wedding"]):
-            return "Warmth and emotional intimacy"
+            guide_parts.append("Aesthetic: Soft warm tones, intimate framing, romantic atmosphere")
+        elif any(word in theme_lower for word in ["nature", "outdoor", "landscape"]):
+            guide_parts.append("Aesthetic: Natural lighting, expansive views, organic textures")
+        else:
+            guide_parts.append("Aesthetic: Professional cinematic quality, balanced composition")
+
+        if any(word in env_text for word in ["night", "dark", "evening"]):
+            guide_parts.append("Mood: Low-key lighting, atmospheric shadows")
+        elif any(word in env_text for word in ["day", "bright", "sunny"]):
+            guide_parts.append("Mood: High-key lighting, clear visibility")
+
+        return " | ".join(guide_parts)
+
+    def _determine_atmosphere_from_env(self, environments: List[str]) -> str:
+        """根据环境确定氛围"""
+        env_text = " ".join(environments).lower()
+
+        if any(word in env_text for word in ["concert", "stage", "theater"]):
+            return "Anticipation and artistic elegance"
+        elif any(word in env_text for word in ["outdoor", "nature", "park"]):
+            return "Peaceful and natural serenity"
+        elif any(word in env_text for word in ["city", "urban", "street"]):
+            return "Dynamic urban energy"
+        elif any(word in env_text for word in ["home", "room", "indoor"]):
+            return "Intimate and comfortable"
         else:
             return "Professional cinematic atmosphere"

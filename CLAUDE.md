@@ -4,63 +4,132 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is an AI-powered video generation system that transforms text themes into professional-quality short videos through a 7-stage pipeline. The system uses multiple AI models (GPT-5.2, Gemini 3 Pro Image Preview 2K, Veo 3.1 Pro) to generate scripts, mood boards, character references, hero frames, and final videos.
+This is an AI-powered video generation system that transforms text themes into professional-quality short videos through a Multi-Agent pipeline. The system uses multiple AI models (GPT-5.2, Nano-banana 2 4K, Veo 3.1 Pro) to generate scripts, mood boards, character references, hero frames, and final videos.
 
-**Current Version**: v5.0 (Hero Frame Pipeline with CRAG enhancement)
+**Current Version**: v7.3 (Smart Start/End Frame Control + Background People)
 
 ## Core Architecture
 
-### Pipeline Flow (7 Stages)
+### Pipeline Flow (v7.3 Smart Start/End Frame Architecture)
 
 ```
-Stage 0: Style Decision (Photorealistic vs Anime)
+Stage 0: StyleDecisionAgent (Photorealistic - forced for this workflow)
     ↓
-Stage 1a: Full Script Generation (CRAG-enhanced, 200-300 words)
+Stage 1a: FullScriptAgent (CRAG-enhanced)
+         ├── Generate 200-300 word narrative
+         ├── Define SCENE_DEFINITIONS (scene_a, scene_b, scene_c...) with BACKGROUND field [v7.3]
+         └── Define CHARACTER_DEFINITIONS (char_a, char_b...) [v7.0 NEW]
     ↓
-Stage 1b: Beat Breakdown (9 shots with 14-column Markdown table)
+Stage 1b: BeatBreakdownAgent (5-12 shots based on content complexity) [v7.1 DYNAMIC]
+         ├── Each shot assigned a scene_id from Stage 1a
+         ├── Duration field includes pacing: "8s-fast", "8s-medium", "8s-slow"
+         ├── Shot count determined by content complexity (simple: 5-7, medium: 7-9, complex: 9-12)
+         └── NEW v7.3: Shot Type, Use End Frame, Transition Description fields
     ↓
-Stage 2: Camera Rig Selection (professional equipment specs)
+Stage 2: CameraRigAgent (professional equipment specs)
     ↓
-Stage 3: Mood Board Generation (visual style guide + reference image, Gemini 3 Pro Image Preview 2K)
+Stage 3+4: Parallel Generation
+         ├── SceneGeneratorAgent (use pre-defined scenes with background_people field)
+         └── FourViewAgent (multi-character four-views) [v7.0 ENHANCED]
+              └── For each character: front, left, right, back views
     ↓
-Stage 4: Subject Analysis + Character Views (three-view reference, optional, Gemini 3 Pro Image Preview 2K)
+Stage 5: CompleteFrameAgent [v7.3 ENHANCED]
+         ├── Each shot uses its assigned scene_id to get correct scene reference
+         ├── Multi-character four-views used for consistency
+         ├── Generate start frames for ALL shots
+         └── Generate end frames ONLY for shots with use_end_frame=Yes
     ↓
-Stage 5: Hero Frame Generation (9 individual high-res frames, 1920x1080+, Gemini 3 Pro Image Preview 2K)
-    ↓
-Stage 6: Video Generation (9 individual videos from start+end frames, Veo 3.1 Pro)
-    ↓
-Stage 7: Video Merging (moviepy → final MP4)
+Stage 6: VideoGeneratorAgent + VideoMergerAgent
+         ├── Generate N individual videos (Veo 3.1 Pro, fixed 8s duration per shot)
+         ├── Use end frame constraint only for shots that need it [v7.3]
+         ├── Pacing controls content density in prompt
+         └── Merge into final MP4 (moviepy/ffmpeg)
 ```
+
+**v7.3 Key Features (Smart Start/End Frame Control)**:
+- **Smart End Frame Decision**: LLM decides per-shot whether to use end frame constraint
+- **Shot Type Classification**: "static" (dialogue, close-up) vs "dynamic" (action, movement)
+- **Transition Description**: Ensures 8-second achievable changes with logical consistency
+- **Background People Control**: Explicit `background_people` field in scene definitions
+- **Scene Consistency**: Same scene = same background people density across shots
+
+**v7.3 Smart End Frame Decision Rules**:
+| Shot Type | Change Magnitude | Use End Frame | Reason |
+|-----------|------------------|---------------|--------|
+| static    | Minimal          | No            | No significant change to constrain |
+| static    | Expression/pose  | Yes           | Subtle change needs control |
+| dynamic   | Small movement   | Yes           | Ensure movement completes properly |
+| dynamic   | Large travel     | No            | Too much change causes weird interpolation |
+| dynamic   | Action sequence  | Yes           | Control action completion |
+
+**v7.1 Key Features (Dynamic Shot Count)**:
+- **Dynamic Shot Generation**: 5-12 shots based on content complexity (configurable in config.yaml)
+- **Content-Driven**: LLM determines optimal shot count based on narrative requirements
+- **Configurable Range**: `shot_generation.min_shots` and `shot_generation.max_shots` in config.yaml
+- **Backward Compatible**: All downstream stages handle variable shot counts
+
+**v7.0 Key Features (Multi-Agent + Multi-Character)**:
+- **Multi-Agent Architecture**: 8 independent Agents with shared context and communication
+- **Agent Orchestrator**: Sequential/parallel execution, user confirmation, rollback support
+- **Multi-Character Four-Views**: Each character gets 4 views (front/left/right/back)
+- **Character Definitions**: Detailed visual descriptions for consistency across shots
+- **Parallel Execution**: SceneGenerator + FourViewAgent run concurrently
+
+**v6.5 Key Features (Content Density Rhythm Control)**:
+- **Fixed Duration**: Veo 3.1 Pro generates fixed 8-second videos
+- **Rhythm via Content Density**: Instead of trimming, control rhythm through action count
+- **Duration Format**: "8s-fast", "8s-medium", "8s-slow" in Stage 1b
+- **Pacing Distribution**: Recommended 20-30% fast, 50-60% medium, 10-20% slow shots
+
+**Content Density Pacing System (v6.5)**:
+| Pacing | Actions/Events | Visual Description Style |
+|--------|----------------|-------------------------|
+| fast   | 3-4 actions    | Multiple state changes, rapid progression |
+| medium | 2 actions      | Two clear state changes |
+| slow   | 1 action/static| Single continuous action or contemplative |
 
 ### Key Architectural Patterns
 
-1. **Interface Segregation**: All generators implement interfaces from `src/interfaces/` (e.g., `IGenerator`, `ILLMProvider`)
+1. **Multi-Agent Architecture (v7.0)**: Independent Agents communicate via shared `AgentContext`
 
-2. **Pipeline Pattern**: `HeroFramePipeline` orchestrates all stages with clear data flow between components
+2. **Interface Segregation**: All generators implement interfaces from `src/interfaces/` (e.g., `IGenerator`, `ILLMProvider`)
 
-3. **Strategy Pattern**: Multiple generation strategies supported (Hero Frame vs Quad Grid modes)
+3. **Pipeline Pattern**: `Orchestrator` coordinates all Agents with clear data flow
 
 4. **CRAG Integration**: Corrective Retrieval-Augmented Generation enhances script quality through knowledge retrieval from `data/knowledge_base/`
 
-5. **Two-Phase Script Generation**:
-   - Phase 1a: Generate full narrative script (prose format)
-   - Phase 1b: Break down into exactly 9 shots with structured metadata
+5. **Three-Phase Script Generation (v7.1)**:
+   - Phase 1a: Generate full narrative script + define scenes + define characters
+   - Phase 1b: Break down into 5-12 shots (dynamic), each assigned a scene_id
 
 ### Critical Data Models (src/models.py)
 
-- **FullScript**: Complete narrative script (Stage 1a output)
-- **Script**: 9-shot structured script with `List[ShotData]` (Stage 1b output)
-- **ShotData**: 14 fields per shot including Subject, Environment, Duration, Optical Rig, Tri-Axis Movement, Narrative Intent, Visual Description, Start Frame Intention, End Frame Intention, Reference Anchor, Sound Design, Director's Note
-- **MoodBoard**: Color palette, style keywords, reference images
-- **CharacterView**: Three-view reference with style analysis (photorealistic vs anime detection)
+- **CharacterDefinition**: Character definition with `character_id`, `name`, `role`, `gender`, `age`, `appearance`, `clothing`, `distinctive_features` (v7.0 new)
+- **MultiCharacterFourView**: Combined four-views for all characters with `combined_four_view_path`, `characters`, `individual_four_views` dict (v7.0 new)
+- **SceneDefinition**: Scene definition with `scene_id`, `scene_name`, `location_type`, `description` (v6.3)
+- **FullScript**: Complete narrative script + `scene_definitions` + `character_definitions` list (Stage 1a output)
+- **Script**: Dynamic-shot structured script with `List[ShotData]` + `scene_definitions` + `character_definitions` (Stage 1b output, v7.1: 5-12 shots)
+- **ShotData**: 24 fields per shot including **Scene ID**, Subject, Environment, Subject-Environment Relationship, **Duration** (format: "8s-fast/medium/slow"), Optical Rig, Tri-Axis Movement, Narrative Intent, Visual Description, Start Frame Intention, End Frame Intention, Start Subject Action, End Subject Action, Reference Anchor, Sound Design, Director's Note, Has Subject, Camera Start Offset, Movement Rhythm, Subject Camera Sync, **Shot Type** (static/dynamic), **Use End Frame** (Yes/No), **Transition Description** (v7.3 new)
+- **FourView**: Four-view reference (front, left, right, back) for single subject consistency (legacy)
+- **SceneReference**: Single scene reference with `scene_id`, `scene_name`, `image_path`
+- **MultiSceneReference**: Collection of scenes with `shot_scene_mapping` dict
 - **CameraRigConfig**: Professional equipment specifications
 - **FinalVideo**: Complete output with all metadata
 
 ### Module Responsibilities
 
+**Agent System** (`src/agents/`) [v7.0 NEW]:
+- `BaseAgent`: Abstract base class for all Agents
+- `AgentContext`: Shared context for data and communication
+- `Orchestrator`: Coordinates Agent execution, handles confirmations and rollback
+- `video_agents.py`: All video generation Agents (StyleDecision, FullScript, BeatBreakdown, etc.)
+
+**Multi-Character Generation** (`src/multi_character_generator/`) [v7.0 NEW]:
+- `MultiCharacterFourViewGenerator`: Generates four-views for each character, composes combined reference
+
 **Script Generation** (`src/script_generator/`):
-- `FullScriptGenerator`: CRAG-enhanced narrative generation (GPT-5.2)
-- `BeatBreakdownGenerator`: Breaks full script into 9 shots with 14-column table
+- `FullScriptGenerator`: CRAG-enhanced narrative generation + scene definitions + character definitions (GPT-5.2)
+- `BeatBreakdownGenerator`: Breaks full script into 9 shots with 21-column table, assigns scene_id and pacing (v6.5)
 - `ScriptRetriever`: RAG retrieval from knowledge base
 
 **Style Management** (`src/core/style_manager.py`):
@@ -73,11 +142,21 @@ Stage 7: Video Merging (moviepy → final MP4)
 - Determines if visual consistency is needed
 - Generates detailed subject descriptions
 
-**Generation Modules**:
-- `MoodBoardGenerator`: Visual style guide + reference image (Gemini 3 Pro Image Preview 2K)
-- `CharacterViewGenerator`: Three-view reference for subjects (Gemini 3 Pro Image Preview 2K, National Geographic quality)
-- `HeroFrameGenerator`: Generates start frame + end frame per shot (Gemini 3 Pro Image Preview 2K, 1920x1080+, 18 total frames for 9 shots)
+**Generation Modules** (v6.3 Active):
+- `SceneGenerator`: Scene-first generation - uses pre-defined `scene_definitions` from Stage 1a, falls back to environment analysis if not available
+- `FourViewGenerator`: Four-view reference for subjects (front, left, right, back)
+- `CompleteFrameGenerator`: Direct generation of complete frames (subject + background together), uses `shot.scene_id` to select correct scene reference
 - `NewVideoGenerator`: Image-to-video generation from start+end frames (Veo 3.1 Pro)
+
+**Legacy Modules** (kept for fallback):
+- `MoodBoardGenerator`: Color palette and style reference (used in direct generation workflow)
+- `CharacterViewGenerator`: Three-view reference (replaced by FourViewGenerator)
+- `HeroFrameGenerator`: Single hero frame generation (replaced by CompleteFrameGenerator)
+
+**Deleted Modules** (v6.0, removed in v6.1):
+- `SubjectFrameGenerator`: Subject on white background
+- `BackgroundFrameGenerator`: Pure environment frames
+- `FrameCompositor`: Merge subject + background via img2img (didn't work well)
 
 **Video Processing** (`src/utils/video_merger.py`):
 - Primary: moviepy (Python library)
@@ -107,8 +186,14 @@ python scripts/build_knowledge_base.py --type script
 
 ### Run Application
 ```bash
-# Interactive CLI
+# Interactive CLI (legacy pipeline)
 python main.py
+
+# Multi-Agent mode (v7.0 recommended)
+python run_agents.py
+
+# Multi-Agent mode with auto-approve
+python run_agents.py "主题" --auto-approve
 
 # Test hero frame workflow
 python test_code/test_hero_frame_workflow.py
@@ -125,7 +210,7 @@ python -m compileall src
 - **Multi-source support**: OpenAI, Google, DeepSeek, Local
 - **Module-specific models**: Each module can use different models
 - **Text generation**: GPT-5.2 for all text tasks
-- **Image generation**: Gemini 3 Pro Image Preview 2K (2K resolution, HD quality)
+- **Image generation**: Nano-banana 2 4K (4K resolution, HD quality)
 - **Video generation**: Veo 3.1 Pro (16:9 aspect ratio, up to 60 minutes timeout)
 
 ### Environment Variables (.env)
@@ -143,43 +228,67 @@ DEEPSEEK_API_KEY=your_key
 ## Critical Implementation Rules
 
 ### 1. Data Flow Integrity
-- **Stage 1b → Stage 5**: Use all 14 ShotData fields
-- **Stage 5 → Stage 6**: Pass start frames + end frames (2 images per shot) + Script object
-- **Start Frame Generation**: Uses 7 fields (Subject, Environment, Subject-Environment Relationship, Optical Rig, Visual Description, Start Frame Intention, Visual Style)
-- **End Frame Generation**: Uses 7 fields (Subject, Environment, Subject-Environment Relationship, Optical Rig, Visual Description, End Frame Intention, Visual Style)
-- **Video Generation**: Uses 7 fields (Start Frame image, End Frame image, Narrative Intent, Tri-Axis Movement, Optical Rig, Duration, Director's Note)
+- **Stage 1b → Stage 5**: Use all 20 ShotData fields
+- **Stage 5**: Complete frames use Subject, Environment, Subject-Environment Relationship, Four-View reference, Scene Reference
+- **Stage 6**: Video generation uses complete frames + Narrative Intent, Tri-Axis Movement, Anti-Posed parameters
 
 ### 2. Style Consistency
 - **StyleManager** is the single source of truth for style decisions
 - All generators must respect style enforcement text
 - Character reference overrides all other style instructions if present
 
-### 3. Subject & Environment First (v3.6 Architecture)
+### 3. Anti-Posed System (v6.1)
+Solves AI video "posed/staged feeling" through three mechanisms:
+
+| Field | Purpose | Required For |
+|-------|---------|--------------|
+| `camera_start_offset` | Imperfect framing at start | ALL shots |
+| `movement_rhythm` | Organic speed variations | ALL shots |
+| `subject_camera_sync` | Subject acts first, camera follows | Shots with subject only |
+
+**Format Examples**:
+- Camera Offset: `"10% left of subject + 5% above + 3° dutch"`
+- Movement Rhythm: `"Slow drift → acceleration → micro-pause before settling"`
+- Subject Camera Sync: `"Subject turns head 0.3s → Camera pans to follow"` (or `"N/A"` for no subject)
+
+**Principles**: Imperfect start, organic rhythm, subject leads camera, reactive discovery.
+
+### 4. Workflow Design Decisions (v6.1)
+This workflow is specifically designed for:
+- **Style**: Photorealistic only (anime/other styles require separate workflows)
+- **Subject**: Must have a main subject (no pure environment videos)
+- **Generation**: Direct complete frame generation (subject + background together)
+
+**v6.1 Change**: Removed layered composition approach. The img2img composition was not working well -
+the model would regenerate rather than properly composite. Direct generation produces better results.
+
+**Terminology**: Use "主体帧" (subject frame) not "人物帧" (character frame) - subjects can be people, animals, creatures, robots, etc.
+
+### 5. Subject & Environment First (v3.6 Architecture)
 - Every shot must define Subject and Environment before other parameters
 - All downstream parameters (camera movement, narrative intent) build on this foundation
 - Subject: Type, state, position, appearance
 - Environment: Location type, name, mood, details, evolution
 
-### 4. CRAG Integration
+### 6. CRAG Integration
 - Script generation uses knowledge retrieval from `data/knowledge_base/`
 - Query rewriting for better retrieval
 - Quality evaluation of retrieved documents
 - Optional web search fallback
 
-### 5. Error Handling
+### 7. Error Handling
 - Retry mechanisms with exponential backoff
 - Graceful degradation (CRAG → basic generation)
 - Automatic fallbacks (moviepy → ffmpeg)
 - Content filtering for sensitive words
 
-### 6. File Organization
+### 8. File Organization
 ```
 outputs/
 ├── scripts/          # Generated scripts
-├── mood_boards/      # Mood board images
-├── character_views/  # Three-view references
-├── keyframes/
-│   └── hero_frames/  # Hero frame images
+├── scene_references/ # Scene reference images (for style reference)
+├── four_views/       # Four-view references (for subject consistency)
+├── composite_frames/ # Complete frames (subject + background, v6.1)
 ├── videos/
 │   └── individual/   # Individual shot videos
 └── final_videos/     # Merged final videos
@@ -207,21 +316,36 @@ outputs/
 - Always enforce English-only output for video generation compatibility
 
 ### Modifying Shot Structure
-- ShotData has 14 fields - changing this affects multiple modules
+- ShotData has 20 fields - changing this affects multiple modules
 - Update `ChineseScriptParser` if table structure changes
-- Update `HeroFrameGenerator` and `NewVideoGenerator` if field usage changes
+- Update generators if field usage changes
 - Document which fields are used in which stages
-- **Start Frame Intention**: Used only in Stage 5 for generating start frames (static state)
-- **End Frame Intention**: Used only in Stage 5 for generating end frames (static state)
-- **Narrative Intent**: Used only in Stage 6 for video generation (dynamic motion between frames)
+- **Start/End Subject Action**: Used in Stage 5a for subject frame generation (physical state only)
+- **Anti-Posed Fields**: Used in Stage 6 for natural camera movement
 
 ## Important Constraints
 
 ### Video Generation Limitations
-- **Duration**: Configurable per shot (Veo 3.1 Pro supports longer durations)
+- **Duration**: Fixed 8 seconds per shot (Veo 3.1 Pro limitation)
+- **Rhythm Control**: Via content density, not duration (v6.5)
 - **Resolution**: High-definition output
-- **Total shots**: Exactly 9 (enforced throughout pipeline)
+- **Total shots**: 5-12 shots (dynamic, based on content complexity) [v7.1]
 - **Aspect ratio**: 16:9 or 9:16 (configurable in config.yaml)
+
+### Shot Count Configuration (v7.1)
+```yaml
+# config/config.yaml
+shot_generation:
+  min_shots: 5      # Minimum shots
+  max_shots: 12     # Maximum shots
+  default_shots: null  # null = LLM decides based on content
+  shot_duration: 8  # Fixed 8s per shot
+```
+
+**Shot Count Guidelines**:
+- Simple actions/scenes: 5-7 shots
+- Medium complexity: 7-9 shots
+- Complex narratives: 9-12 shots
 
 ### Style Requirements
 - **Default**: Photorealistic, cinema-quality
@@ -243,10 +367,11 @@ outputs/
 - Do not commit test files to repository
 
 ### Common Issues
-1. **Script parsing fails**: Check Markdown table format in Stage 1b output
-2. **Style inconsistency**: Verify StyleManager is used in all generators
-3. **Video generation timeout**: Check retry configuration in config.yaml
-4. **Missing character views**: Verify subject analysis detected a main subject
+1. **Script parsing fails**: Check Markdown table format in Stage 1b output (now 21 columns with Scene ID)
+2. **Scene mismatch**: Verify scene_definitions are parsed correctly in Stage 1a
+3. **Style inconsistency**: Verify StyleManager is used in all generators
+4. **Video generation timeout**: Check retry configuration in config.yaml
+5. **Missing character views**: Verify subject analysis detected a main subject
 
 ### Logging
 - Use Python's `logging` module
@@ -255,7 +380,30 @@ outputs/
 
 ## Version History Context
 
-- **v5.0** (Current): Hero Frame mode - single hero frame per shot
+- **v7.3** (Current): Smart Start/End Frame Control + Background People
+  - Smart end frame decision: LLM decides per-shot whether to use end frame constraint
+  - New ShotData fields: `shot_type`, `use_end_frame`, `transition_description`
+  - Background people control: explicit `background_people` field in SceneDefinition
+  - Scene consistency: same scene = same background people density
+  - 24-column shot table (was 21 columns)
+- **v7.1**: Dynamic Shot Count
+  - Shot count now dynamic: 5-12 based on content complexity
+  - Configurable via `shot_generation` in config.yaml
+  - LLM determines optimal shot count based on narrative requirements
+  - All downstream stages handle variable shot counts
+- **v7.0**: Multi-Agent Architecture + Multi-Character Support
+  - Independent Agents with shared context and communication
+  - Orchestrator for sequential/parallel execution
+  - User confirmation points and rollback mechanism
+  - Multi-character four-view generation (each character gets 4 views)
+  - Character definitions in Stage 1a script generation
+- **v6.5**: Content Density Rhythm Control - rhythm via action count instead of duration trim
+- **v6.4**: Rhythm Control - single frame mode by default, post-generation trim (deprecated - loses content)
+- **v6.3**: Scene-First Architecture - scenes defined in Stage 1a, each shot assigned scene_id in Stage 1b
+- **v6.2**: Multi-Scene Reference - environment analysis to identify scenes (deprecated due to misclassification issues)
+- **v6.1**: Direct Complete Frame Generation - removed layered composition, direct subject+background generation
+- **v6.0**: Layered Composition Pipeline - subject/background separation, four-view reference, anti-posed system (deprecated due to poor img2img results)
+- **v5.0**: Hero Frame mode - single hero frame per shot
 - **v4.0**: Quad Grid mode - 2x2 grid per shot (deprecated)
 - **v3.6**: Subject & Environment First architecture
 - **v3.5**: CRAG integration

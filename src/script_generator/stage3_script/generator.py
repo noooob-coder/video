@@ -1,16 +1,18 @@
 """
-剧本生成器
+剧本生成器 - v7.1 动态分镜支持
 
 遵循SOLID原则：
 - 单一职责：只负责剧本生成
 - 依赖反转：依赖接口而非具体实现
+
+v7.1 新增：动态分镜数量支持
 """
 from typing import Optional
 from langchain_core.messages import SystemMessage, HumanMessage
 
 from ...interfaces import IGenerator, ILLMProvider, IScriptParser
 from ...models import Script, ReviewStatus
-from ...core import PromptManager, LangChainLLMProvider
+from ...core import PromptManager, LangChainLLMProvider, ConfigManager
 from .script_parser import ChineseScriptParser
 
 
@@ -35,60 +37,67 @@ class ScriptGenerator(IGenerator):
         self._script_parser = script_parser or ChineseScriptParser()
         self._prompt_manager = PromptManager()
 
+        # 加载分镜数量配置
+        self._config_manager = ConfigManager()
+        shot_config = self._config_manager.get("shot_generation", {})
+        self._min_shots = shot_config.get("min_shots", 5)
+        self._max_shots = shot_config.get("max_shots", 12)
+
         print(f"  {self._llm_provider.get_model_info()}")
 
     def generate(self, theme: str, style: str = "", special_requests: str = "") -> Script:
         """
-        基于用户主题生成单段式分镜脚本（9个镜头）
-        使用 v3.5 Subject & Environment First 结构化JSON提示词
-        
+        基于用户主题生成动态分镜脚本（v7.1）
+
         Args:
             theme: 用户输入的主题
             style: 视觉风格（可选）
             special_requests: 特殊要求（可选）
-            
+
         Returns:
-            Script: 单段式分镜脚本（9个镜头）
+            Script: 动态分镜脚本
         """
         # 直接调用 generate_single_section 方法
         return self.generate_single_section(theme, style, special_requests)
 
     def generate_single_section(self, theme: str, style: str = "", special_requests: str = "") -> Script:
         """
-        基于用户主题生成单段式分镜脚本（只生成9个镜头）
-        专门用于英雄帧工作流，使用 v3.5 Subject & Environment First 结构化JSON提示词
+        基于用户主题生成动态分镜脚本（v7.1）
+        专门用于英雄帧工作流
         
         Args:
             theme: 用户输入的主题
             style: 视觉风格（可选）
             special_requests: 特殊要求（可选）
-            
+
         Returns:
-            Script: 单段式分镜脚本（9个镜头）
+            Script: 动态分镜脚本
         """
         system_prompt = self._prompt_manager.get("script_generator")
 
-        # 构建简化且强制性的提示词，确保输出标准 Markdown 表格
-        user_message = f"""You are a professional film director. Generate EXACTLY 9 shots for a storyboard.
+        # 构建动态分镜提示词（v7.1）
+        user_message = f"""You are a professional film director. Generate {self._min_shots}-{self._max_shots} shots for a storyboard based on content complexity.
 
 CRITICAL REQUIREMENTS:
-1. Generate EXACTLY 9 shots (no more, no less)
+1. Generate {self._min_shots}-{self._max_shots} shots based on content complexity:
+   - Simple actions: {self._min_shots}-7 shots
+   - Medium complexity: 7-9 shots
+   - Complex narratives: 9-{self._max_shots} shots
 2. Output ONLY a single Markdown table with these columns IN THIS ORDER:
    | No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Shot Type | Tri-Axis Movement | Narrative Intent | Visual Description | End Frame Intention | Sound Design | Director's Note |
 3. Each row must have exactly 12 columns separated by |
 4. Duration must be 4, 6, or 8 seconds only
-5. Total duration: 45-60 seconds
-6. NO other text before or after the table
-7. NO explanations, NO summaries, ONLY the table
+5. NO other text before or after the table
+6. NO explanations, NO summaries, ONLY the table
 
 Theme: {theme}
 Visual Style: {style if style else 'Cinematic, Professional'}
 Special Requests: {special_requests if special_requests else 'None'}
 
-Generate the 9-shot storyboard table NOW. Start with the table header and 9 data rows. NOTHING ELSE.
+Generate the storyboard table NOW. Start with the table header and data rows. NOTHING ELSE.
 
 COLUMN DEFINITIONS:
-- No.: Shot number (1-9)
+- No.: Shot number (1-N)
 - Subject: Primary subject type, state, position, appearance
 - Environment: Location type, name, mood, key details, lighting
 - Subject-Environment Relationship: How subject interacts with environment
@@ -102,13 +111,13 @@ COLUMN DEFINITIONS:
 - Director's Note: Connection logic and continuity notes
 
 NARRATIVE STRUCTURE (NATURAL PROGRESSION - NOT A STORY ARC):
-- Shots 1-3: Beginning (arrival, preparation, start of action)
-- Shots 4-6: Middle (main action continues and develops)
-- Shots 7-9: End (action completes, natural conclusion)
+- First 1/3 shots: Beginning (arrival, preparation, start of action)
+- Middle 1/3 shots: Main action continues and develops
+- Final 1/3 shots: Action completes, natural conclusion
 
 CRITICAL: This is NOT a dramatic story with conflicts and resolutions. Just show the action progressing naturally from beginning to end. Don't invent problems, conflicts, or dramatic tension.
 
-Output the table header and exactly 9 data rows. NOTHING ELSE."""
+Output the table header and data rows. NOTHING ELSE."""
 
         messages = [
             SystemMessage(content=system_prompt),
@@ -132,30 +141,29 @@ Output the table header and exactly 9 data rows. NOTHING ELSE."""
             scenes=scenes,
             shots=shots,  # 保存结构化镜头数据
             review_status=ReviewStatus.PENDING,
-            script_type="storyboard_single_section",  # 单段式
-            total_shots=9  # 9个镜头
+            script_type="storyboard_single_section",
+            total_shots=len(shots) if shots else len(scenes)  # v7.1: 动态计算
         )
 
     def regenerate_single_section_with_feedback(self, script: Script, feedback: str) -> Script:
         """
-        根据审核反馈重新生成单段式分镜脚本（9个镜头）
-        使用 v3.5 Subject & Environment First 结构化JSON提示词
-        
+        根据审核反馈重新生成动态分镜脚本（v7.1）
+
         Args:
             script: 当前脚本
             feedback: 审核反馈
-            
+
         Returns:
-            Script: 改进后的单段式分镜脚本
+            Script: 改进后的动态分镜脚本
         """
         system_prompt = self._prompt_manager.get("script_generator")
 
         # 使用多轮对话API
         self._llm_provider.set_system_message(SystemMessage(content=system_prompt))
 
-        # 第一轮：原始请求（使用 v3.5 Subject & Environment First 结构化提示词）
+        # 第一轮：原始请求（使用动态分镜）
         self._llm_provider.chat(
-            HumanMessage(content=f"""Generate a 9-shot storyboard script for: "{script.theme}"
+            HumanMessage(content=f"""Generate a {self._min_shots}-{self._max_shots} shot storyboard script for: "{script.theme}"
 
 Using v3.5 Subject & Environment First architecture:
 {{

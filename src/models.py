@@ -1,6 +1,6 @@
 """
-数据模型定义 - Hero Frame Pipeline v6.0
-分层合成架构：人物与场景分离
+数据模型定义 - Hero Frame Pipeline v6.3
+场景优先架构：剧本生成阶段定义场景，节拍拆解分配 scene_id
 """
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict
@@ -18,11 +18,86 @@ class ReviewStatus(str, Enum):
 # Hero Frame Pipeline 核心模型
 # ===========================================
 
+class SceneDefinition(BaseModel):
+    """场景定义（v6.3 新增，v7.3 增强）- 在剧本生成阶段定义"""
+    scene_id: str = Field(..., description="场景ID（如 'scene_a', 'scene_b'）")
+    scene_name: str = Field(..., description="场景名称（如 '剧院后台', '舞台中央'）")
+    location_type: str = Field(..., description="场所类型（如 'backstage', 'stage', 'street'）")
+    description: str = Field(..., description="场景详细描述")
+    atmosphere: str = Field(default="", description="氛围描述")
+    lighting: str = Field(default="", description="光照描述")
+    key_elements: List[str] = Field(default_factory=list, description="关键元素/道具")
+    # v7.3 新增：背景人物设定
+    background_people: str = Field(default="NONE", description="背景人物设定（如 'NONE', '~50 seated audience in formal attire', '~10 office workers at desks'）")
+
+
+class CharacterDefinition(BaseModel):
+    """角色定义（v7.0 新增）- 在剧本生成阶段定义，支持多角色
+    v7.2 新增：detailed_description 用于视频生成时的角色一致性
+    """
+    character_id: str = Field(..., description="角色ID（如 'char_a', 'char_b'）")
+    name: str = Field(..., description="角色名称")
+    role: str = Field(default="main", description="角色类型：main（主角）, supporting（配角）, background（背景角色）")
+    gender: str = Field(default="", description="性别")
+    age: str = Field(default="", description="年龄或年龄段")
+    ethnicity: str = Field(default="", description="种族/民族（如 East Asian, Caucasian, African 等）")
+    appearance: str = Field(..., description="外貌描述（身高、体型、发型、发色、肤色等）")
+    clothing: str = Field(default="", description="服装描述")
+    distinctive_features: List[str] = Field(default_factory=list, description="显著特征（疤痕、纹身、配饰等）")
+    personality_traits: List[str] = Field(default_factory=list, description="性格特点（用于表情/姿态参考）")
+    # 四视图相关
+    four_view_path: Optional[str] = Field(default=None, description="该角色的四视图路径")
+    # v7.2 新增：详细文字描述（用于视频生成时的角色一致性）
+    detailed_description: str = Field(default="", description="详细的角色文字描述（用于视频生成 prompt）")
+
+    def get_video_prompt_description(self) -> str:
+        """获取用于视频生成的角色描述"""
+        if self.detailed_description:
+            return self.detailed_description
+        # 如果没有详细描述，从其他字段组合
+        parts = []
+        if self.ethnicity:
+            parts.append(self.ethnicity)
+        if self.gender:
+            parts.append(self.gender)
+        if self.age:
+            parts.append(f"({self.age})")
+        if self.appearance:
+            parts.append(self.appearance)
+        if self.clothing:
+            parts.append(f"wearing {self.clothing}")
+        if self.distinctive_features:
+            parts.append(f"with {', '.join(self.distinctive_features)}")
+        return " ".join(parts) if parts else self.name
+
+
+class MultiCharacterFourView(BaseModel):
+    """多角色四视图参考（v7.0 新增）- 所有角色的四视图在同一张图中"""
+    combined_four_view_path: Optional[str] = Field(default=None, description="合成的多角色四视图路径")
+    characters: List[CharacterDefinition] = Field(default_factory=list, description="角色定义列表")
+    individual_four_views: Dict[str, str] = Field(default_factory=dict, description="各角色单独的四视图路径 {character_id: path}")
+
+    def get_character_by_id(self, character_id: str) -> Optional[CharacterDefinition]:
+        """根据ID获取角色定义"""
+        for char in self.characters:
+            if char.character_id == character_id:
+                return char
+        return None
+
+    def get_four_view_path(self, character_id: str) -> Optional[str]:
+        """获取指定角色的四视图路径"""
+        return self.individual_four_views.get(character_id)
+
+
 class FullScript(BaseModel):
-    """完整剧本（Stage 1a）"""
+    """完整剧本（Stage 1a）- v7.0 增加角色定义"""
     theme: str = Field(..., description="主题")
     visual_style: Optional[str] = Field(default=None, description="视觉风格")
     content: str = Field(..., description="完整剧本内容（prose格式）")
+    # v6.3 新增：场景定义列表
+    scene_definitions: List[SceneDefinition] = Field(default_factory=list, description="场景定义列表（在剧本生成阶段确定）")
+    # v7.0 新增：角色定义列表
+    character_definitions: List[CharacterDefinition] = Field(default_factory=list, description="角色定义列表（在剧本生成阶段确定）")
 
 
 class CharacterView(BaseModel):
@@ -34,11 +109,21 @@ class CharacterView(BaseModel):
 
 
 class FourView(BaseModel):
-    """四视图参考（v6.0 新增）- 正面+左侧+右侧+背面"""
+    """四视图参考（v6.0 新增）- 正面+左侧+右侧+背面
+    v7.2 新增：detailed_description 用于视频生成时的角色一致性
+    """
     four_view_path: Optional[str] = Field(default=None, description="四视图图像路径（包含正面、左侧、右侧、背面视图的单张图像）")
     subject_description: str = Field(..., description="主体描述")
     is_anime_style: bool = Field(default=False, description="是否为动漫风格")
     style_analysis: Optional[str] = Field(default=None, description="风格分析说明")
+    # v7.2 新增：详细文字描述（用于视频生成时的角色一致性）
+    detailed_description: str = Field(default="", description="详细的主体文字描述（用于视频生成 prompt，包含种族、外貌、服装等）")
+
+    def get_video_prompt_description(self) -> str:
+        """获取用于视频生成的主体描述"""
+        if self.detailed_description:
+            return self.detailed_description
+        return self.subject_description
 
 
 class MoodBoard(BaseModel):
@@ -53,14 +138,36 @@ class MoodBoard(BaseModel):
 
 
 class SceneReference(BaseModel):
-    """场景参考（v6.0 新增）- 纯背景，无人物"""
-    scene_image_path: Optional[str] = Field(default=None, description="场景参考图路径（纯背景，无人物）")
+    """场景参考（v6.0 新增）- 纯背景，无主体"""
+    scene_image_path: Optional[str] = Field(default=None, description="场景参考图路径（纯背景，无主体）- 兼容旧版单场景")
+    # v6.2 新增：多场景支持
+    image_path: Optional[str] = Field(default=None, description="场景参考图路径（别名，兼容性）")
+    scene_id: str = Field(default="", description="场景ID（用于多场景映射）")
+    scene_name: str = Field(default="", description="场景名称")
     color_palette: List[str] = Field(default_factory=list, description="色彩方案")
     style_keywords: List[str] = Field(default_factory=list, description="风格关键词")
     visual_style_guide: str = Field(default="", description="视觉风格指南")
     lighting_style: str = Field(default="", description="光影风格")
+    lighting_direction: str = Field(default="top-left", description="光源方向（用于主体帧合成一致性）")
     texture_style: str = Field(default="", description="材质纹理风格")
     environment_description: str = Field(default="", description="环境描述")
+    atmosphere: str = Field(default="", description="氛围描述")
+
+
+class MultiSceneReference(BaseModel):
+    """多场景参考（v6.2 新增）- 支持多个场景"""
+    scenes: List[SceneReference] = Field(default_factory=list, description="场景参考列表")
+    shot_scene_mapping: Dict[int, str] = Field(default_factory=dict, description="镜头到场景ID的映射 {shot_index: scene_id}")
+
+    def get_scene_for_shot(self, shot_index: int) -> Optional[SceneReference]:
+        """获取指定镜头对应的场景参考"""
+        scene_id = self.shot_scene_mapping.get(shot_index)
+        if scene_id:
+            for scene in self.scenes:
+                if scene.scene_id == scene_id:
+                    return scene
+        # 如果没有映射，返回第一个场景作为默认
+        return self.scenes[0] if self.scenes else None
 
 
 class CameraRigConfig(BaseModel):
@@ -79,8 +186,10 @@ class CameraRigConfig(BaseModel):
 
 
 class ShotData(BaseModel):
-    """结构化镜头数据 - v6.0 分层合成架构 + 反摆拍系统"""
+    """结构化镜头数据 - v7.3 智能首尾帧架构"""
     shot_number: int = Field(..., description="镜头编号")
+    # v6.3 新增：场景ID（在节拍拆解阶段分配）
+    scene_id: str = Field(default="", description="场景ID（对应 SceneDefinition.scene_id）")
     subject: str = Field(..., description="主体定义（类型、状态、位置、外观）")
     environment: str = Field(..., description="环境定义（位置类型、名称、氛围、细节、演变）")
     subject_environment_relationship: str = Field(..., description="主体-环境关系（空间、尺度、交互、连贯性）")
@@ -103,25 +212,40 @@ class ShotData(BaseModel):
     movement_rhythm: str = Field(default="", description="运镜节奏变化（如 'Slow start → accelerate → brief pause at 70%'）")
     # v6.1 新增字段 - 主体-镜头同步
     subject_camera_sync: str = Field(default="", description="主体动作与镜头同步关系（如 'Subject turns head 0.3s → Camera pans to follow'）")
+    # v7.3 新增字段 - 智能首尾帧控制
+    shot_type: str = Field(default="dynamic", description="镜头类型：static（静态/对话/特写）或 dynamic（动作/移动/变化）")
+    use_end_frame: bool = Field(default=False, description="是否使用尾帧约束（由LLM根据镜头类型和变化幅度决定）")
+    transition_description: str = Field(default="", description="首尾帧过渡描述（8秒内可完成的变化，如 'Subject walks 3 steps forward and sits down'）")
 
 
 class Script(BaseModel):
-    """剧本模型"""
+    """剧本模型 - v7.1 动态分镜架构"""
     theme: str = Field(..., description="主题")
     style: Optional[str] = Field(default="", description="风格")
     visual_style: Optional[str] = Field(default="", description="视觉风格（用户指定的风格）")
     content: str = Field(..., description="剧本内容（45秒左右，连贯叙述）")
-    scenes: List[str] = Field(default_factory=list, description="解析出的场景列表")
+    # v6.3 新增：场景定义列表（从 FullScript 继承）
+    scene_definitions: List[SceneDefinition] = Field(default_factory=list, description="场景定义列表")
+    # v7.0 新增：角色定义列表（从 FullScript 继承）
+    character_definitions: List[CharacterDefinition] = Field(default_factory=list, description="角色定义列表")
+    scenes: List[str] = Field(default_factory=list, description="解析出的场景列表（兼容旧版）")
     shots: List[ShotData] = Field(default_factory=list, description="结构化镜头数据")
     has_main_character: bool = Field(default=False, description="是否包含主体角色")
     character_views: Optional[CharacterView] = Field(default=None, description="角色三视图（兼容性）")
-    four_view: Optional[FourView] = Field(default=None, description="四视图参考（v6.0）")
+    four_view: Optional[FourView] = Field(default=None, description="四视图参考（v6.0 单角色）")
+    multi_character_four_view: Optional[MultiCharacterFourView] = Field(default=None, description="多角色四视图参考（v7.0）")
     camera_rig: Optional[CameraRigConfig] = Field(default=None, description="摄影器材配置")
     review_status: ReviewStatus = Field(default=ReviewStatus.PENDING, description="审核状态")
     review_feedback: Optional[str] = Field(default=None, description="审核反馈")
     script_type: str = Field(default="traditional", description="脚本类型")
-    total_shots: int = Field(default=0, description="总镜头数量")
+    total_shots: int = Field(default=0, description="总镜头数量（v7.1: 动态计算，不再固定为9）")
     sections: List[Dict] = Field(default_factory=list, description="分段信息")
+
+    def get_shot_count(self) -> int:
+        """获取实际镜头数量（v7.1 动态分镜）"""
+        if self.shots:
+            return len(self.shots)
+        return self.total_shots
 
 
 class FinalVideo(BaseModel):
@@ -129,9 +253,11 @@ class FinalVideo(BaseModel):
     script: Script = Field(..., description="剧本")
     final_video_path: Optional[str] = Field(default=None, description="最终视频路径")
     mood_board: Optional[MoodBoard] = Field(default=None, description="情绪板（兼容性）")
-    scene_reference: Optional[SceneReference] = Field(default=None, description="场景参考（v6.0）")
+    scene_reference: Optional[SceneReference] = Field(default=None, description="场景参考（v6.0 兼容）")
+    multi_scene_reference: Optional[MultiSceneReference] = Field(default=None, description="多场景参考（v6.2）")
     character_view: Optional[CharacterView] = Field(default=None, description="角色三视图（兼容性）")
     four_view: Optional[FourView] = Field(default=None, description="四视图参考（v6.0）")
+    session_id: Optional[str] = Field(default=None, description="会话ID（用于文件命名一致性）")
 
 
 # ===========================================

@@ -1,14 +1,15 @@
 """
-英雄帧流水线 (v6.0)
-支持分层合成的视频生成工作流程
-新增：四视图生成、场景生成、纯人物帧、纯背景帧、帧合成
+英雄帧流水线 (v7.1 动态分镜)
+支持动态分镜数量的视频生成工作流程
+v7.1 改进：分镜数量从固定9个改为动态5-12个（根据内容复杂度）
+v6.2 改进：每个镜头匹配对应的场景参考图
 """
 from typing import Optional, Dict, Any, List, Tuple
 from pydantic import BaseModel
 import logging
 from datetime import datetime
 
-from ..models import Script, MoodBoard, CharacterView, FinalVideo, ReviewStatus, FullScript, FourView, SceneReference
+from ..models import Script, MoodBoard, CharacterView, FinalVideo, ReviewStatus, FullScript, FourView, SceneReference, MultiSceneReference
 from ..script_generator.full_script_generator import FullScriptGenerator
 from ..script_generator.beat_breakdown_generator import BeatBreakdownGenerator
 from ..mood_board_generator import MoodBoardGenerator
@@ -19,12 +20,10 @@ from ..reviewers import RAGScriptReviewer
 from ..core.subject_analyzer import SubjectAnalyzer
 from ..camera_rig_selector import CameraRigSelector
 from ..core.style_manager import StyleManager, VisualStyle
-# v6.0 新增模块
+# v6.2 多场景支持
 from ..four_view_generator import FourViewGenerator
 from ..scene_generator import SceneGenerator
-from ..subject_frame_generator import SubjectFrameGenerator
-from ..background_frame_generator import BackgroundFrameGenerator
-from ..frame_compositor import FrameCompositor
+from ..complete_frame_generator import CompleteFrameGenerator
 
 logger = logging.getLogger(__name__)
 
@@ -34,27 +33,20 @@ class HeroFramePipelineConfig(BaseModel):
     enable_rag: bool = True
     auto_approve: bool = False
     max_retry: int = 3
-    # v6.0 新增：分层合成模式
-    enable_layered_composition: bool = True  # 是否启用分层合成
-    fallback_to_direct: bool = True  # 分层合成失败时是否回退到直接生成
-    
+
 
 class HeroFramePipeline:
     """
-    英雄帧AI视频生成流水线（v6.0 分层合成架构）
+    英雄帧AI视频生成流水线（v7.1 动态分镜架构）
 
     工作流程：
     Stage 0: 风格决策
     Stage 1a: 完整剧本生成（CRAG增强）
-    Stage 1b: 节拍拆解（9个分镜，16列表格）
+    Stage 1b: 节拍拆解（动态分镜: 5-12个，根据内容复杂度）
     Stage 2: 摄影器材选择
-    Stage 3: 场景生成（纯背景参考图）
-    Stage 4: 四视图生成（正面、左侧、右侧、背面）
-    Stage 5a: 纯人物首尾帧生成（白色背景）
-    Stage 5b: 纯背景首尾帧生成（无人物）
-    Stage 5c: 人物背景合成（图生图）
-    Stage 6: 视频生成（基于合成帧）
-    Stage 7: 视频合并
+    Stage 3+4: 并行生成（多场景参考图 + 四视图）
+    Stage 5: 完整帧生成（每个镜头使用对应的场景参考）
+    Stage 6: 视频生成和合并
     """
 
     def __init__(self, config: Optional[HeroFramePipelineConfig] = None):
@@ -74,19 +66,16 @@ class HeroFramePipeline:
         self.character_view_generator = CharacterViewGenerator()
         self.hero_frame_generator = HeroFrameGenerator()
 
-        # v6.0 新增组件
+        # v6.2 使用完整帧生成器（多场景支持）
         self.four_view_generator = FourViewGenerator()
         self.scene_generator = SceneGenerator()
-        self.subject_frame_generator = SubjectFrameGenerator()
-        self.background_frame_generator = BackgroundFrameGenerator()
-        self.frame_compositor = FrameCompositor()
+        self.complete_frame_generator = CompleteFrameGenerator()
 
         self.video_generator = NewVideoGenerator()
         self.subject_analyzer = SubjectAnalyzer()
 
         rag_status = "CRAG 已启用" if self.config.enable_rag else "CRAG 未启用"
-        layered_status = "分层合成已启用" if self.config.enable_layered_composition else "直接生成模式"
-        print(f"✓ 英雄帧流水线初始化完成（v6.0，{rag_status}，{layered_status}）")
+        print(f"✓ 英雄帧流水线初始化完成（v7.1 动态分镜，{rag_status}）")
         print(f"✓ 风格管理器已初始化")
     
     async def generate_video_from_theme(
@@ -363,36 +352,25 @@ class HeroFramePipeline:
         logger.info(f"置信度: {subject_analysis.confidence:.2f}")
         logger.info(f"是否有主体: {subject_analysis.has_main_subject}")
 
-        # 根据是否有主体和配置决定使用哪种工作流
-        if self.config.enable_layered_composition and subject_analysis.has_main_subject:
-            # v6.0 分层合成工作流
-            try:
-                return await self._execute_layered_composition_workflow(
-                    script, subject_analysis, visual_style
-                )
-            except Exception as e:
-                logger.error(f"分层合成失败: {e}")
-                if self.config.fallback_to_direct:
-                    logger.info("回退到直接生成模式")
-                    return await self._execute_direct_generation_workflow(
-                        script, subject_analysis, visual_style
-                    )
-                else:
-                    raise
-        else:
-            # 直接生成工作流（无主体或未启用分层合成）
-            return await self._execute_direct_generation_workflow(
-                script, subject_analysis, visual_style
-            )
+        # v6.2 强制使用多场景工作流（必须有主体）
+        if not subject_analysis.has_main_subject:
+            # 如果分析结果没有主体，强制设置为有主体
+            logger.warning("主体分析未检测到主体，但工作流要求必须有主体，强制继续")
+            subject_analysis.has_main_subject = True
 
-    async def _execute_layered_composition_workflow(
+        # 执行多场景生成工作流
+        return await self._execute_multi_scene_workflow(
+            script, subject_analysis, visual_style
+        )
+
+    async def _execute_multi_scene_workflow(
         self,
         script: Script,
         subject_analysis,
         visual_style: Optional[str] = None
     ) -> FinalVideo:
         """
-        执行分层合成工作流（v6.0 新增）
+        执行多场景生成工作流（v6.2）
 
         Args:
             script: 剧本
@@ -402,69 +380,71 @@ class HeroFramePipeline:
         Returns:
             FinalVideo: 最终视频
         """
-        logger.info("执行分层合成工作流")
+        import asyncio
+        from datetime import datetime
 
-        # Stage 3: 生成场景参考图（纯背景）
-        logger.info("Stage 3: 生成场景参考图（纯背景）")
-        scene_reference = self.scene_generator.generate(script, visual_style)
-        logger.info("Stage 3完成：场景参考图生成")
+        # 生成会话级时间戳，确保同一次运行的所有文件使用相同前缀
+        session_id = datetime.now().strftime("%Y%m%d_%H%M%S")
+        logger.info(f"执行多场景生成工作流 (session_id: {session_id})")
 
-        # Stage 4: 生成四视图（正面、左侧、右侧、背面）
-        logger.info("Stage 4: 生成四视图参考")
+        # Stage 3 & 4: 并行生成多场景参考图和四视图
+        logger.info("Stage 3+4: 并行生成多场景参考图和四视图")
+
+        # 准备四视图生成所需的主体描述
         subject_description = self.subject_analyzer.generate_detailed_description(subject_analysis, script)
-        four_view = self.four_view_generator.generate(
-            subject_description=subject_description,
-            scene_reference=scene_reference,
-            subject_analysis=subject_analysis,
-            style_manager=self.style_manager
-        )
-        script.has_main_character = True
-        logger.info("Stage 4完成：四视图生成")
 
-        # Stage 5a: 生成纯人物首尾帧（白色背景）
-        logger.info("Stage 5a: 生成纯人物首尾帧")
-        subject_frames = self.subject_frame_generator.generate(
+        # 并行执行 Stage 3 和 Stage 4
+        async def generate_scenes():
+            return self.scene_generator.generate(script, visual_style, session_id=session_id)
+
+        async def generate_four_view():
+            return self.four_view_generator.generate_with_style_and_rig(
+                subject_description=subject_description,
+                subject_analysis=subject_analysis,
+                style_manager=self.style_manager,
+                session_id=session_id
+            )
+
+        # 使用 asyncio.to_thread 将同步函数转为异步并行执行
+        multi_scene_reference, four_view = await asyncio.gather(
+            asyncio.to_thread(self.scene_generator.generate, script, visual_style, session_id),
+            asyncio.to_thread(
+                self.four_view_generator.generate_with_style_and_rig,
+                subject_description,
+                subject_analysis,
+                self.style_manager,
+                session_id
+            )
+        )
+
+        script.has_main_character = True
+        logger.info(f"Stage 3+4完成：生成了 {len(multi_scene_reference.scenes)} 个场景参考图 + 四视图")
+
+        # Stage 5: 直接生成完整首帧（v7.1 仅首帧模式）
+        logger.info("Stage 5: 生成完整首帧（多场景模式）")
+        start_frames = self.complete_frame_generator.generate(
             script=script,
             four_view=four_view,
-            visual_style=visual_style
+            scene_reference=multi_scene_reference,
+            visual_style=visual_style,
+            session_id=session_id
         )
-        logger.info(f"Stage 5a完成：生成了 {len(subject_frames)} 组人物帧")
+        logger.info(f"Stage 5完成：生成了 {len(start_frames)} 个首帧")
 
-        # Stage 5b: 生成纯背景首尾帧（无人物）
-        logger.info("Stage 5b: 生成纯背景首尾帧")
-        background_frames = self.background_frame_generator.generate(
-            script=script,
-            scene_reference=scene_reference,
-            visual_style=visual_style
-        )
-        logger.info(f"Stage 5b完成：生成了 {len(background_frames)} 组背景帧")
-
-        # Stage 5c: 合成人物与背景
-        logger.info("Stage 5c: 合成人物与背景")
-        composite_frames = self.frame_compositor.generate(
-            script=script,
-            subject_frames=subject_frames,
-            background_frames=background_frames,
-            visual_style=visual_style
-        )
-        logger.info(f"Stage 5c完成：合成了 {len(composite_frames)} 组帧")
-
-        # 提取起始帧和结束帧列表
-        start_frames = [frame[0] for frame in composite_frames]
-        end_frames = [frame[1] for frame in composite_frames]
-
-        # Stage 6: 视频生成和合并
+        # Stage 6: 视频生成和合并（v7.1 不使用尾帧）
         logger.info("Stage 6: 视频生成和合并")
         final_video = self.video_generator.generate_all_videos(
-            start_frames, script, end_frames=end_frames
+            start_frames, script, session_id=session_id
         )
 
         # 添加元数据
-        final_video.scene_reference = scene_reference
+        final_video.multi_scene_reference = multi_scene_reference
+        final_video.scene_reference = multi_scene_reference.scenes[0] if multi_scene_reference.scenes else None
         final_video.four_view = four_view
+        final_video.session_id = session_id
 
         logger.info("Stage 6完成：视频生成和合并")
-        logger.info("分层合成工作流完成")
+        logger.info(f"多场景生成工作流完成 (session_id: {session_id})")
 
         return final_video
 

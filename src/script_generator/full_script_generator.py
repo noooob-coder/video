@@ -1,12 +1,14 @@
 """
-完整剧本生成器（Stage 1a）
-使用 CRAG 知识增强生成完整的故事剧本
+完整剧本生成器（Stage 1a）- v7.0 多角色架构
+使用 CRAG 知识增强生成完整的故事剧本，同时定义场景和角色列表
 """
-from typing import Optional
+import json
+import re
+from typing import Optional, List
 from langchain_core.messages import SystemMessage, HumanMessage
 
 from ..interfaces import IGenerator, ILLMProvider
-from ..models import FullScript
+from ..models import FullScript, SceneDefinition, CharacterDefinition
 from ..core import PromptManager, LangChainLLMProvider
 from ..rag import ScriptRetriever
 
@@ -119,12 +121,20 @@ class FullScriptGenerator(IGenerator):
         # 生成完整剧本
         script_content = self._llm_provider.invoke(messages)
 
-        print("  ✓ 完整剧本生成完成")
+        # 解析场景定义
+        scene_definitions = self._parse_scene_definitions(script_content)
+
+        # v7.0: 解析角色定义
+        character_definitions = self._parse_character_definitions(script_content)
+
+        print(f"  ✓ 完整剧本生成完成（定义了 {len(scene_definitions)} 个场景，{len(character_definitions)} 个角色）")
 
         return FullScript(
             theme=theme,
             visual_style=style,
-            content=script_content
+            content=script_content,
+            scene_definitions=scene_definitions,
+            character_definitions=character_definitions
         )
 
     def _build_system_prompt(self) -> str:
@@ -202,13 +212,120 @@ Generate a complete, coherent narrative script that:
 - Maintains natural progression
 - Provides enough detail for later breakdown into shots
 
+═══════════════════════════════════════════════════════════════
+⚠️ CRITICAL: SCENE DEFINITIONS (v7.3 Enhanced Scene-First Architecture)
+═══════════════════════════════════════════════════════════════
+
+You MUST define ALL DISTINCT SCENES/LOCATIONS at the beginning of your output.
+Each scene is a UNIQUE PHYSICAL LOCATION where action takes place.
+
+IMPORTANT RULES:
+1. A scene is a DISTINCT LOCATION (e.g., "backstage", "on stage", "street")
+2. "Preparing at home" and "performing on stage" are TWO DIFFERENT SCENES
+3. Transitional moments (walking from A to B) should use the DESTINATION scene
+4. Each scene needs a unique ID (scene_a, scene_b, scene_c, etc.)
+
+OUTPUT FORMAT (v7.3 - with explicit BACKGROUND field):
+```
+===SCENE_DEFINITIONS===
+SCENE_A: [Scene Name] | [Location Type] | [Environment Description] | BACKGROUND: [Background People Setting]
+SCENE_B: [Scene Name] | [Location Type] | [Environment Description] | BACKGROUND: [Background People Setting]
+===END_SCENES===
+```
+
+⚠️⚠️⚠️ THE BACKGROUND FIELD IS MANDATORY ⚠️⚠️⚠️
+
+For EACH scene, you MUST specify the BACKGROUND field:
+- `BACKGROUND: NONE` - Empty/private space, no other people visible
+- `BACKGROUND: [description]` - Describe background people appropriate for the story
+
+HOW TO DECIDE BACKGROUND:
+1. Consider the STORY CONTEXT - what makes sense for this narrative?
+2. Consider the LOCATION - a concert hall naturally has audience, a private room doesn't
+3. Consider the MOOD - intimate scenes may need fewer/no people, climactic scenes may need crowds
+4. Use your judgment to determine the RIGHT amount for THIS specific story
+
+BACKGROUND DESCRIPTION GUIDELINES:
+- Describe WHO they are (audience, coworkers, diners, passersby, etc.)
+- Describe their ATTIRE (formal, casual, uniforms, etc.)
+- Describe their ACTIVITY (seated, standing, walking, working, etc.)
+- Let the image generator determine the exact number based on the scene
+
+Good BACKGROUND examples:
+- `BACKGROUND: NONE` (private/empty spaces)
+- `BACKGROUND: seated audience in formal attire, filling the concert hall` (performance venue)
+- `BACKGROUND: office workers at desks, typical busy workday` (office)
+- `BACKGROUND: diners at tables enjoying meals` (restaurant)
+- `BACKGROUND: pedestrians walking on sidewalk` (street scene)
+- `BACKGROUND: family members relaxed on furniture` (home gathering)
+
+ENVIRONMENT DESCRIPTION should include:
+- Architectural elements (walls, ceiling, floor, stage)
+- Lighting setup (type, direction, color temperature)
+- Key props and furniture
+- Atmosphere indicators
+
+COMPLETE EXAMPLES:
+```
+===SCENE_DEFINITIONS===
+SCENE_A: Private Dressing Room | backstage | Intimate room with warm bulb-lit vanity mirrors, wooden makeup counter, costume rack on left wall, single curtained window, soft warm lighting | BACKGROUND: NONE
+SCENE_B: Concert Hall Stage | stage | Grand hall with dramatic overhead spotlights (warm 3200K), red velvet side curtains, grand piano center-right, ornate ceiling with crystal chandeliers, tiered seating visible | BACKGROUND: seated audience in formal evening attire, filling the visible seats
+SCENE_C: Neighborhood Cafe | cafe | Cozy interior with exposed brick walls, mismatched wooden furniture, warm pendant lights, chalkboard menu on wall | BACKGROUND: a few customers at tables, relaxed afternoon atmosphere
+SCENE_D: Empty Rehearsal Studio | rehearsal | Bright room with natural daylight from floor-to-ceiling windows, wooden sprung floor, wall-length mirrors, scattered music stands | BACKGROUND: NONE
+===END_SCENES===
+```
+
+⚠️ WHY BACKGROUND FIELD IS CRITICAL:
+- Scene reference images are generated from these definitions
+- ALL shots in the same scene MUST have consistent background people
+- Without explicit BACKGROUND field, people may randomly appear/disappear between shots
+- This is the #1 cause of visual inconsistency in generated videos
+
+After the scene definitions, write the complete narrative script.
+
+═══════════════════════════════════════════════════════════════
+⚠️ CRITICAL: CHARACTER DEFINITIONS (v7.0 Multi-Character Architecture)
+═══════════════════════════════════════════════════════════════
+
+You MUST define ALL CHARACTERS that appear in the story.
+Each character needs detailed visual description for consistency across shots.
+
+IMPORTANT RULES:
+1. Define EVERY character that appears in the video (main, supporting, background)
+2. Provide DETAILED VISUAL APPEARANCE (height, build, hair, skin, face features)
+3. Describe CLOTHING specifically (not just "casual clothes")
+4. List DISTINCTIVE FEATURES (scars, tattoos, accessories, glasses)
+5. Each character needs a unique ID (char_a, char_b, char_c, etc.)
+
 OUTPUT FORMAT:
-A complete narrative script in prose format, describing:
-- The setting with quantifiable visual details (lighting, colors, spatial layout)
-- The main subject in continuous state form
-- The sequence of events as state transitions
-- Key visual moments with specific visual parameters
-- The overall visual style (not abstract mood words)
+After SCENE_DEFINITIONS, include a CHARACTER_DEFINITIONS block:
+
+```
+===CHARACTER_DEFINITIONS===
+CHAR_A: [Name] | [Role: main/supporting/background] | [Gender] | [Age] | [Appearance] | [Clothing] | [Distinctive Features]
+CHAR_B: [Name] | [Role] | [Gender] | [Age] | [Appearance] | [Clothing] | [Distinctive Features]
+===END_CHARACTERS===
+```
+
+Example:
+```
+===CHARACTER_DEFINITIONS===
+CHAR_A: Sarah | main | female | 28 | 170cm tall, slender build, long wavy auburn hair, fair skin, green eyes, oval face with high cheekbones | white silk blouse, black pencil skirt, nude heels | silver pendant necklace, small mole near left eye
+CHAR_B: James | supporting | male | 35 | 185cm tall, athletic build, short black hair with gray temples, tan skin, brown eyes, square jaw | navy blue suit, white shirt, burgundy tie | rectangular glasses, silver watch on left wrist
+===END_CHARACTERS===
+```
+
+APPEARANCE MUST INCLUDE:
+- Height (in cm)
+- Build (slender, athletic, stocky, etc.)
+- Hair (length, style, color)
+- Skin tone
+- Eye color
+- Face shape and notable features
+
+CLOTHING MUST BE SPECIFIC:
+❌ WRONG: "casual clothes"
+✅ RIGHT: "faded blue denim jacket, white cotton t-shirt, black jeans, white sneakers"
 
 Length: Approximately 200-300 words for a 45-second video.
 """
@@ -245,10 +362,157 @@ REQUIREMENTS:
 5. NO forced drama or conflicts
 6. Approximately 200-300 words
 7. ALL content in English
+8. MUST include SCENE_DEFINITIONS block at the beginning
+9. MUST include CHARACTER_DEFINITIONS block after scenes
 
 OUTPUT:
-A complete narrative script in prose format.
+First output the SCENE_DEFINITIONS block, then CHARACTER_DEFINITIONS block, then the complete narrative script.
 """
         )
 
         return "\n".join(message_parts)
+
+    def _parse_scene_definitions(self, script_content: str) -> List[SceneDefinition]:
+        """
+        从剧本内容中解析场景定义 (v7.3 支持 BACKGROUND 字段)
+
+        Args:
+            script_content: 完整剧本内容
+
+        Returns:
+            List[SceneDefinition]: 场景定义列表
+        """
+        scene_definitions = []
+
+        # 尝试提取场景定义块
+        scene_block_pattern = r'===SCENE_DEFINITIONS===(.*?)===END_SCENES==='
+        match = re.search(scene_block_pattern, script_content, re.DOTALL | re.IGNORECASE)
+
+        if match:
+            scene_block = match.group(1).strip()
+            lines = scene_block.split('\n')
+
+            for line in lines:
+                line = line.strip()
+                if not line or line.startswith('#'):
+                    continue
+
+                # v7.3 新格式: SCENE_A: Scene Name | location_type | description | BACKGROUND: xxx
+                # 也兼容旧格式: SCENE_A: Scene Name | location_type | description
+                scene_pattern = r'SCENE_([A-Z]+):\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+)'
+                scene_match = re.match(scene_pattern, line, re.IGNORECASE)
+
+                if scene_match:
+                    scene_id = f"scene_{scene_match.group(1).lower()}"
+                    scene_name = scene_match.group(2).strip()
+                    location_type = scene_match.group(3).strip().lower()
+                    rest = scene_match.group(4).strip()
+
+                    # 检查是否有 BACKGROUND 字段
+                    background_people = "NONE"  # 默认无背景人物
+                    description = rest
+
+                    # 尝试解析 BACKGROUND 字段
+                    bg_pattern = r'(.+?)\s*\|\s*BACKGROUND:\s*(.+)'
+                    bg_match = re.match(bg_pattern, rest, re.IGNORECASE)
+
+                    if bg_match:
+                        description = bg_match.group(1).strip()
+                        background_people = bg_match.group(2).strip()
+                    else:
+                        # 兼容旧格式：从描述中提取背景人物信息
+                        if 'BACKGROUND:' in rest.upper():
+                            parts = re.split(r'BACKGROUND:', rest, flags=re.IGNORECASE)
+                            description = parts[0].strip().rstrip(',').rstrip('|').strip()
+                            background_people = parts[1].strip() if len(parts) > 1 else "NONE"
+                        elif 'NO background people' in rest.lower() or 'no people' in rest.lower():
+                            background_people = "NONE"
+                        # 否则保持默认 NONE
+
+                    scene_definitions.append(SceneDefinition(
+                        scene_id=scene_id,
+                        scene_name=scene_name,
+                        location_type=location_type,
+                        description=description,
+                        background_people=background_people
+                    ))
+
+                    print(f"    解析场景: {scene_id} - {scene_name} | 背景人物: {background_people[:50]}...")
+
+        # 如果没有解析到场景，创建默认场景
+        if not scene_definitions:
+            print("  ⚠️ 未能解析场景定义，将创建默认场景")
+            scene_definitions.append(SceneDefinition(
+                scene_id="scene_default",
+                scene_name="Default Scene",
+                location_type="general",
+                description="Default scene for the story",
+                background_people="NONE"
+            ))
+
+        return scene_definitions
+
+    def _parse_character_definitions(self, script_content: str) -> List[CharacterDefinition]:
+        """
+        从剧本内容中解析角色定义 (v7.0)
+
+        Args:
+            script_content: 完整剧本内容
+
+        Returns:
+            List[CharacterDefinition]: 角色定义列表
+        """
+        character_definitions = []
+
+        # 尝试提取角色定义块
+        char_block_pattern = r'===CHARACTER_DEFINITIONS===(.*?)===END_CHARACTERS==='
+        match = re.search(char_block_pattern, script_content, re.DOTALL | re.IGNORECASE)
+
+        if match:
+            char_block = match.group(1).strip()
+            lines = char_block.split('\n')
+
+            for line in lines:
+                line = line.strip()
+                if not line or line.startswith('#'):
+                    continue
+
+                # 解析格式: CHAR_A: Name | Role | Gender | Age | Appearance | Clothing | Distinctive Features
+                char_pattern = r'CHAR_([A-Z]+):\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+)'
+                char_match = re.match(char_pattern, line, re.IGNORECASE)
+
+                if char_match:
+                    char_id = f"char_{char_match.group(1).lower()}"
+                    name = char_match.group(2).strip()
+                    role = char_match.group(3).strip().lower()
+                    gender = char_match.group(4).strip()
+                    age = char_match.group(5).strip()
+                    appearance = char_match.group(6).strip()
+                    clothing = char_match.group(7).strip()
+                    distinctive_features_str = char_match.group(8).strip()
+
+                    # 解析显著特征为列表
+                    distinctive_features = [
+                        f.strip() for f in distinctive_features_str.split(',')
+                        if f.strip()
+                    ]
+
+                    character_definitions.append(CharacterDefinition(
+                        character_id=char_id,
+                        name=name,
+                        role=role if role in ['main', 'supporting', 'background'] else 'main',
+                        gender=gender,
+                        age=age,
+                        appearance=appearance,
+                        clothing=clothing,
+                        distinctive_features=distinctive_features
+                    ))
+
+        if character_definitions:
+            print(f"  ✓ 解析到 {len(character_definitions)} 个角色定义")
+            for char in character_definitions:
+                print(f"    - {char.name} ({char.role})")
+        else:
+            print("  ⚠️ 未能解析角色定义（可能是纯环境视频）")
+
+        return character_definitions

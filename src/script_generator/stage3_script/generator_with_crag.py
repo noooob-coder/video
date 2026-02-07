@@ -1,5 +1,5 @@
 """
-集成 CRAG 的剧本生成器
+集成 CRAG 的剧本生成器 - v7.1 动态分镜支持
 
 在生成提示词时，使用 CRAG 检索相关的最佳实践和参考知识
 """
@@ -8,7 +8,7 @@ from langchain_core.messages import SystemMessage, HumanMessage
 
 from ...interfaces import IGenerator, ILLMProvider, IScriptParser
 from ...models import Script, ReviewStatus
-from ...core import PromptManager, LangChainLLMProvider
+from ...core import PromptManager, LangChainLLMProvider, ConfigManager
 from ...rag import ScriptRetriever
 from .script_parser import ChineseScriptParser
 
@@ -37,6 +37,12 @@ class ScriptGeneratorWithCRAG(IGenerator):
         self._prompt_manager = PromptManager()
         self._use_crag = use_crag
 
+        # 加载分镜数量配置
+        self._config_manager = ConfigManager()
+        shot_config = self._config_manager.get("shot_generation", {})
+        self._min_shots = shot_config.get("min_shots", 5)
+        self._max_shots = shot_config.get("max_shots", 12)
+
         # 初始化 CRAG 检索器
         if use_crag:
             self._script_retriever = ScriptRetriever(use_crag=True)
@@ -52,7 +58,7 @@ class ScriptGeneratorWithCRAG(IGenerator):
 
     def generate(self, theme: str, style: str = "", special_requests: str = "") -> Script:
         """
-        基于用户主题生成单段式分镜脚本（9个镜头）
+        基于用户主题生成动态分镜脚本（v7.1）
 
         Args:
             theme: 用户输入的主题
@@ -190,28 +196,30 @@ class ScriptGeneratorWithCRAG(IGenerator):
                 f"## 参考知识\n\n{knowledge_context}\n\n---\n\n"
             )
 
-        # 添加生成指令
+        # 添加生成指令（v7.1 动态分镜）
         message_parts.append(
-            f"""You are a professional film director. Generate EXACTLY 9 shots for a storyboard.
+            f"""You are a professional film director. Generate {self._min_shots}-{self._max_shots} shots for a storyboard based on content complexity.
 
 CRITICAL REQUIREMENTS:
-1. Generate EXACTLY 9 shots (no more, no less)
+1. Generate {self._min_shots}-{self._max_shots} shots based on content complexity:
+   - Simple actions: {self._min_shots}-7 shots
+   - Medium complexity: 7-9 shots
+   - Complex narratives: 9-{self._max_shots} shots
 2. Output ONLY a single Markdown table with these columns IN THIS ORDER:
    | No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Optical Rig | Tri-Axis Movement | Narrative Intent | Visual Description | End Frame Intention | Reference Anchor | Sound Design | Director's Note |
 3. Each row must have exactly 13 columns separated by |
 4. Duration must be 4 or 6 seconds only (MAXIMUM 6 SECONDS - NO 8 SECOND SHOTS)
-5. Total duration: 36-54 seconds
-6. NO other text before or after the table
-7. NO explanations, NO summaries, ONLY the table
+5. NO other text before or after the table
+6. NO explanations, NO summaries, ONLY the table
 
 Theme: {theme}
 Visual Style: {style if style else 'Cinematic, Professional'}
 Special Requests: {special_requests if special_requests else 'None'}
 
-Generate the 9-shot storyboard table NOW. Start with the table header and 9 data rows. NOTHING ELSE.
+Generate the storyboard table NOW. Start with the table header and data rows. NOTHING ELSE.
 
 COLUMN DEFINITIONS:
-- No.: Shot number (1-9)
+- No.: Shot number (1-N)
 - Subject: Primary subject type, state, position, appearance
 - Environment: Location type, name, mood, key details, lighting
 - Subject-Environment Relationship: How subject interacts with environment
@@ -225,7 +233,6 @@ COLUMN DEFINITIONS:
 - Narrative Intent: SPECIFIC ACTIONS that occur during the shot:
   * 4s shots: 1-2 concrete actions (e.g., "Character turns sharply, eyes widening in surprise")
   * 6s shots: 2-3 actions with progression (e.g., "Character approaches door, reaches for handle, hesitates hearing sound inside, slowly turns handle")
-  * 8s shots: 3-4 actions forming micro-narrative (e.g., "Character enters room scanning nervously, notices photograph on wall, moves closer to examine it, expression shifts from curiosity to shock")
 - Visual Description: THREE-LAYER DEPTH STRUCTURE (CRITICAL):
   * Format: "Foreground: [description]; Middle Ground: [description]; Background: [description]"
   * Foreground (nearest layer): Framing elements, bokeh, leading lines - creates depth
@@ -242,15 +249,15 @@ COLUMN DEFINITIONS:
 - Director's Note: Connection logic and continuity notes
 
 NARRATIVE STRUCTURE (NATURAL PROGRESSION - NOT A STORY ARC):
-- Shots 1-3: Beginning (arrival, preparation, start of action)
-- Shots 4-6: Middle (main action continues and develops)
-- Shots 7-9: End (action completes, natural conclusion)
+- First 1/3 shots: Beginning (arrival, preparation, start of action)
+- Middle 1/3 shots: Main action continues and develops
+- Final 1/3 shots: Action completes, natural conclusion
 
 CRITICAL: This is NOT a dramatic story with conflicts and resolutions. Just show the action progressing naturally from beginning to end. Don't invent problems, conflicts, or dramatic tension.
 
 IMPORTANT: The "Narrative Intent" column should contain detailed PHYSICAL action descriptions (not emotions or interpretations), describing what specifically happens during the shot.
 
-Output the table header and exactly 9 data rows. NOTHING ELSE."""
+Output the table header and data rows. NOTHING ELSE."""
         )
 
         return "".join(message_parts)
@@ -261,14 +268,14 @@ Output the table header and exactly 9 data rows. NOTHING ELSE."""
         feedback: str
     ) -> Script:
         """
-        根据审核反馈重新生成单段式分镜脚本（9个镜头）
+        根据审核反馈重新生成动态分镜脚本（v7.1）
 
         Args:
             script: 当前脚本
             feedback: 审核反馈
 
         Returns:
-            Script: 改进后的单段式分镜脚本
+            Script: 改进后的动态分镜脚本
         """
         system_prompt = self._prompt_manager.get("script_generator")
 

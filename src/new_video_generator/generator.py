@@ -340,81 +340,91 @@ QUALITY REQUIREMENTS:
 
     def generate_all_videos(
         self,
-        optimized_frames: List[str],
+        optimized_frames: List,
         script: Script,
-        end_frames: Optional[List[str]] = None
+        end_frames: Optional[List[str]] = None,
+        session_id: Optional[str] = None
     ) -> FinalVideo:
         """
-        基于9张优化后的分镜图片生成完整视频
-        
+        基于优化后的分镜图片生成完整视频（v7.3 智能首尾帧支持）
+
         Args:
-            optimized_frames: 9张优化后的分镜图片路径列表（起始帧）
-            script: 分镜脚本（9个镜头）
-            end_frames: 9张尾帧路径列表（可选，用于首尾帧约束）
-            
+            optimized_frames: 分镜图片列表，支持两种格式：
+                - List[str]: 仅首帧路径列表（旧格式）
+                - List[Tuple[str, Optional[str]]]: (首帧路径, 尾帧路径或None) 列表（v7.3新格式）
+            script: 分镜脚本
+            end_frames: 尾帧路径列表（可选，旧版兼容参数，v7.3 中被 optimized_frames 中的尾帧取代）
+            session_id: 会话ID（可选，用于文件命名一致性）
+
         Returns:
             FinalVideo: 最终合成的视频对象
         """
-        print(f"开始生成{len(optimized_frames)}个独立视频...")
-        if end_frames:
-            print(f"  使用首尾帧约束模式（{len(end_frames)}个尾帧）")
+        # 使用 session_id 作为文件名前缀
+        timestamp = session_id or datetime.now().strftime("%Y%m%d_%H%M%S")
+
+        # v7.3: 检测输入格式并转换
+        start_frames = []
+        smart_end_frames = []
+
+        if optimized_frames and isinstance(optimized_frames[0], tuple):
+            # v7.3 新格式: List[Tuple[str, Optional[str]]]
+            print(f"  [v7.3] Using smart start/end frame format")
+            for start_frame, end_frame in optimized_frames:
+                start_frames.append(start_frame)
+                smart_end_frames.append(end_frame)
+            # 统计有尾帧的镜头数量
+            end_frame_count = sum(1 for ef in smart_end_frames if ef)
+            print(f"  [v7.3] {end_frame_count}/{len(optimized_frames)} shots have end frames")
         else:
-            print(f"  使用单帧模式")
-        
+            # 旧格式: List[str]
+            start_frames = optimized_frames
+            smart_end_frames = [None] * len(optimized_frames)
+            print(f"  Using legacy single frame format")
+
+        # 读取配置选项
+        video_config = self.config.get('video_generation', {})
+        enable_rhythm_trim = video_config.get('enable_rhythm_trim', True)
+
+        print(f"Starting video generation for {len(start_frames)} shots (session: {timestamp})...")
+
+        # v7.3: 如果有旧版 end_frames 参数且没有智能尾帧，使用旧版
+        if end_frames and not any(smart_end_frames):
+            print(f"  [COMPAT] Using legacy end_frames parameter ({len(end_frames)} frames)")
+            smart_end_frames = end_frames
+
         # 调试信息
-        print(f"  剧本信息: shots={len(script.shots) if script.shots else 0}, scenes={len(script.scenes) if script.scenes else 0}")
-        
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        
+        print(f"  Script info: shots={len(script.shots) if script.shots else 0}, scenes={len(script.scenes) if script.scenes else 0}")
+
         # Step 1: 为每张图片生成独立视频
         individual_videos = []
-        
-        # 使用 script.shots（结构化数据）而不是 script.scenes（字符串）
-        # 创建副本以避免修改原始数据
-        shots_to_use = list(script.shots) if script.shots else list(script.scenes)
-        
-        # 确保镜头数量匹配
-        if len(shots_to_use) < len(optimized_frames):
-            print(f"  ⚠️ 警告: 镜头数量({len(shots_to_use)})少于帧数量({len(optimized_frames)})")
-            # 使用最后一个镜头填充
-            while len(shots_to_use) < len(optimized_frames):
-                shots_to_use.append(shots_to_use[-1] if shots_to_use else {})
-        
-        # 确保尾帧数量匹配（如果提供了尾帧）
-        if end_frames:
-            if len(end_frames) < len(optimized_frames):
-                print(f"  ⚠️ 警告: 尾帧数量({len(end_frames)})少于起始帧数量({len(optimized_frames)})")
-                print(f"  🔧 自动填充缺失的尾帧（使用最后一个尾帧）")
-                # 创建副本并填充
-                end_frames = list(end_frames)
-                while len(end_frames) < len(optimized_frames):
-                    end_frames.append(end_frames[-1] if end_frames else None)
-            elif len(end_frames) > len(optimized_frames):
-                print(f"  ⚠️ 警告: 尾帧数量({len(end_frames)})多于起始帧数量({len(optimized_frames)})")
-                print(f"  🔧 只使用前{len(optimized_frames)}个尾帧")
-                end_frames = end_frames[:len(optimized_frames)]
-        
-        print(f"  📊 最终数量: 起始帧={len(optimized_frames)}, 镜头={len(shots_to_use)}, 尾帧={len(end_frames) if end_frames else 0}")
-        
-        # 调试信息：打印每个镜头的信息
-        print(f"  🔍 调试信息:")
-        print(f"     - optimized_frames 长度: {len(optimized_frames)}")
-        print(f"     - shots_to_use 长度: {len(shots_to_use)}")
-        print(f"     - end_frames 长度: {len(end_frames) if end_frames else 0}")
-        if end_frames:
-            for i, ef in enumerate(end_frames, 1):
-                print(f"     - 尾帧{i}: {ef if ef else 'None'}")
-        
-        failed_shots = []
-        for i, (frame_path, shot) in enumerate(zip(optimized_frames, shots_to_use)):
-            print(f"  生成视频 {i+1}/{len(optimized_frames)}...")
 
-            # 获取对应的尾帧（如果有），安全检查索引
-            end_frame_path = None
-            if end_frames and i < len(end_frames):
-                end_frame_path = end_frames[i]
-            elif end_frames:
-                print(f"    ⚠️ 警告: 镜头{i+1}没有对应的尾帧（这不应该发生）")
+        # 使用 script.shots（结构化数据）而不是 script.scenes（字符串）
+        shots_to_use = list(script.shots) if script.shots else list(script.scenes)
+
+        # 确保镜头数量匹配
+        if len(shots_to_use) < len(start_frames):
+            print(f"  [WARNING] Shot count ({len(shots_to_use)}) less than frame count ({len(start_frames)})")
+            while len(shots_to_use) < len(start_frames):
+                shots_to_use.append(shots_to_use[-1] if shots_to_use else {})
+
+        # 确保尾帧数量匹配
+        while len(smart_end_frames) < len(start_frames):
+            smart_end_frames.append(None)
+
+        print(f"  Final counts: start_frames={len(start_frames)}, shots={len(shots_to_use)}, end_frames={sum(1 for ef in smart_end_frames if ef)}")
+
+        failed_shots = []
+        for i, (frame_path, shot) in enumerate(zip(start_frames, shots_to_use)):
+            print(f"  Generating video {i+1}/{len(start_frames)}...")
+
+            # v7.3: 获取对应的尾帧（智能决定）
+            end_frame_path = smart_end_frames[i] if i < len(smart_end_frames) else None
+            use_end_frame = getattr(shot, 'use_end_frame', False) if hasattr(shot, 'use_end_frame') else bool(end_frame_path)
+
+            if end_frame_path:
+                print(f"    [v7.3] Using end frame constraint for shot {i+1}")
+            else:
+                print(f"    Using single frame mode for shot {i+1}")
 
             try:
                 video_path = self._generate_single_video(
@@ -426,21 +436,35 @@ QUALITY REQUIREMENTS:
                     print(f"    ⚠️ 镜头{i+1}生成失败，将跳过此镜头")
                     failed_shots.append(i+1)
             except Exception as e:
-                print(f"    ⚠️ 镜头{i+1}生成异常: {e}")
-                print(f"    ⚠️ 跳过此镜头，继续处理下一个镜头")
+                print(f"    [ERROR] Shot {i+1} generation exception: {e}")
+                print(f"    [INFO] Skipping this shot, continuing with next...")
                 failed_shots.append(i+1)
 
         # 检查是否有成功生成的视频
         if not individual_videos:
-            raise RuntimeError("所有镜头都生成失败，无法合并视频")
+            raise RuntimeError("All shots failed to generate, cannot merge video")
 
         if failed_shots:
-            print(f"  ⚠️ 以下镜头生成失败: {failed_shots}")
-            print(f"  ✓ 成功生成 {len(individual_videos)}/{len(optimized_frames)} 个镜头")
-        
-        # Step 2: 合并所有视频
-        print("开始合并所有视频...")
-        final_video_path = self._merge_all_videos(individual_videos, timestamp)
+            print(f"  [WARN] Failed shots: {failed_shots}")
+            print(f"  [OK] Successfully generated {len(individual_videos)}/{len(start_frames)} shots")
+
+        # 收集成功生成的镜头的目标时长（用于后期裁剪实现节奏）
+        target_durations = None
+        if enable_rhythm_trim:
+            target_durations = []
+            for i, shot in enumerate(shots_to_use[:len(start_frames)]):
+                if (i + 1) not in failed_shots:
+                    target_dur = self._get_shot_duration(shot)
+                    target_durations.append(float(target_dur))
+
+            print(f"  [INFO] Target durations for rhythm: {target_durations}")
+            print(f"  [INFO] Rhythm trim enabled - videos will be trimmed to target durations")
+        else:
+            print(f"  [INFO] Rhythm trim disabled - using original video durations")
+
+        # Step 2: 合并所有视频（可选裁剪实现节奏变化）
+        print("Starting video merge...")
+        final_video_path = self._merge_all_videos(individual_videos, timestamp, target_durations)
         
         # 创建FinalVideo对象
         final_video = FinalVideo(
@@ -786,50 +810,75 @@ QUALITY REQUIREMENTS:
         
         return section
 
-    def _merge_all_videos(self, video_paths: List[str], timestamp: str) -> str:
+    def _merge_all_videos(
+        self,
+        video_paths: List[str],
+        timestamp: str,
+        target_durations: Optional[List[float]] = None
+    ) -> str:
         """
         合并所有视频为最终视频
         优先使用 moviepy，如果不可用则回退到 ffmpeg
-        
+
         Args:
             video_paths: 所有视频路径列表
             timestamp: 时间戳
-            
+            target_durations: 每个视频的目标时长列表（可选，用于裁剪实现节奏变化）
+
         Returns:
             str: 最终合并视频路径
         """
         final_video_filename = f"{timestamp}_final_video.mp4"
         final_video_path = self.final_videos_dir / final_video_filename
-        
+
+        # 读取配置
+        video_config = self.config.get('video_generation', {})
+
         # 验证视频文件
         valid_videos = []
-        for video_path in video_paths:
+        valid_durations = []
+        for i, video_path in enumerate(video_paths):
             if Path(video_path).exists():
                 valid_videos.append(video_path)
+                if target_durations and i < len(target_durations):
+                    valid_durations.append(target_durations[i])
             else:
-                print(f"    ⚠️ 视频文件不存在: {video_path}")
-        
+                print(f"    [WARN] Video file not found: {video_path}")
+
         if not valid_videos:
-            print(f"    ❌ 没有有效的视频文件可以合并")
+            print(f"    [ERROR] No valid video files to merge")
             return str(final_video_path)
-        
-        print(f"    📊 找到{len(valid_videos)}个有效视频文件")
-        
+
+        print(f"    [INFO] Found {len(valid_videos)} valid video files")
+
         # 优先使用 moviepy
         if self.use_moviepy and self.video_merger:
             try:
-                print(f"    🎬 使用 moviepy 合并视频...")
-                result_path = self.video_merger.merge_videos(
-                    valid_videos, 
-                    str(final_video_path),
-                    method="compose"
-                )
+                # 如果有目标时长，使用裁剪合并
+                if valid_durations and len(valid_durations) == len(valid_videos):
+                    trim_mode = video_config.get('trim_mode', 'start')
+                    trim_threshold = video_config.get('trim_threshold', 0.6)
+                    print(f"    [INFO] Using trim-and-merge mode for rhythm control...")
+                    result_path = self.video_merger.trim_and_merge_videos(
+                        valid_videos,
+                        valid_durations,
+                        str(final_video_path),
+                        trim_mode=trim_mode,
+                        trim_threshold=trim_threshold
+                    )
+                else:
+                    print(f"    [INFO] Using standard merge mode...")
+                    result_path = self.video_merger.merge_videos(
+                        valid_videos,
+                        str(final_video_path),
+                        method="compose"
+                    )
                 return result_path
             except Exception as e:
-                print(f"    ⚠️ moviepy 合并失败: {e}")
-                print(f"    🔄 回退到 ffmpeg...")
-        
-        # 回退到 ffmpeg
+                print(f"    [WARN] moviepy merge failed: {e}")
+                print(f"    [INFO] Falling back to ffmpeg...")
+
+        # 回退到 ffmpeg（不支持裁剪）
         return self._merge_with_ffmpeg(valid_videos, final_video_path, timestamp)
     
     def _merge_with_ffmpeg(self, video_paths: List[str], output_path: Path, timestamp: str) -> str:
