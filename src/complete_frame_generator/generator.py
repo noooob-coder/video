@@ -20,7 +20,7 @@ import yaml
 from pathlib import Path
 from datetime import datetime
 
-from ..models import Script, ShotData, FourView, SceneReference, MultiSceneReference
+from ..models import Script, ShotData, FourView, SceneReference, MultiSceneReference, MultiCharacterFourView
 from ..core import PromptManager, ImageGenerator
 from ..interfaces import IGenerator
 
@@ -182,7 +182,7 @@ class CompleteFrameGenerator(IGenerator):
         self,
         shot: ShotData,
         shot_index: int,
-        four_view: Optional[FourView] = None,
+        four_view: Optional[Union[FourView, 'MultiCharacterFourView']] = None,
         scene_reference: Optional[SceneReference] = None,
         visual_style: Optional[str] = None,
         session_id: Optional[str] = None
@@ -243,8 +243,18 @@ class CompleteFrameGenerator(IGenerator):
             reference_images = []
 
             # 添加四视图参考（主体一致性）
-            if four_view and four_view.four_view_path and Path(four_view.four_view_path).exists():
-                reference_images.append(four_view.four_view_path)
+            # v7.3: 支持 MultiCharacterFourView
+            if four_view:
+                four_view_path = None
+                if hasattr(four_view, 'combined_four_view_path'):
+                    # MultiCharacterFourView
+                    four_view_path = four_view.combined_four_view_path
+                elif hasattr(four_view, 'four_view_path'):
+                    # FourView
+                    four_view_path = four_view.four_view_path
+
+                if four_view_path and Path(four_view_path).exists():
+                    reference_images.append(four_view_path)
 
             # 添加场景参考（环境一致性）
             if scene_reference and scene_reference.image_path and Path(scene_reference.image_path).exists():
@@ -281,7 +291,7 @@ class CompleteFrameGenerator(IGenerator):
         self,
         shot: ShotData,
         shot_index: int,
-        four_view: Optional[FourView] = None,
+        four_view: Optional[Union[FourView, 'MultiCharacterFourView']] = None,
         scene_reference: Optional[SceneReference] = None,
         visual_style: Optional[str] = None,
         session_id: Optional[str] = None
@@ -342,8 +352,18 @@ class CompleteFrameGenerator(IGenerator):
             reference_images = []
 
             # 添加四视图参考（主体一致性）
-            if four_view and four_view.four_view_path and Path(four_view.four_view_path).exists():
-                reference_images.append(four_view.four_view_path)
+            # v7.3: 支持 MultiCharacterFourView
+            if four_view:
+                four_view_path = None
+                if hasattr(four_view, 'combined_four_view_path'):
+                    # MultiCharacterFourView
+                    four_view_path = four_view.combined_four_view_path
+                elif hasattr(four_view, 'four_view_path'):
+                    # FourView
+                    four_view_path = four_view.four_view_path
+
+                if four_view_path and Path(four_view_path).exists():
+                    reference_images.append(four_view_path)
 
             # 添加场景参考（环境一致性）
             if scene_reference and scene_reference.image_path and Path(scene_reference.image_path).exists():
@@ -423,14 +443,18 @@ class CompleteFrameGenerator(IGenerator):
 """
             if four_view:
                 reference_section += """
-SUBJECT REFERENCE (Four-View):
+SUBJECT REFERENCE (Four-View) - ⚠️⚠️⚠️ HIGHEST PRIORITY ⚠️⚠️⚠️:
 - Match the subject's appearance, clothing, and features EXACTLY
 - Maintain consistent proportions and details
 - The subject MUST look identical to the reference
+- CLOTHING: Same colors, same style, same accessories
+- FACE: Same facial features, same hairstyle, same expression style
+- BODY: Same build, same proportions
+- This reference OVERRIDES any conflicting descriptions
 """
             if scene_reference:
                 # 提取场景的具体描述
-                scene_desc = scene_reference.description if hasattr(scene_reference, 'description') else ""
+                scene_desc = scene_reference.environment_description if hasattr(scene_reference, 'environment_description') else ""
                 scene_name = scene_reference.scene_name if hasattr(scene_reference, 'scene_name') else ""
                 # v7.3: 获取背景人物设定
                 background_people = getattr(scene_reference, 'background_people', 'NONE') or 'NONE'
@@ -546,7 +570,8 @@ photographic quality, cinema-grade rendering.
 3. SUBJECT CONSISTENCY:
    ✓ If reference provided, match subject appearance EXACTLY
    ✓ Maintain consistent clothing, features, proportions
-   ✓ Natural pose matching the action description
+   ✓ Match the EXACT pose/gesture specified in Subject Action field
+   ✓ Follow the pose description precisely - if it says "hands at sides", do NOT add gestures
 
 4. ENVIRONMENT CONSISTENCY:
    ✓ If reference provided, match environment style
@@ -608,13 +633,17 @@ OUTPUT: One high-quality PHOTOREALISTIC cinematic frame with subject naturally p
 """
             if four_view:
                 reference_section += """
-SUBJECT REFERENCE (Four-View):
+SUBJECT REFERENCE (Four-View) - ⚠️⚠️⚠️ HIGHEST PRIORITY ⚠️⚠️⚠️:
 - Match the subject's appearance, clothing, and features EXACTLY
 - Maintain consistent proportions and details
 - The subject MUST look identical to the reference
+- CLOTHING: Same colors, same style, same accessories
+- FACE: Same facial features, same hairstyle, same expression style
+- BODY: Same build, same proportions
+- This reference OVERRIDES any conflicting descriptions
 """
             if scene_reference:
-                scene_desc = scene_reference.description if hasattr(scene_reference, 'description') else ""
+                scene_desc = scene_reference.environment_description if hasattr(scene_reference, 'environment_description') else ""
                 scene_name = scene_reference.scene_name if hasattr(scene_reference, 'scene_name') else ""
                 background_people = getattr(scene_reference, 'background_people', 'NONE') or 'NONE'
                 has_bg_people = background_people.upper() != 'NONE' and background_people.strip() != ''

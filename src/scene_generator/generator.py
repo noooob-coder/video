@@ -175,7 +175,11 @@ class SceneGenerator(IGenerator):
             visual_style_guide=f"Style: {visual_style or 'Photorealistic'} | Scene: {scene_def.scene_name}",
             lighting_style=scene_def.lighting or self._determine_lighting_style([scene_def.location_type]),
             lighting_direction=self._determine_lighting_direction([scene_def.location_type]),
-            atmosphere=scene_def.atmosphere or "Professional cinematic atmosphere"
+            atmosphere=scene_def.atmosphere or "Professional cinematic atmosphere",
+            # v7.3: 传递背景人物设定
+            background_people=getattr(scene_def, 'background_people', 'NONE') or 'NONE',
+            # v7.3: 传递关键元素
+            key_elements=scene_def.key_elements or []
         )
 
     def _build_scene_prompt_from_definition(

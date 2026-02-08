@@ -119,10 +119,20 @@ def interactive_mode():
         print("❌ 主题不能为空")
         return
 
-    style = input("风格 (可选，默认写实): ").strip()
-    special_requests = input("特殊要求 (可选): ").strip()
+    # 风格选择
+    print("\n视觉风格:")
+    print("  1. 写实 (Photorealistic) - 默认")
+    print("  2. 动漫 (Anime)")
+    style_choice = input("请选择 [1/2，默认1]: ").strip()
 
-    auto_approve_input = input("自动批准所有确认点? [y/N]: ").strip().lower()
+    if style_choice == "2":
+        style = "anime"
+    else:
+        style = ""  # 空字符串表示默认写实风格
+
+    special_requests = input("\n特殊要求 (可选): ").strip()
+
+    auto_approve_input = input("\n自动批准所有确认点? [y/N]: ").strip().lower()
     auto_approve = auto_approve_input in ['y', 'yes']
 
     print("\n" + "="*60)

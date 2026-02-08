@@ -2,11 +2,15 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Language Preference
+
+**IMPORTANT**: Always communicate with the user in Chinese (简体中文) unless explicitly asked to use English. All explanations, responses, and documentation should be in Chinese.
+
 ## Project Overview
 
 This is an AI-powered video generation system that transforms text themes into professional-quality short videos through a Multi-Agent pipeline. The system uses multiple AI models (GPT-5.2, Nano-banana 2 4K, Veo 3.1 Pro) to generate scripts, mood boards, character references, hero frames, and final videos.
 
-**Current Version**: v7.3 (Smart Start/End Frame Control + Background People)
+**Current Version**: v7.3.1 (Enhanced Consistency + Object Behavior Rules)
 
 ## Core Architecture
 
@@ -186,14 +190,14 @@ python scripts/build_knowledge_base.py --type script
 
 ### Run Application
 ```bash
-# Interactive CLI (legacy pipeline)
+# Interactive mode (recommended) - prompts for theme, style, special requests
 python main.py
 
-# Multi-Agent mode (v7.0 recommended)
-python run_agents.py
+# Command-line mode - directly specify parameters
+python main.py "主题" --style "风格" --requests "特殊要求"
 
-# Multi-Agent mode with auto-approve
-python run_agents.py "主题" --auto-approve
+# Auto-approve mode - skip all confirmation prompts
+python main.py "主题" --auto-approve
 
 # Test hero frame workflow
 python test_code/test_hero_frame_workflow.py
@@ -380,7 +384,13 @@ shot_generation:
 
 ## Version History Context
 
-- **v7.3** (Current): Smart Start/End Frame Control + Background People
+- **v7.3.1** (Current): Enhanced Consistency + Object Behavior Rules
+  - **End Frame Decision**: Revised to generate end frames for MORE shots (default to Yes)
+  - **Pose Control**: Added explicit rules to prevent unnatural gestures (peace sign, thumbs up, etc.)
+  - **Character Consistency**: Strengthened Four-View reference priority with detailed matching rules
+  - **Object Behavior**: Added fixed behavior rules for doors (hinged only), windows, chairs, tables
+  - **Background People**: Verified implementation of background_people field across all stages
+- **v7.3**: Smart Start/End Frame Control + Background People
   - Smart end frame decision: LLM decides per-shot whether to use end frame constraint
   - New ShotData fields: `shot_type`, `use_end_frame`, `transition_description`
   - Background people control: explicit `background_people` field in SceneDefinition

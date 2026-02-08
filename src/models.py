@@ -152,6 +152,10 @@ class SceneReference(BaseModel):
     texture_style: str = Field(default="", description="材质纹理风格")
     environment_description: str = Field(default="", description="环境描述")
     atmosphere: str = Field(default="", description="氛围描述")
+    # v7.3 新增：背景人物设定
+    background_people: str = Field(default="NONE", description="背景人物设定（NONE 表示无背景人物）")
+    # v7.3 新增：关键元素/道具
+    key_elements: List[str] = Field(default_factory=list, description="关键元素/道具列表")
 
 
 class MultiSceneReference(BaseModel):
@@ -168,6 +172,13 @@ class MultiSceneReference(BaseModel):
                     return scene
         # 如果没有映射，返回第一个场景作为默认
         return self.scenes[0] if self.scenes else None
+
+    def get_scene_by_id(self, scene_id: str) -> Optional[SceneReference]:
+        """根据 scene_id 获取场景参考（v7.3 新增）"""
+        for scene in self.scenes:
+            if scene.scene_id == scene_id:
+                return scene
+        return None
 
 
 class CameraRigConfig(BaseModel):

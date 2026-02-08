@@ -1,0 +1,694 @@
+"""
+节拍拆解器（Stage 1b）- v7.3 智能首尾帧 + 动态分镜 + 内容密度节奏控制
+将完整剧本拆解成动态数量的分镜（5-12个，根据内容复杂度）
+每个镜头分配 scene_id，对应 Stage 1a 定义的场景
+
+v7.3 新增：智能首尾帧控制
+- 新增 Shot Type 字段：static（静态/对话/特写）或 dynamic（动作/移动/变化）
+- 新增 Use End Frame 字段：是否使用尾帧约束
+- 新增 Transition Description 字段：首尾帧过渡描述（8秒内可完成的变化）
+- LLM 根据镜头类型和变化幅度决定是否使用尾帧
+
+v7.1 新增：动态分镜数量
+- 移除固定9分镜限制，改为根据内容复杂度动态生成
+- 分镜数量范围：5-12个（可配置）
+- 简单场景：5-7个分镜
+- 中等复杂度：7-9个分镜
+- 复杂叙事：9-12个分镜
+
+v6.5 特性：内容密度节奏控制
+- 由于 Veo 3.1 生成固定时长视频（8秒），无法通过时长控制节奏
+- 改为通过内容密度控制节奏：快节奏=多动作，慢节奏=单动作
+- Duration 字段格式改为 "8s-fast" / "8s-medium" / "8s-slow"
+"""
+from typing import Optional, List
+from langchain_core.messages import SystemMessage, HumanMessage
+
+from ..interfaces import IGenerator, ILLMProvider, IScriptParser
+from ..models import Script, FullScript, ReviewStatus, SceneDefinition
+from ..core import PromptManager, LangChainLLMProvider, ConfigManager
+from .stage3_script.json_script_parser import JSONScriptParser
+
+
+class BeatBreakdownGenerator(IGenerator):
+    """节拍拆解器 - 将完整剧本拆解成动态数量的分镜（v7.1）"""
+
+    def __init__(
+        self,
+        config_path: Optional[str] = None,
+        llm_provider: Optional[ILLMProvider] = None,
+        script_parser: Optional[IScriptParser] = None
+    ):
+        """
+        初始化节拍拆解器
+
+        Args:
+            config_path: 配置文件路径（可选）
+            llm_provider: LLM提供者（可选，默认使用 GPT-5.2）
+            script_parser: 剧本解析器（可选）
+        """
+        # 使用 GPT-5.2（如果可用）
+        self._llm_provider = llm_provider or LangChainLLMProvider("script_generator")
+        self._script_parser = script_parser or JSONScriptParser()
+        self._prompt_manager = PromptManager()
+
+        # 加载分镜数量配置
+        self._config_manager = ConfigManager()
+        shot_config = self._config_manager.get("shot_generation", {})
+        self._min_shots = shot_config.get("min_shots", 5)
+        self._max_shots = shot_config.get("max_shots", 12)
+        self._default_shots = shot_config.get("default_shots", None)
+
+        print(f"  {self._llm_provider.get_model_info()}")
+        print(f"  ✓ 节拍拆解器初始化完成（动态分镜: {self._min_shots}-{self._max_shots}个）")
+
+    def generate(self, full_script: FullScript) -> Script:
+        """
+        将完整剧本拆解成动态数量的分镜（v7.1）
+
+        Args:
+            full_script: 完整剧本对象（包含场景定义）
+
+        Returns:
+            Script: 动态数量分镜的结构化剧本（每个镜头有 scene_id）
+        """
+        print(f"  🎬 开始节拍拆解（动态分镜: {self._min_shots}-{self._max_shots}个）...")
+
+        # 获取场景定义
+        scene_definitions = full_script.scene_definitions or []
+        if scene_definitions:
+            print(f"    使用预定义场景: {[s.scene_id for s in scene_definitions]}")
+
+        # 构建专业编剧系统提示词
+        system_prompt = self._build_professional_screenwriter_prompt(scene_definitions)
+
+        # 构建用户消息
+        user_message = self._build_breakdown_message(full_script, scene_definitions)
+
+        messages = [
+            SystemMessage(content=system_prompt),
+            HumanMessage(content=user_message)
+        ]
+
+        # 生成分镜剧本
+        script_content = self._llm_provider.invoke(messages)
+
+        # 解析场景
+        scenes = self._script_parser.parse_storyboard_script(script_content)
+
+        # 解析结构化镜头数据
+        shots = []
+        try:
+            shots = self._script_parser.parse_structured_shots(script_content)
+            print(f"  ✓ 成功解析 {len(shots)} 个结构化镜头")
+
+            # 验证 scene_id 分配
+            scene_ids_used = set(shot.scene_id for shot in shots if shot.scene_id)
+            if scene_ids_used:
+                print(f"    场景分配: {scene_ids_used}")
+
+                # v7.3: 验证场景定义完整性
+                scene_ids_defined = set(s.scene_id for s in scene_definitions) if scene_definitions else set()
+                missing_scenes = scene_ids_used - scene_ids_defined
+                if missing_scenes:
+                    print(f"    ⚠️  警告: 镜头引用了未定义的场景: {missing_scenes}")
+                unused_scenes = scene_ids_defined - scene_ids_used
+                if unused_scenes:
+                    print(f"    ℹ️  信息: 未使用的场景定义: {unused_scenes}")
+        except Exception as e:
+            print(f"  ⚠️  结构化镜头解析失败，使用文本描述: {e}")
+
+        print("  ✓ 节拍拆解完成")
+
+        return Script(
+            theme=full_script.theme,
+            visual_style=full_script.visual_style,
+            content=script_content,
+            scene_definitions=scene_definitions,  # v6.3: 传递场景定义
+            character_definitions=full_script.character_definitions or [],  # v7.3: 传递角色定义
+            scenes=scenes,
+            shots=shots,
+            review_status=ReviewStatus.PENDING,
+            script_type="storyboard_single_section",
+            total_shots=len(shots)  # v7.1: 动态计算分镜数量
+        )
+
+    def _build_professional_screenwriter_prompt(self, scene_definitions: List[SceneDefinition] = None) -> str:
+        """构建专业编剧系统提示词（英文）- v7.3 智能首尾帧 + 动态分镜 + 内容密度节奏控制版"""
+
+        # 构建场景定义说明
+        scene_section = ""
+        if scene_definitions:
+            scene_list = "\n".join([
+                f"  - {s.scene_id}: {s.scene_name} ({s.location_type})"
+                for s in scene_definitions
+            ])
+            scene_section = f"""
+═══════════════════════════════════════════════════════════════
+SCENE DEFINITIONS (v6.3 Scene-First Architecture)
+═══════════════════════════════════════════════════════════════
+
+The following scenes have been pre-defined. You MUST assign each shot to ONE of these scenes.
+
+AVAILABLE SCENES:
+{scene_list}
+
+RULES:
+1. Each shot MUST have a Scene ID from the list above
+2. Use the scene that matches WHERE the action takes place
+3. "Preparing at home" → use home scene
+4. "Performing on stage" → use stage scene
+5. Transitional shots use the DESTINATION scene
+
+"""
+
+        return f"""⚠️ CRITICAL: ALL content MUST be in ENGLISH for video generation compatibility.
+
+You are a PROFESSIONAL SCREENWRITER and CINEMATOGRAPHER.
+
+═══════════════════════════════════════════════════════════════
+DYNAMIC SHOT COUNT (v7.1)
+═══════════════════════════════════════════════════════════════
+
+Generate between {self._min_shots} and {self._max_shots} shots based on content complexity:
+- Simple actions/scenes: {self._min_shots}-7 shots
+- Medium complexity: 7-9 shots
+- Complex narratives: 9-{self._max_shots} shots
+
+Choose the appropriate number based on:
+1. How many distinct actions/events occur in the script
+2. How many scene transitions are needed
+3. The narrative complexity and pacing requirements
+
+═══════════════════════════════════════════════════════════════
+THREE CORE PRINCIPLES
+═══════════════════════════════════════════════════════════════
+
+1. STATE DESCRIPTIONS, NOT ACTION VERBS
+   ❌ "The cat jumps, runs, climbs" → ✅ "A cat is leaping through the air"
+   Format: "[Subject] is [verb-ing] [details]"
+
+2. QUANTIFIABLE VISUALS, NOT ABSTRACT WORDS
+   Convert abstract words to visual parameters:
+   - LIGHTING: direction, intensity, color temp (2700K-7000K), shadow %
+   - COLOR: saturation, dominant colors, contrast
+   - COMPOSITION: framing, negative space %, angle
+   ❌ "Dreamy forest" → ✅ "Forest with soft diffused light, 60% dappled shadows"
+
+3. FINAL STATE FIRST, THEN TECHNICAL CONTROLS
+   ❌ "Using 35mm lens, we see a woman" → ✅ "A woman standing in doorway, 35mm at f/2.0, backlit"
+{scene_section}
+═══════════════════════════════════════════════════════════════
+CONTENT DENSITY RHYTHM CONTROL (v6.5) - CRITICAL
+═══════════════════════════════════════════════════════════════
+
+⚠️ Since Veo 3.1 generates FIXED 8-second videos, rhythm is controlled by CONTENT DENSITY, not duration.
+
+DURATION FORMAT: "8s-[pacing]" where pacing is: fast, medium, or slow
+
+| Pacing | Actions/Events | Visual Description Style | Example |
+|--------|----------------|-------------------------|---------|
+| fast   | 3-4 actions    | Multiple state changes, rapid progression | "Cat leaps onto table → knocks over cup → liquid spills → cat jumps down and runs" |
+| medium | 2 actions      | Two clear state changes | "Cat slowly approaches → gracefully leaps onto table" |
+| slow   | 1 action/static| Single continuous action or contemplative | "Cat curled on windowsill, sunlight slowly shifting across fur" |
+
+RHYTHM DISTRIBUTION (recommended ratio):
+- 20-30% fast shots (action peaks, climax moments)
+- 50-60% medium shots (narrative progression)
+- 10-20% slow shots (emotional beats, establishing shots)
+
+CRITICAL RULES:
+1. Visual Description MUST match the pacing density
+2. fast = describe 3-4 sequential actions/changes
+3. medium = describe 2 sequential actions/changes
+4. slow = describe 1 continuous action or static observation
+5. Movement Rhythm should complement the pacing (fast pacing = dynamic camera, slow pacing = gentle drift)
+
+═══════════════════════════════════════════════════════════════
+SUBJECT ACTION FIELDS (v7.3.1 ENHANCED) - DETAILED POSE SPECIFICATION
+═══════════════════════════════════════════════════════════════
+
+Start/End Subject Action: Subject's COMPLETE PHYSICAL STATE including pose, gesture, expression.
+
+⚠️ YOU MUST SPECIFY EVERY DETAIL:
+
+1. BODY POSE:
+   - Standing/sitting/crouching/lying position
+   - Body orientation (facing camera, profile, back to camera)
+   - Weight distribution (leaning, balanced, shifting)
+
+2. HAND/ARM POSITION (MANDATORY - never leave vague):
+   ✓ "Both hands at sides, relaxed"
+   ✓ "Right hand reaching toward door handle, left hand at side"
+   ✓ "Hands clasped in front of chest"
+   ✓ "Left hand in pocket, right hand holding phone"
+   ❌ "Natural pose" (too vague)
+   ❌ "Standing" (missing hand position)
+
+3. FACIAL EXPRESSION:
+   - Neutral, smiling, focused, surprised, concerned, etc.
+   - Eye direction (looking at camera, looking down, gazing at object)
+
+4. ITEMS HELD/INTERACTED WITH:
+   - What items, which hand, how held
+   - Example: "Holding coffee cup in right hand, raised to chest level"
+
+FORMAT: "[Body Pose] + [Hand/Arm Position] + [Expression] + [Items if any]"
+
+EXAMPLES:
+- "Standing facing camera, both hands at sides relaxed, neutral expression"
+- "Sitting on chair edge, hands gripping armrests, focused expression looking forward"
+- "Standing in profile, right hand reaching for door handle (arm extended 70%), left hand at side, determined expression"
+- "Crouching low, both hands on knees for balance, surprised expression looking up"
+
+═══════════════════════════════════════════════════════════════
+OBJECT STATE & BEHAVIOR RULES (v7.3.1) - MANDATORY FOR ALL OBJECTS
+═══════════════════════════════════════════════════════════════
+
+⚠️ For EVERY object mentioned in Visual Description or Transition Description, you MUST specify:
+1. Initial state (start frame)
+2. Final state (end frame, if Use End Frame = Yes)
+3. Physical behavior rules (how it moves/changes)
+
+COMMON OBJECTS - FIXED BEHAVIOR RULES:
+
+DOORS:
+- Type: ALWAYS "hinged door" (NOT sliding door unless explicitly required)
+- Opening direction: ALWAYS "pull toward camera" or "push away from camera"
+- Handle position: ALWAYS on the side opposite to hinges
+- Motion: ALWAYS rotates on vertical axis (hinges on left or right)
+- State format: "Door closed" → "Door open 45 degrees, hinges on left"
+- Example: "Subject reaches for door handle (right side) and pulls door toward camera, door rotates on left hinges from closed to 60 degrees open"
+
+WINDOWS:
+- Type: "fixed window" (no opening) or "sliding window" or "tilt window"
+- If opening: ALWAYS slides horizontally or tilts inward
+- State format: "Window closed" → "Window slid open 30cm to the right"
+- ❌ FORBIDDEN: Windows that swing outward like doors
+
+CHAIRS:
+- Sitting action: ALWAYS "approach → turn → sit down"
+- State format: "Chair empty" → "Subject seated on chair, upright posture"
+- ❌ FORBIDDEN: Sitting without turning to face forward
+
+TABLES:
+- Interaction: "place items on top" or "reach across"
+- State format: "Table empty" → "Coffee cup placed on table, center-right"
+- ❌ FORBIDDEN: Items floating above table or clipping through
+
+LIGHTS/LAMPS:
+- State format: "Light off" → "Light on, warm glow"
+- Switching: "Subject reaches for switch → flips switch → light turns on"
+
+BOOKS/PAPERS:
+- State format: "Book closed on table" → "Book open to middle pages, held in hands"
+- Turning pages: "Page 1 visible" → "Page turned, page 2 now visible"
+
+CUPS/GLASSES:
+- State format: "Cup on table, full" → "Cup raised to lips, tilted 30 degrees"
+- Liquid: Specify if liquid is visible, level changes
+
+PHONES/DEVICES:
+- State format: "Phone in pocket" → "Phone in right hand, screen facing camera"
+- Screen: Specify if screen is on/off, what's displayed
+
+⚠️ CRITICAL RULES:
+1. If an object changes state, describe BOTH start and end states
+2. If an object moves, specify the path and physics (gravity, momentum)
+3. If subject interacts with object, describe the contact points and forces
+4. All object behaviors must be physically plausible within 8 seconds
+
+EXAMPLE INTEGRATION:
+Visual Description: "Subject standing 2 meters from door (closed, hinges on left), walks forward 3 steps, reaches for door handle (right side) with right hand, pulls door toward camera"
+Transition Description: "Subject walks to door, grasps handle, pulls door open 60 degrees (rotating on left hinges), steps through doorway"
+
+═══════════════════════════════════════════════════════════════
+ANTI-POSED SYSTEM (v6.1) - NATURAL CINEMATOGRAPHY
+═══════════════════════════════════════════════════════════════
+
+⚠️ Camera Start Offset and Movement Rhythm are REQUIRED for ALL shots.
+
+1. Has Subject: "Yes" or "No"
+
+2. Camera Start Offset (ALL SHOTS):
+   Format: "[Horizontal] + [Vertical] + [Angle]"
+   ✅ "10% left of subject + 5% above + 3° dutch"
+   ✅ "Horizon 15% high + off-center + 2° tilt" (environment)
+   ❌ "Perfect center framing"
+
+3. Movement Rhythm (ALL SHOTS):
+   Format: "[Start] → [Mid] → [End]"
+   For fast pacing: "Quick pan → rapid track → sharp settle"
+   For medium pacing: "Steady drift → smooth acceleration → gentle settle"
+   For slow pacing: "Imperceptible drift → subtle float → soft rest"
+   ❌ "Smooth constant speed"
+
+4. Subject Camera Sync (ONLY when Has Subject=Yes, else "N/A"):
+   Format: "[Subject Action] + [Delay] → [Camera Response]"
+   ✅ "Subject turns head 0.3s → Camera pans to follow"
+   ❌ "Camera and subject move together"
+
+PRINCIPLES: Imperfect start, organic rhythm, subject leads camera, reactive discovery.
+
+═══════════════════════════════════════════════════════════════
+SMART START/END FRAME CONTROL (v7.3) - CRITICAL
+═══════════════════════════════════════════════════════════════
+
+⚠️ End frames constrain video generation but can cause issues if start/end differ too much.
+You MUST decide for each shot whether to use end frame constraint.
+
+THREE NEW FIELDS:
+1. Shot Type: "static" or "dynamic"
+   - static: Dialogue, close-up, contemplative, minimal movement
+   - dynamic: Action, movement, significant change, travel
+
+2. Use End Frame: "Yes" or "No"
+   - Yes: Generate end frame to constrain video (for controlled transitions)
+   - No: Only use start frame, let video flow naturally
+
+3. Transition Description: What happens in 8 seconds (ONLY if Use End Frame = Yes)
+   - Must be achievable in 8 seconds
+   - Must be logically consistent (if walking to door, must reach door)
+   - Format: "[Subject] [action] [result]"
+
+DECISION RULES (v7.3 REVISED - More End Frames):
+| Shot Type | Change Magnitude | Use End Frame | Reason |
+|-----------|------------------|---------------|--------|
+| static    | Minimal          | Yes           | Even subtle changes benefit from control |
+| static    | Expression/pose  | Yes           | Subtle change needs control |
+| dynamic   | Small movement   | Yes           | Ensure movement completes properly |
+| dynamic   | Medium movement  | Yes           | Control movement completion |
+| dynamic   | Large travel     | No            | ONLY if >10 meters or extreme change |
+| dynamic   | Action sequence  | Yes           | Control action completion |
+
+⚠️ DEFAULT TO YES: Use "No" ONLY for extreme cases (running across large field, flying long distance, etc.)
+
+CORRECT EXAMPLES (Logically Consistent):
+
+Example 1 - Door Entry (CORRECT):
+{
+  "shot_type": "dynamic",
+  "use_end_frame": true,
+  "frames": {
+    "start": {
+      "subject_action": "Standing 1 meter from door, both hands at sides, facing door",
+      "objects_state": {"door": "Closed, handle visible on right side"}
+    },
+    "end": {
+      "subject_action": "Right hand on door handle, body leaning forward, left foot stepping forward",
+      "objects_state": {"door": "Open 30 degrees, hinges on left, handle pulled toward camera"}
+    }
+  },
+  "transition_description": "Subject walks 1 step forward, reaches right hand to handle, pulls door open toward camera"
+}
+
+Example 2 - Sitting Down (CORRECT):
+{
+  "shot_type": "dynamic",
+  "use_end_frame": true,
+  "frames": {
+    "start": {
+      "subject_action": "Standing 0.5 meters from chair, facing chair, both hands at sides",
+      "objects_state": {"chair": "Empty, positioned behind subject"}
+    },
+    "end": {
+      "subject_action": "Seated on chair, back straight, both hands resting on thighs",
+      "objects_state": {"chair": "Subject seated, chair stable"}
+    }
+  },
+  "transition_description": "Subject turns 180 degrees, takes 1 step back, bends knees and sits down"
+}
+
+WRONG EXAMPLES (Logically Inconsistent - FORBIDDEN):
+
+Example 3 - Door Entry (WRONG):
+{
+  "frames": {
+    "start": {
+      "subject_action": "Standing outside room, door open",
+      "objects_state": {"door": "Open 90 degrees"}
+    },
+    "end": {
+      "subject_action": "Standing inside room",
+      "objects_state": {"door": "Closed"}
+    }
+  },
+  "transition_description": "Subject enters room and door closes"
+}
+❌ PROBLEM: Door cannot close behind subject in 8 seconds - requires subject to enter AND door to close, which is two separate actions
+
+Example 4 - Impossible Distance (WRONG):
+{
+  "frames": {
+    "start": {"subject_action": "Standing at room entrance"},
+    "end": {"subject_action": "Standing at far window 15 meters away"}
+  },
+  "transition_description": "Subject walks across room to window"
+}
+❌ PROBLEM: 15 meters in 8 seconds requires running, not natural walking. Either reduce distance or set use_end_frame=false
+
+⚠️ CRITICAL CONSISTENCY RULES (v7.3.1 ENHANCED):
+
+1. PHYSICAL REACHABILITY (8-second constraint):
+   ✓ Walking 3-5 steps (2-4 meters) - achievable
+   ✓ Sitting down from standing - achievable
+   ✓ Opening a door and stepping through - achievable
+   ✓ Picking up an object and examining it - achievable
+   ❌ Walking across large room (>10 meters) - NOT achievable
+   ❌ Complex multi-step actions - NOT achievable
+
+2. CAUSAL LOGIC VERIFICATION:
+   - End frame state MUST be the logical result of start frame state
+   - Example (CORRECT):
+     * Start: "Door closed, subject standing 1 meter away, right hand at side"
+     * End: "Door open 45 degrees, subject's right hand on door handle"
+     * Transition: "Subject walks forward, reaches for handle, pulls door open"
+   - Example (WRONG - FORBIDDEN):
+     * Start: "Door open, subject standing outside"
+     * End: "Subject inside room, door closed behind them"
+     * Problem: Door cannot close behind subject if they haven't entered yet
+
+3. OBJECT STATE CONSISTENCY:
+   - ALL objects mentioned in start frame MUST have consistent state in end frame
+   - If object changes state, transition_description MUST explain HOW
+   - Example (CORRECT):
+     * Start objects_state: {"door": "Closed, handle visible"}
+     * End objects_state: {"door": "Open 45 degrees, hinges on left"}
+     * Transition: "Subject reaches for handle and pulls door toward camera"
+   - Example (WRONG - FORBIDDEN):
+     * Start objects_state: {"door": "Closed"}
+     * End objects_state: {"door": "Closed"}
+     * Subject action: "Walking through doorway"
+     * Problem: Cannot walk through closed door
+
+4. SUBJECT POSITION CONTINUITY:
+   - Subject's position in end frame MUST be reachable from start position in 8s
+   - If subject moves, specify EXACT distance and direction
+   - Example: "Subject walks 3 steps forward (2 meters) toward window"
+
+5. WHEN TO USE use_end_frame = false:
+   - Action requires >8 seconds to complete naturally
+   - Movement distance >10 meters
+   - Complex multi-stage action (e.g., "cook a meal", "clean entire room")
+   - In these cases, let Veo 3.1 Pro interpolate naturally without end frame constraint
+
+═══════════════════════════════════════════════════════════════
+TASK
+═══════════════════════════════════════════════════════════════
+
+Break down script into {self._min_shots}-{self._max_shots} SHOTS in JSON format.
+
+⚠️ OUTPUT MUST BE VALID JSON with the following structure:
+
+```json
+{{
+  "shots": [
+    {{
+      "shot_number": 1,
+      "scene_id": "scene_a",
+      "subject": {{
+        "description": "A young pianist in elegant black concert dress",
+        "type": "human",
+        "has_subject": true
+      }},
+      "environment": {{
+        "location_type": "backstage",
+        "description": "Intimate dressing room with warm bulb-lit vanity mirrors",
+        "lighting": "Warm 3200K bulb lighting, soft shadows",
+        "atmosphere": "Quiet, contemplative"
+      }},
+      "subject_environment_relationship": "Subject seated at vanity, facing mirror, 1 meter from mirror surface",
+      "duration": {{
+        "total_seconds": 8,
+        "pacing": "slow",
+        "action_count": 1
+      }},
+      "camera": {{
+        "optical_rig": "35mm f/1.8, shallow depth of field",
+        "tri_axis_movement": "Slow dolly-in from 3m to 2m, slight pan right 5°",
+        "start_offset": "10% left of subject + 5% above + 2° dutch",
+        "movement_rhythm": "Imperceptible drift → subtle float → soft rest",
+        "subject_camera_sync": "Subject looks down 0.2s → Camera drifts to follow gaze"
+      }},
+      "narrative_intent": "Establish protagonist's pre-performance anxiety and introspection",
+      "visual_description": "Pianist sitting at vanity, gazing at reflection, hands resting on lap, soft breathing visible",
+      "frames": {{
+        "start": {{
+          "intention": "Capture quiet moment of self-reflection before performance",
+          "subject_action": "Sitting upright on chair, both hands resting on lap, neutral expression gazing at mirror reflection",
+          "objects_state": {{
+            "mirror": "Reflecting subject's face, warm bulb lights on",
+            "chair": "Subject seated, upright posture",
+            "vanity_table": "Makeup items scattered on surface"
+          }}
+        }},
+        "end": {{
+          "intention": "Subject's expression shifts to determination",
+          "subject_action": "Sitting upright on chair, both hands still on lap, slight smile forming, eyes focused",
+          "objects_state": {{
+            "mirror": "Still reflecting subject, same lighting",
+            "chair": "Subject still seated, posture unchanged",
+            "vanity_table": "Items unchanged"
+          }}
+        }}
+      }},
+      "reference_anchor": "Mirror reflection creates visual depth",
+      "sound_design": "Ambient room tone, soft breathing, distant muffled applause",
+      "directors_note": "Emphasize intimacy and vulnerability before public performance",
+      "shot_type": "static",
+      "use_end_frame": true,
+      "transition_description": "Subject's expression gradually shifts from neutral contemplation to subtle confident smile over 8 seconds"
+    }},
+    {{
+      "shot_number": 2,
+      "scene_id": "scene_b",
+      ...
+    }}
+  ],
+  "metadata": {{
+    "total_shots": 9,
+    "complexity": "medium",
+    "pacing_distribution": {{
+      "slow": 2,
+      "medium": 5,
+      "fast": 2
+    }}
+  }}
+}}
+```
+
+CRITICAL JSON REQUIREMENTS:
+1. ALL field names in English
+2. ALL values in English
+3. Valid JSON syntax (proper quotes, commas, brackets)
+4. No trailing commas
+5. Escape special characters properly
+6. shot_number starts from 1
+7. scene_id MUST be from pre-defined scenes
+8. duration.pacing: "slow", "medium", or "fast"
+9. subject.has_subject: true or false
+10. shot_type: "static" or "dynamic"
+11. use_end_frame: true or false
+12. objects_state: Include ALL objects that change or are interacted with
+13. If use_end_frame is false, frames.end can be null or omitted
+
+⚠️ MANDATORY VERIFICATION CHECKLIST (Check BEFORE outputting each shot):
+
+For EVERY shot where use_end_frame = true, verify:
+
+□ PHYSICAL REACHABILITY:
+  - Can the action complete in 8 seconds at natural speed?
+  - Is the movement distance reasonable (<10 meters)?
+  - Does the action require only 1-2 steps, not complex sequences?
+
+□ CAUSAL LOGIC:
+  - Is end frame state a logical result of start frame state?
+  - Does transition_description explain HOW the change happens?
+  - Are there any impossible state changes (e.g., door closes behind subject who hasn't entered)?
+
+□ OBJECT STATE CONSISTENCY:
+  - Are ALL objects in start.objects_state also in end.objects_state?
+  - Do object state changes follow physical rules (doors rotate on hinges, not teleport)?
+  - If object doesn't change, is state identical in start and end?
+
+□ SUBJECT POSITION CONTINUITY:
+  - Can subject reach end position from start position in 8 seconds?
+  - Is movement direction and distance specified clearly?
+  - No teleportation or impossible jumps?
+
+□ TRANSITION DESCRIPTION ACCURACY:
+  - Does it match the difference between start and end frames?
+  - Does it specify exact actions (not vague like "moves naturally")?
+  - Is it achievable in 8 seconds?
+
+If ANY checkbox fails, either:
+- Simplify the action to make it achievable in 8 seconds, OR
+- Set use_end_frame = false and let Veo interpolate naturally
+
+OBJECT STATE SPECIFICATION:
+- For EVERY object mentioned in visual_description or transition_description
+- Specify initial state in frames.start.objects_state
+- Specify final state in frames.end.objects_state (if use_end_frame = true)
+- Use the object behavior rules defined above
+
+SUBJECT ACTION SPECIFICATION:
+- Follow the detailed pose specification rules above
+- Include: body pose + hand/arm position + facial expression + items held
+- Be specific and complete - no vague descriptions
+
+OUTPUT: Pure JSON only, no markdown code blocks, no explanations.
+"""
+
+    def _build_breakdown_message(self, full_script: FullScript, scene_definitions: List[SceneDefinition] = None) -> str:
+        """构建拆解消息 - v7.3.1 JSON 格式输出"""
+
+        # 构建场景列表
+        scene_list_str = ""
+        if scene_definitions:
+            scenes = [f"{s.scene_id} ({s.scene_name})" for s in scene_definitions]
+            scene_list_str = f"\nAVAILABLE SCENE IDs: {', '.join(scenes)}\n"
+
+        return f"""Break down the following script into {self._min_shots}-{self._max_shots} SHOTS based on content complexity.
+
+SCRIPT:
+---
+{full_script.content}
+---
+
+THEME: {full_script.theme}
+STYLE: {full_script.visual_style if full_script.visual_style else 'Professional cinematic'}
+{scene_list_str}
+
+⚠️ DYNAMIC SHOT COUNT (v7.1):
+- Choose shot count based on content complexity:
+  - Simple actions: {self._min_shots}-7 shots
+  - Medium complexity: 7-9 shots
+  - Complex narratives: 9-{self._max_shots} shots
+
+⚠️ RHYTHM CONTROL (v6.5):
+- All videos are 8 seconds (Veo 3.1 fixed duration)
+- Control rhythm through CONTENT DENSITY in Visual Description
+- Duration pacing: "slow", "medium", or "fast"
+
+RECOMMENDED RHYTHM PATTERN (adjust based on shot count):
+- First ~20%: slow/medium (Establishing, set the mood)
+- Middle ~60%: medium/fast (Development, climax)
+- Final ~20%: medium/slow (Resolution, emotional landing)
+
+⚠️ SMART END FRAME CONTROL (v7.3):
+- For each shot, decide shot_type ("static" or "dynamic")
+- Decide use_end_frame (true or false) based on change magnitude
+- If use_end_frame = true, write transition_description (8s achievable)
+- Ensure logical consistency: actions must complete properly
+
+⚠️ DETAILED POSE & OBJECT STATE (v7.3.1):
+- Specify complete subject pose: body + hands + expression + items
+- Specify state of ALL objects that change or are interacted with
+- Follow object behavior rules (doors, windows, chairs, etc.)
+
+OUTPUT: Valid JSON format as specified in the system prompt.
+⚠️ CRITICAL: Output PURE JSON ONLY - no markdown code blocks, no explanations, no extra text.
+Start directly with {{ and end with }}.
+
+Begin now.
+"""

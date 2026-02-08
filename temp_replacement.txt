@@ -1,0 +1,27 @@
+⚠️ RHYTHM CONTROL (v6.5):
+- All videos are 8 seconds (Veo 3.1 fixed duration)
+- Control rhythm through CONTENT DENSITY in Visual Description
+- Duration pacing: "slow", "medium", or "fast"
+
+RECOMMENDED RHYTHM PATTERN (adjust based on shot count):
+- First ~20%: slow/medium (Establishing, set the mood)
+- Middle ~60%: medium/fast (Development, climax)
+- Final ~20%: medium/slow (Resolution, emotional landing)
+
+⚠️ SMART END FRAME CONTROL (v7.3):
+- For each shot, decide shot_type ("static" or "dynamic")
+- Decide use_end_frame (true or false) based on change magnitude
+- If use_end_frame = true, write transition_description (8s achievable)
+- Ensure logical consistency: actions must complete properly
+
+⚠️ DETAILED POSE & OBJECT STATE (v7.3.1):
+- Specify complete subject pose: body + hands + expression + items
+- Specify state of ALL objects that change or are interacted with
+- Follow object behavior rules (doors, windows, chairs, etc.)
+
+OUTPUT: Valid JSON format as specified in the system prompt.
+⚠️ CRITICAL: Output PURE JSON ONLY - no markdown code blocks, no explanations, no extra text.
+Start directly with {{ and end with }}.
+
+Begin now.
+"""

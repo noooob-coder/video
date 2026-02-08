@@ -285,11 +285,14 @@ class CompleteFrameAgent(BaseAgent):
             # 获取对应的场景参考
             scene_ref = self._get_scene_reference(shot)
 
+            # v7.3: 优先使用多角色四视图，回退到单角色四视图
+            four_view_ref = getattr(self.ctx, 'multi_character_four_view', None) or self.ctx.four_view
+
             # 生成首帧
             start_frame = generator._generate_start_frame(
                 shot=shot,
                 shot_index=i,
-                four_view=self.ctx.four_view,
+                four_view=four_view_ref,
                 scene_reference=scene_ref,
                 visual_style=self.ctx.style_enforcement
             )
@@ -300,7 +303,7 @@ class CompleteFrameAgent(BaseAgent):
                 end_frame = generator._generate_end_frame(
                     shot=shot,
                     shot_index=i,
-                    four_view=self.ctx.four_view,
+                    four_view=four_view_ref,
                     scene_reference=scene_ref,
                     visual_style=self.ctx.style_enforcement
                 )
