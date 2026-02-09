@@ -13,7 +13,7 @@ from langchain_core.messages import SystemMessage, HumanMessage
 from ...interfaces import IGenerator, ILLMProvider, IScriptParser
 from ...models import Script, ReviewStatus
 from ...core import PromptManager, LangChainLLMProvider, ConfigManager
-from .script_parser import ChineseScriptParser
+from .script_parser import SmartScriptParser
 
 
 class ScriptGenerator(IGenerator):
@@ -34,7 +34,7 @@ class ScriptGenerator(IGenerator):
             script_parser: 剧本解析器（可选）
         """
         self._llm_provider = llm_provider or LangChainLLMProvider("script_generator")
-        self._script_parser = script_parser or ChineseScriptParser()
+        self._script_parser = script_parser or SmartScriptParser()
         self._prompt_manager = PromptManager()
 
         # 加载分镜数量配置

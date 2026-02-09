@@ -27,102 +27,307 @@ from langchain_core.messages import SystemMessage, HumanMessage
 from ..interfaces import IGenerator, ILLMProvider, IScriptParser
 from ..models import Script, FullScript, ReviewStatus, SceneDefinition
 from ..core import PromptManager, LangChainLLMProvider, ConfigManager
-from .stage3_script.json_script_parser import JSONScriptParser
+from .stage3_script.script_parser import SmartScriptParser
 
 
 # ============================================================
-# Handshake Method 验证规则 (v7.3.2)
+# Handshake Method 验证规则 (v7.3.3 - Intelligent Reasoning)
 # 基于 Kling, Runway Gen-3/4, Veo 3 最佳实践
+# 升级为智能推理模式，让 LLM 自主推导适用规则
 # ============================================================
 
 HANDSHAKE_METHOD_RULES = """
-⚠️⚠️⚠️ HANDSHAKE METHOD - MANDATORY VERIFICATION ⚠️⚠️⚠️
+⚠️⚠️⚠️ HANDSHAKE METHOD - INTELLIGENT VERIFICATION ⚠️⚠️⚠️
 
-For EVERY shot with start + end frames, verify the "handshake":
+For EVERY shot with start + end frames, you MUST perform intelligent verification.
+This is NOT a checklist to blindly follow - you must THINK and REASON.
 
-START FRAME → TRANSITION DESCRIPTION → END FRAME
+═══════════════════════════════════════════════════════════════
+STEP 1: ANALYZE THE CONTEXT (Think First!)
+═══════════════════════════════════════════════════════════════
 
-The three must form a LOGICAL CLOSED LOOP with no gaps.
+Before applying any rules, deeply understand the shot:
 
-VERIFICATION CHECKLIST (Check ALL before finalizing shot):
+A. SUBJECT ANALYSIS:
+   - What is the subject? (human, animal, vehicle, robot, object, abstract concept, magical being)
+   - What are its physical capabilities?
+     * Movement: How does it move? (walk, run, fly, swim, roll, teleport, phase)
+     * Speed: What's its typical speed? (slow, medium, fast, instant)
+     * Manipulation: What can it use? (hands, paws, tentacles, telekinesis, tools, nothing)
+     * Constraints: What limits it? (gravity, biology, energy, magic rules, physics)
 
-1. OBJECT STATE CHANGES:
-   □ Every object state change has a CAUSE (who/what did it)?
-   □ The causing ACTION is described in transition_description?
+B. ENVIRONMENT ANALYSIS:
+   - Where is this happening? (land, water, air, space, virtual world, dream)
+   - What physics apply? (Earth gravity, zero-g, cartoon physics, realistic, magical)
+   - What's the medium? (air, water, vacuum, other)
 
-2. SUBJECT POSITION:
-   □ Movement distance ≤ 12 meters (8s walking limit)?
-   □ Path is clear and logical?
+C. GENRE/STYLE ANALYSIS:
+   - What's the genre? (realistic, sci-fi, fantasy, cartoon, horror, documentary)
+   - What rules apply? (strict realism, soft sci-fi, high fantasy, toon physics)
+   - Are there established rules in this world? (magic system, tech level, supernatural)
+
+═══════════════════════════════════════════════════════════════
+STEP 2: DERIVE APPLICABLE CONSTRAINTS (Reason It Out!)
+═══════════════════════════════════════════════════════════════
+
+Based on your analysis, intelligently determine the constraints:
+
+A. MOVEMENT CONSTRAINTS (Calculate based on subject type):
+
+   Realistic Humans:
+   - Walking: ~1.5 m/s → max ~12m in 8s
+   - Running: ~3-5 m/s → max ~24-40m in 8s
+   - Sprinting: ~8-10 m/s → max ~64-80m in 8s
+
+   Animals (vary by species):
+   - Quadrupeds (dog, cat): ~2-8 m/s → max ~16-64m in 8s
+   - Birds flying: ~10-30 m/s → max ~80-240m in 8s
+   - Fish swimming: ~1-5 m/s → max ~8-40m in 8s
+   - Snails: ~0.001 m/s → max ~0.008m in 8s
+
+   Vehicles:
+   - Bicycle: ~5 m/s → max ~40m in 8s
+   - Car (city): ~10-15 m/s → max ~80-120m in 8s
+   - Car (highway): ~30 m/s → max ~240m in 8s
+   - Airplane: ~100-250 m/s → max ~800-2000m in 8s
+
+   Supernatural/Magical:
+   - Teleportation: Instant, but needs explanation (spell, power, tech)
+   - Flying (magical): Variable, but should be consistent with established rules
+   - Phasing: Can pass through objects, but needs explanation
+
+   ⚠️ KEY PRINCIPLE: Don't use fixed numbers - REASON based on what makes sense!
+
+B. MANIPULATION CONSTRAINTS (Think about what's available):
+
+   Humans:
+   - 2 hands, can hold ~2 objects simultaneously
+   - Can use tools to extend capabilities
+   - Can use feet/mouth in emergencies
+
+   Animals:
+   - Primates: 2 hands + 2 feet, very dexterous
+   - Quadrupeds: 4 legs, may use mouth/paws
+   - Birds: 2 wings + 2 talons + beak
+   - Octopus: 8 tentacles, can manipulate 8 objects
+   - Elephants: Trunk + 4 legs
+
+   Robots/Machines:
+   - Variable: 0 to unlimited appendages
+   - May have specialized tools
+
+   Supernatural:
+   - Telekinesis: Can manipulate without touching
+   - Magic: Can affect objects remotely
+   - But still needs explanation of HOW
+
+   ⚠️ KEY PRINCIPLE: Count available manipulators and check if actions are possible!
+
+C. PHYSICS CONSTRAINTS (Understand what laws apply):
+
+   Realistic Physics:
+   - Gravity: Objects fall at ~9.8 m/s²
+   - Support: Objects need support or they fall
+   - Inertia: Moving objects continue moving
+   - Causality: Every change needs a cause
+
+   Cartoon Physics:
+   - Gravity: May be delayed or selective
+   - Support: Objects can float if funny
+   - Inertia: Can stop instantly
+   - Causality: Still needs explanation (even if absurd)
+
+   Magical Physics:
+   - May violate normal physics
+   - But must be CONSISTENT with established magic rules
+   - Still needs explanation (spell, power, artifact)
+
+   Zero-G/Space:
+   - No gravity, objects float
+   - Movement requires propulsion
+   - Inertia is key
+
+   ⚠️ KEY PRINCIPLE: Apply the right physics for the genre, but stay consistent!
+
+D. TIME CONSTRAINTS (Calculate if actions fit in 8 seconds):
+
+   Simple Actions (1-3 seconds each):
+   - Reach for object: ~1s
+   - Grasp object: ~0.5s
+   - Lift object: ~1s
+   - Walk 1 step: ~0.5s
+   - Turn head: ~0.3s
+   - Open door: ~2s
+
+   Complex Actions (3-8 seconds):
+   - Walk across room: ~5-8s
+   - Pick up and examine object: ~4-6s
+   - Open door and enter: ~5-7s
+   - Sit down in chair: ~3-5s
+
+   Very Complex Actions (>8 seconds):
+   - Walk long distance: >8s → SPLIT
+   - Multiple object interactions: >8s → SPLIT
+   - Complex sequences: >8s → SPLIT
+
+   ⚠️ KEY PRINCIPLE: Count actions and estimate time - if tight, simplify or split!
+
+═══════════════════════════════════════════════════════════════
+STEP 3: VERIFY THE HANDSHAKE (Apply Your Reasoning!)
+═══════════════════════════════════════════════════════════════
+
+Now check if START FRAME → TRANSITION → END FRAME forms a logical chain:
+
+1. STATE CHANGES:
+   □ Every object/subject state change has a CAUSE?
+   □ The CAUSE is explained in transition description?
+   □ The cause is CAPABLE of producing the effect?
+
+   Example: Door opens → Who/what opened it? Hand? Wind? Magic? Explain!
+
+2. POSITION CHANGES:
+   □ Movement distance is ACHIEVABLE in 8 seconds given subject's speed?
+   □ Path is CLEAR and LOGICAL (no teleportation unless explained)?
+   □ Subject doesn't pass through solid objects (unless phasing is explained)?
+
+   Example: Human walks 50m → Impossible in 8s at walking speed → SPLIT or make it running!
 
 3. OBJECT INTERACTIONS:
-   □ Which hand is used for each action?
-   □ Pick up → move → put down sequence complete?
+   □ Subject has AVAILABLE manipulators for all actions?
+   □ Manipulators are FREE (not holding other objects)?
+   □ Interaction sequence is COMPLETE (pick up → move → put down)?
+   □ Which specific manipulator is used? (left hand, right hand, tentacle #3, etc.)
 
-4. MULTI-OBJECT COORDINATION:
-   □ Enough hands for all actions? (humans have 2 hands)
-   □ Actions don't conflict in timing?
+   Example: Human opens door while holding 2 objects → Impossible, only 2 hands → SPLIT!
 
-5. PHYSICS LAWS:
-   □ Objects have support (no floating)?
-   □ Gravity applies?
-   □ Doors/windows need force to move?
+4. MULTI-ACTION COORDINATION:
+   □ All actions can happen SIMULTANEOUSLY or SEQUENTIALLY in 8s?
+   □ No conflicting requirements? (can't be in two places at once)
+   □ Timing makes sense? (action A before action B)
 
-6. TIME CONSTRAINT (8 seconds):
-   □ Count actions: 1-2 actions = OK, 3+ actions = consider splitting
-   □ Total time ≤ 8 seconds?
+   Example: Walk to table + pick up cup + walk to window → 3 actions, check if fits in 8s!
 
-HANDSHAKE FAILURE EXAMPLES (FORBIDDEN):
+5. PHYSICS/LOGIC CONSISTENCY:
+   □ Actions obey the ESTABLISHED PHYSICS of this world?
+   □ Causality is maintained? (cause before effect)
+   □ No impossible states? (object can't be in two places)
+   □ Continuity is preserved? (object positions consistent)
 
-Example 1 - Door Entry Logic Failure:
-- Start: "Door open, subject outside"
-- Transition: "Subject enters room"
-- End: "Door closed, subject inside"
-❌ Problem: Door cannot close while entering + Who closed it?
-✓ Solution: Keep door open in end frame OR split into 2 shots
+   Example: Cup on table in start → Cup in hand in end → Transition must explain the transfer!
 
-Example 2 - Object Teleportation:
-- Start: "Subject at door, book on table 5m away"
-- Transition: "Subject walks to center"
-- End: "Subject holding book"
-❌ Problem: Book teleported from table to hand
-✓ Solution: Add "walks to table, picks up book" to transition
+6. GENRE/STYLE CONSISTENCY:
+   □ Actions fit the GENRE conventions?
+   □ Realism level is appropriate?
+   □ Magic/tech is used consistently with established rules?
 
-Example 3 - Impossible Multi-tasking:
-- Start: "Subject at door, both hands holding objects"
-- Transition: "Subject opens door"
-- End: "Inside room, door closed"
-❌ Problem: Both hands occupied, cannot open door
-✓ Solution: Put down one object first OR split shots
+   Example: Realistic drama → No teleportation without explanation!
+   Example: Fantasy → Teleportation OK if magic is established!
 
-HANDSHAKE SUCCESS EXAMPLES (CORRECT):
+═══════════════════════════════════════════════════════════════
+STEP 4: SELF-CORRECT (Fix Problems!)
+═══════════════════════════════════════════════════════════════
 
-Example 1 - Door Opening:
-- Start: "Door closed, subject 1m away, both hands at sides"
-- Transition: "Subject walks 1 step forward, right hand reaches for handle, pulls door open"
-- End: "Door open 30°, subject's right hand on handle"
-✓ All actions explained, time OK, physics OK, logic OK
+If ANY verification fails, you MUST fix it:
 
-Example 2 - Picking Up Object:
-- Start: "Subject at table, both hands at sides, cup on table"
-- Transition: "Subject right hand reaches to cup, grasps handle, lifts to chest"
-- End: "Subject right hand holding cup at chest level"
-✓ All actions explained, time OK, physics OK, logic OK
+OPTION 1: MODIFY TRANSITION DESCRIPTION
+- Add missing explanations
+- Specify which manipulator is used
+- Break down actions into clear steps
+- Add causal connections
 
-DECISION TREE - When to Split Shots:
+OPTION 2: SIMPLIFY THE SHOT
+- Reduce number of actions
+- Shorten movement distance
+- Remove conflicting requirements
+- Make end state closer to start state
 
-1. Action requires >8 seconds? → Split
-2. Involves 3+ independent steps? → Consider splitting
-3. Conflicting hand requirements? → Split
-4. Object state change lacks explanation? → Add explanation OR split
-5. End state seems impossible from start? → Simplify OR split
+OPTION 3: SPLIT INTO MULTIPLE SHOTS
+- If actions require >8 seconds
+- If too many independent steps
+- If conflicting manipulator requirements
+- If end state is too different from start
 
-FINAL INSTRUCTION:
-Before outputting each shot, run through ALL 6 checks.
-If ANY check fails → FIX or SPLIT.
-Only output when handshake succeeds.
+OPTION 4: ADJUST START OR END FRAME
+- Change start frame to make transition easier
+- Change end frame to be more achievable
+- Ensure frames are compatible with transition
 
-Remember: START → TRANSITION → END must form a perfect logical chain.
-No gaps. No jumps. No magic.
+⚠️ CRITICAL: You CANNOT output a shot that fails verification!
+You MUST fix it using one of the above options!
+
+═══════════════════════════════════════════════════════════════
+EXAMPLES: INTELLIGENT REASONING IN ACTION
+═══════════════════════════════════════════════════════════════
+
+Example 1 - Human Opening Door:
+Analysis: Human subject, realistic physics, 2 hands available
+Constraints: Walking ~1.5 m/s, needs 1 hand for door
+Verification:
+- Start: Door closed, human 1m away, hands free ✓
+- Transition: "Walks 1 step (0.5s), right hand reaches for handle (1s), pulls door open (2s)" ✓
+- End: Door open 30°, right hand on handle ✓
+- Time: 0.5 + 1 + 2 = 3.5s < 8s ✓
+- Physics: All actions explained, causality maintained ✓
+Result: PASS - Handshake succeeds!
+
+Example 2 - Octopus Manipulating Multiple Objects:
+Analysis: Octopus subject, underwater, 8 tentacles available
+Constraints: Swimming ~2 m/s, can use all 8 tentacles simultaneously
+Verification:
+- Start: Octopus near coral, 5 shells scattered around ✓
+- Transition: "Extends 5 tentacles simultaneously, grasps 5 shells, brings them together" ✓
+- End: Octopus holding 5 shells in 5 tentacles ✓
+- Time: Simultaneous action ~3s < 8s ✓
+- Physics: Octopus has 8 tentacles, using 5 is possible ✓
+Result: PASS - Handshake succeeds! (Would fail for human with only 2 hands)
+
+Example 3 - Car Driving Long Distance:
+Analysis: Car subject, realistic physics, highway speed
+Constraints: Highway speed ~30 m/s, can travel ~240m in 8s
+Verification:
+- Start: Car at intersection A ✓
+- Transition: "Car accelerates, drives along highway" ✓
+- End: Car at intersection B (500m away) ❌
+- Time: 500m ÷ 30 m/s = 16.7s > 8s ❌
+Result: FAIL - Distance too far!
+Fix: SPLIT into 2 shots OR reduce distance to ~200m
+
+Example 4 - Wizard Teleporting:
+Analysis: Wizard subject, fantasy genre, magic established
+Constraints: Teleportation is instant but requires spell casting
+Verification:
+- Start: Wizard in tower, staff raised ✓
+- Transition: "Chants spell (3s), magical circle appears (1s), vanishes in flash of light (0.5s)" ✓
+- End: Wizard in forest clearing, staff still raised ✓
+- Time: 3 + 1 + 0.5 = 4.5s < 8s ✓
+- Physics: Magic is established, spell casting explained ✓
+Result: PASS - Handshake succeeds! (Teleportation explained by magic)
+
+Example 5 - Door Entry Logic Failure (FORBIDDEN):
+Analysis: Human subject, realistic physics
+Verification:
+- Start: Door open, human outside ✓
+- Transition: "Human enters room" ✓
+- End: Door closed, human inside ❌
+- Problem: Who closed the door? Human's hands are free, but no action described! ❌
+Result: FAIL - Missing causality!
+Fix: Either keep door open in end frame OR add "closes door behind them" to transition
+
+═══════════════════════════════════════════════════════════════
+FINAL INSTRUCTION
+═══════════════════════════════════════════════════════════════
+
+Before outputting EACH shot:
+1. ANALYZE the context (subject, environment, genre)
+2. DERIVE applicable constraints (movement, manipulation, physics, time)
+3. VERIFY the handshake (all 6 checks)
+4. SELF-CORRECT if any check fails
+
+Remember: You are INTELLIGENT. You can REASON. You can ADAPT.
+Don't blindly follow rules - THINK about what makes sense for THIS specific shot!
+
+START → TRANSITION → END must form a perfect logical chain.
+No gaps. No jumps. No magic (unless magic is explained).
 """
 
 
@@ -145,7 +350,7 @@ class BeatBreakdownGenerator(IGenerator):
         """
         # 使用 GPT-5.2（如果可用）
         self._llm_provider = llm_provider or LangChainLLMProvider("script_generator")
-        self._script_parser = script_parser or JSONScriptParser()
+        self._script_parser = script_parser or SmartScriptParser()
         self._prompt_manager = PromptManager()
 
         # 加载分镜数量配置
@@ -220,7 +425,7 @@ class BeatBreakdownGenerator(IGenerator):
         )
 
     def _build_professional_screenwriter_prompt(self, scene_definitions: List[SceneDefinition] = None) -> str:
-        """构建专业编剧系统提示词（英文）- v7.3 智能首尾帧 + 动态分镜 + 内容密度节奏控制版"""
+        """构建专业编剧系统提示词（英文）- v7.3.2 Handshake Method + 智能首尾帧 + 动态分镜"""
 
         # 构建场景定义说明
         scene_section = ""
@@ -283,9 +488,65 @@ THREE CORE PRINCIPLES
 
 3. FINAL STATE FIRST, THEN TECHNICAL CONTROLS
    ❌ "Using 35mm lens, we see a woman" → ✅ "A woman standing in doorway, 35mm at f/2.0, backlit"
+
+{HANDSHAKE_METHOD_RULES}
+
+⚠️ IMPORTANT: The "Transition Description" field is SPECIFICALLY for Handshake Method verification.
+It describes the logical chain: START FRAME → TRANSITION → END FRAME.
+This field is MANDATORY when Use End Frame = Yes, and ensures physical/logical consistency.
 {scene_section}
 ═══════════════════════════════════════════════════════════════
-CONTENT DENSITY RHYTHM CONTROL (v6.5) - CRITICAL
+SMART START/END FRAME CONTROL (v7.3) - CRITICAL
+═══════════════════════════════════════════════════════════════
+
+⚠️ End frames constrain video generation but can cause issues if start/end differ too much.
+You MUST decide for each shot whether to use end frame constraint.
+
+THREE KEY FIELDS (all work together with Handshake Method):
+
+1. Shot Type: "static" or "dynamic"
+   - static: Dialogue, close-up, contemplative, minimal movement
+   - dynamic: Action, movement, significant change, travel
+
+2. Use End Frame: "Yes" or "No"
+   - Yes: Generate end frame to constrain video (for controlled transitions)
+   - No: Only use start frame, let video flow naturally
+
+3. Transition Description: What happens in 8 seconds (ONLY if Use End Frame = Yes)
+   - This is the HANDSHAKE METHOD verification field
+   - Must be achievable in 8 seconds
+   - Must form logical chain: Start Frame Intention → Transition → End Frame Intention
+   - Must pass all 6 Handshake checks (object state, position, interactions, coordination, physics, time)
+   - Format: "[Subject] [action sequence with all steps] [result]"
+   - Example: "Subject walks 2 steps forward, right hand reaches for door handle, pulls door open"
+
+DECISION RULES:
+| Shot Type | Change Magnitude | Use End Frame | Reason |
+|-----------|------------------|---------------|--------|
+| static    | Minimal          | No            | No significant change to constrain |
+| static    | Expression/pose  | Yes           | Subtle change needs control |
+| dynamic   | Small movement   | Yes           | Ensure movement completes properly |
+| dynamic   | Large travel     | No            | Too much change causes weird interpolation |
+| dynamic   | Action sequence  | Yes           | Control action completion |
+
+EXAMPLES:
+| Shot Type | Use End Frame | Transition Description | Handshake Status |
+|-----------|---------------|------------------------|------------------|
+| static    | No            | (empty) | N/A - no end frame |
+| static    | Yes           | Subject's facial muscles gradually relax, expression shifts from neutral to slight smile | ✓ Passes - subtle, achievable |
+| dynamic   | Yes           | Subject walks 3 steps forward (2 meters), approaches chair, turns body, bends knees, sits down | ✓ Passes - all steps explained |
+| dynamic   | No            | (empty) | N/A - too much change for end frame |
+| dynamic   | Yes           | Subject's right hand reaches forward 0.5m to door handle, grasps handle, pulls door open 30 degrees | ✓ Passes - hand specified, distance OK |
+
+⚠️ CRITICAL CONSISTENCY RULES:
+1. If subject is "walking to door", end frame MUST show them at/through door
+2. If subject is "sitting down", end frame MUST show them seated
+3. If action cannot complete in 8s, either simplify or set Use End Frame = No
+4. Transition Description must match Start/End Frame Intentions
+5. ALL Transition Descriptions must pass Handshake Method verification (see above)
+
+═══════════════════════════════════════════════════════════════
+CONTENT DENSITY RHYTHM CONTROL (v6.5)
 ═══════════════════════════════════════════════════════════════
 
 ⚠️ Since Veo 3.1 generates FIXED 8-second videos, rhythm is controlled by CONTENT DENSITY, not duration.
@@ -349,53 +610,6 @@ ANTI-POSED SYSTEM (v6.1) - NATURAL CINEMATOGRAPHY
 PRINCIPLES: Imperfect start, organic rhythm, subject leads camera, reactive discovery.
 
 ═══════════════════════════════════════════════════════════════
-SMART START/END FRAME CONTROL (v7.3) - CRITICAL
-═══════════════════════════════════════════════════════════════
-
-⚠️ End frames constrain video generation but can cause issues if start/end differ too much.
-You MUST decide for each shot whether to use end frame constraint.
-
-THREE NEW FIELDS:
-1. Shot Type: "static" or "dynamic"
-   - static: Dialogue, close-up, contemplative, minimal movement
-   - dynamic: Action, movement, significant change, travel
-
-2. Use End Frame: "Yes" or "No"
-   - Yes: Generate end frame to constrain video (for controlled transitions)
-   - No: Only use start frame, let video flow naturally
-
-3. Transition Description: What happens in 8 seconds (ONLY if Use End Frame = Yes)
-   - Must be achievable in 8 seconds
-   - Must be logically consistent (if walking to door, must reach door)
-   - Format: "[Subject] [action] [result]"
-
-DECISION RULES:
-| Shot Type | Change Magnitude | Use End Frame | Reason |
-|-----------|------------------|---------------|--------|
-| static    | Minimal          | No            | No significant change to constrain |
-| static    | Expression/pose  | Yes           | Subtle change needs control |
-| dynamic   | Small movement   | Yes           | Ensure movement completes properly |
-| dynamic   | Large travel     | No            | Too much change causes weird interpolation |
-| dynamic   | Action sequence  | Yes           | Control action completion |
-
-EXAMPLES:
-| Shot Type | Use End Frame | Transition Description |
-|-----------|---------------|------------------------|
-| static    | No            | (empty) |
-| static    | Yes           | Subject's expression shifts from neutral to slight smile |
-| dynamic   | Yes           | Subject walks 3 steps forward and sits down on chair |
-| dynamic   | No            | (empty - subject running across field, too much change) |
-| dynamic   | Yes           | Subject reaches for door handle and begins to open door |
-
-⚠️ CRITICAL CONSISTENCY RULES:
-1. If subject is "walking to door", end frame MUST show them at/through door
-2. If subject is "sitting down", end frame MUST show them seated
-3. If action cannot complete in 8s, either simplify or set Use End Frame = No
-4. Transition Description must match Start/End Frame Intentions
-
-{HANDSHAKE_METHOD_RULES}
-
-═══════════════════════════════════════════════════════════════
 TASK
 ═══════════════════════════════════════════════════════════════
 
@@ -410,10 +624,12 @@ CRITICAL:
 - Visual Description: MUST match the pacing (fast=3-4 actions, medium=2 actions, slow=1 action)
 - Shot Type: "static" or "dynamic" based on shot content
 - Use End Frame: "Yes" or "No" based on decision rules above
-- Transition Description: ONLY fill if Use End Frame = Yes, describe 8-second achievable change
+- Transition Description: ONLY fill if Use End Frame = Yes, MUST pass Handshake Method verification
 - ALL content in English
 - Subject Action: ONLY physical state, NO environment
 - Subject Camera Sync: "N/A" when Has Subject is "No"
+
+⚠️ BEFORE OUTPUTTING EACH SHOT: Run Handshake Method verification if Use End Frame = Yes.
 """
 
     def _build_breakdown_message(self, full_script: FullScript, scene_definitions: List[SceneDefinition] = None) -> str:

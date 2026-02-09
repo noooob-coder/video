@@ -10,7 +10,7 @@ from ...interfaces import IGenerator, ILLMProvider, IScriptParser
 from ...models import Script, ReviewStatus
 from ...core import PromptManager, LangChainLLMProvider, ConfigManager
 from ...rag import ScriptRetriever
-from .script_parser import ChineseScriptParser
+from .script_parser import SmartScriptParser
 
 
 class ScriptGeneratorWithCRAG(IGenerator):
@@ -33,7 +33,7 @@ class ScriptGeneratorWithCRAG(IGenerator):
             use_crag: 是否使用 CRAG 检索知识
         """
         self._llm_provider = llm_provider or LangChainLLMProvider("script_generator")
-        self._script_parser = script_parser or ChineseScriptParser()
+        self._script_parser = script_parser or SmartScriptParser()
         self._prompt_manager = PromptManager()
         self._use_crag = use_crag
 
