@@ -1,6 +1,11 @@
 """
-临时工具模块（兼容旧代码）
+工具模块 (v7.5.2)
+包含物理约束计算器、状态追踪器等工具
 """
+
+# v7.5.2 新增工具
+from .physics_calculator import PhysicsCalculator, validate_shot_transition
+from .state_tracker import StateTracker
 
 
 class LLMFactory:
@@ -14,3 +19,11 @@ class LLMFactory:
         # 这个方法在新架构中不再使用
         # 旧的reviewer代码可能still引用它，但不会实际调用
         raise NotImplementedError("请使用新的LangChainLLMProvider")
+
+
+__all__ = [
+    'PhysicsCalculator',
+    'validate_shot_transition',
+    'StateTracker',
+    'LLMFactory',  # 保持向后兼容
+]

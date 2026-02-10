@@ -1,18 +1,58 @@
 """
-浓缩版提示词构建器 (v6.5, v7.2 增强, v7.4 有机运动)
+浓缩版提示词构建器 (v6.5, v7.2 增强, v7.4 有机运动, v7.5.2 物理约束)
 保留所有重要信息，但大幅减少冗余文字，降低 payload 大小
 新增：反摆拍系统参数（镜头起始偏移、运镜节奏、主体-镜头同步）
 v6.1 增强：使用具体的 subject_camera_sync 描述替代通用说明
 v6.5 新增：内容密度节奏控制（从 Duration 字段解析 pacing）
 v7.2 新增：角色一致性描述、动作约束、物体交互约束
 v7.4 新增：有机镜头运动（micro-jitters、pauses、breathing rhythm）
+v7.5.2 新增：物理约束规则（运动速度、动作时间、摄像机限制）
 """
 from typing import Optional
+from pathlib import Path
+import yaml
 from ..models import Script
 
 
 class CompactPromptBuilder:
-    """浓缩版提示词构建器"""
+    """浓缩版提示词构建器（v7.5.2 物理约束版）"""
+
+    # v7.5.2: 缓存物理约束配置
+    _physics_constraints_cache = None
+
+    @staticmethod
+    def _load_physics_constraints() -> str:
+        """
+        加载物理约束配置（v7.5.2 压缩版）
+
+        Returns:
+            str: 物理约束提示词
+        """
+        if CompactPromptBuilder._physics_constraints_cache is not None:
+            return CompactPromptBuilder._physics_constraints_cache
+
+        try:
+            # v7.5.2: 使用压缩版配置（从7511字符压缩到约600字符）
+            config_path = Path(__file__).parent.parent.parent / "config" / "physics_constraints_compact.yaml"
+
+            # 如果压缩版不存在，回退到完整版
+            if not config_path.exists():
+                config_path = Path(__file__).parent.parent.parent / "config" / "physics_constraints.yaml"
+
+            if not config_path.exists():
+                return ""
+
+            with open(config_path, 'r', encoding='utf-8') as f:
+                physics_config = yaml.safe_load(f)
+                constraints = physics_config.get('physics_constraints', '')
+
+            # 缓存结果
+            CompactPromptBuilder._physics_constraints_cache = constraints
+            return constraints
+
+        except Exception as e:
+            print(f"    ⚠️ 无法加载物理约束配置: {e}")
+            return ""
 
     @staticmethod
     def build_video_prompt(
@@ -22,12 +62,13 @@ class CompactPromptBuilder:
         is_transition: bool = False
     ) -> str:
         """
-        构建浓缩版视频生成提示词（v7.2 增强版）
+        构建浓缩版视频生成提示词（v7.5.2 物理约束版）
 
         目标：将提示词从 3000+ 字符压缩到 1500 字符以内
         策略：移除冗余说明，保留核心信息
         新增：反摆拍系统参数
         v7.2 新增：角色一致性、动作约束、物体交互约束
+        v7.5.2 新增：物理约束规则
 
         Args:
             shot: 镜头信息（ShotData 对象或 dict）
@@ -39,6 +80,11 @@ class CompactPromptBuilder:
             str: 浓缩版视频生成提示词
         """
         prompt_parts = []
+
+        # v7.5.2: 添加物理约束（在最开头）
+        physics_constraints = CompactPromptBuilder._load_physics_constraints()
+        if physics_constraints:
+            prompt_parts.append(physics_constraints)
 
         # 0. 解析节奏信息（v6.5）
         pacing = CompactPromptBuilder._extract_pacing(shot)
@@ -146,20 +192,16 @@ class CompactPromptBuilder:
         if anti_posed_section:
             prompt_parts.append(anti_posed_section)
 
-        # 12. 质量要求（浓缩版 + 真实风格强制 + 有机运动 v7.4）
+        # 12. 质量要求（v7.5.2 优化版 - 简化输出）
         if is_transition:
             prompt_parts.append(
-                "QUALITY: PHOTOREALISTIC cinematic quality, ORGANIC motion with micro-jitters and brief pauses, natural transition. "
-                "Camera movement should feel HANDHELD/DOCUMENTARY - NOT robotic or AI-smooth. "
-                "Include subtle imperfections: slight hesitations, micro-adjustments, breathing rhythm. "
-                "NO anime/cartoon styles."
+                "QUALITY: Photorealistic cinematic quality with organic motion (micro-jitters, pauses, variable speed). "
+                "Handheld/documentary feel - NOT robotic. NO anime/cartoon styles."
             )
         else:
             prompt_parts.append(
-                "QUALITY: PHOTOREALISTIC cinematic quality, ORGANIC motion with micro-jitters and brief pauses, professional standards. "
-                "Camera movement should feel HANDHELD/DOCUMENTARY - NOT robotic or AI-smooth. "
-                "Include subtle imperfections: slight hesitations, micro-adjustments, breathing rhythm. "
-                "NO anime/cartoon styles."
+                "QUALITY: Photorealistic cinematic quality with organic motion (micro-jitters, pauses, variable speed). "
+                "Handheld/documentary feel - NOT robotic. NO anime/cartoon styles."
             )
 
         # 组合所有部分（使用换行分隔）
@@ -170,7 +212,7 @@ class CompactPromptBuilder:
     @staticmethod
     def _build_character_consistency_section(script: Script) -> str:
         """
-        构建角色一致性描述部分（v7.2 新增）
+        构建角色一致性描述部分（v7.5.2 优化版 - 简化输出）
 
         从 script.four_view 或 script.character_definitions 获取角色描述
         """
@@ -182,8 +224,7 @@ class CompactPromptBuilder:
             if detailed_desc:
                 parts.append("CHARACTER REFERENCE (MUST MAINTAIN CONSISTENCY):")
                 parts.append(detailed_desc)
-                parts.append("CRITICAL: The character's appearance (ethnicity, face, hair, clothing) "
-                           "MUST remain IDENTICAL throughout ALL shots. NO changes allowed.")
+                parts.append("Character appearance must remain identical throughout all shots.")
                 return "\n".join(parts)
 
         # 其次使用多角色四视图
@@ -197,7 +238,7 @@ class CompactPromptBuilder:
                     else:
                         desc = char.appearance if hasattr(char, 'appearance') else str(char)
                     parts.append(f"- {char.name}: {desc}")
-                parts.append("CRITICAL: Each character's appearance MUST remain IDENTICAL throughout ALL shots.")
+                parts.append("Each character's appearance must remain identical throughout all shots.")
                 return "\n".join(parts)
 
         # 最后使用角色定义
@@ -267,7 +308,7 @@ class CompactPromptBuilder:
     @staticmethod
     def _build_anti_posed_section(shot: dict) -> str:
         """
-        构建反摆拍系统参数部分（v6.1 精简版）
+        构建反摆拍系统参数部分（v7.5.2 优化版 - 简化输出）
         """
         # 获取反摆拍字段
         has_subject = CompactPromptBuilder._extract_field(shot, 'has_subject_in_shot')
@@ -301,14 +342,11 @@ class CompactPromptBuilder:
         if has_subject_bool and subject_camera_sync and subject_camera_sync.upper() != "N/A":
             parts.append(f"  Sync: {subject_camera_sync}")
 
-        # 简短执行指令（v7.4 增强：有机运动细节）
-        parts.append("  Style: Handheld/documentary feel, NOT robotic or AI-smooth.")
-        parts.append("  ORGANIC MOTION RULES:")
-        parts.append("    - Include micro-jitters (subtle camera shake)")
-        parts.append("    - Add brief pauses/hesitations during movement")
-        parts.append("    - Vary speed: accelerate → pause → drift → settle")
-        parts.append("    - Breathing rhythm: slight up-down oscillation")
-        parts.append("    - Imperfect framing: don't center perfectly")
+        # v7.5.2: 简化有机运动规则（从5条减少到3条核心点）
+        parts.append("  Style: Handheld/documentary feel with organic imperfections:")
+        parts.append("    • Micro-jitters and brief pauses")
+        parts.append("    • Variable speed (accelerate/pause/drift)")
+        parts.append("    • Imperfect framing (not centered)")
 
         return "\n".join(parts)
 

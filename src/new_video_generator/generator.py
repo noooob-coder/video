@@ -231,6 +231,13 @@ class NewVideoGenerator:
                     should_retry = True
                 elif "服务器负载" in error_msg or "内容过于复杂" in error_msg:
                     should_retry = True
+                # v7.5.2: 添加 reCAPTCHA 和 PERMISSION_DENIED 错误的重试
+                elif "reCAPTCHA" in error_msg or "PERMISSION_DENIED" in error_msg:
+                    should_retry = True
+                    print(f"    ℹ️ 检测到 reCAPTCHA/权限错误，这通常是临时的，将重试...")
+                elif "RATE_LIMIT" in error_msg or "quota" in error_msg.lower():
+                    should_retry = True
+                    print(f"    ℹ️ 检测到速率限制错误，将重试...")
                 
                 print(f"    ⚠️ 镜头{shot_number}生成失败: {e}")
                 
@@ -417,6 +424,12 @@ QUALITY REQUIREMENTS:
         for i, (frame_path, shot) in enumerate(zip(start_frames, shots_to_use)):
             print(f"  Generating video {i+1}/{len(start_frames)}...")
 
+            # v7.3.4: 验证起始帧是否存在
+            if frame_path is None:
+                print(f"    ⚠️ 镜头{i+1}起始帧不存在（生成失败），跳过此镜头")
+                failed_shots.append(i+1)
+                continue
+
             # v7.3: 获取对应的尾帧（智能决定）
             end_frame_path = smart_end_frames[i] if i < len(smart_end_frames) else None
             use_end_frame = getattr(shot, 'use_end_frame', False) if hasattr(shot, 'use_end_frame') else bool(end_frame_path)
@@ -589,6 +602,13 @@ QUALITY REQUIREMENTS:
                     should_retry = True
                 elif "服务器负载" in error_msg or "内容过于复杂" in error_msg:
                     should_retry = True
+                # v7.5.2: 添加 reCAPTCHA 和 PERMISSION_DENIED 错误的重试
+                elif "reCAPTCHA" in error_msg or "PERMISSION_DENIED" in error_msg:
+                    should_retry = True
+                    print(f"    ℹ️ 检测到 reCAPTCHA/权限错误，这通常是临时的，将重试...")
+                elif "RATE_LIMIT" in error_msg or "quota" in error_msg.lower():
+                    should_retry = True
+                    print(f"    ℹ️ 检测到速率限制错误，将重试...")
                 
                 print(f"    ⚠️ 镜头{shot_number}生成失败: {e}")
                 

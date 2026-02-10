@@ -1,10 +1,11 @@
 """
 视频生成 Agent 实现 (v7.0)
 将现有的 Generator 封装为 Agent
-支持多角色四视图生成
+支持多角色正面图生成（v7.5.1 简化版）
 """
 from typing import Any, List, Optional
 import logging
+from pathlib import Path
 
 from .base import BaseAgent
 from .context import AgentContext
@@ -54,16 +55,17 @@ class StyleDecisionAgent(BaseAgent):
 
 
 class FullScriptAgent(BaseAgent):
-    """Stage 1a: 完整剧本生成 Agent（v7.0 支持角色定义）"""
+    """Stage 1a: 完整剧本生成 Agent（v7.3.4 - 风格已在AgentContext中预设）"""
 
     name = "FullScriptAgent"
     description = "使用 CRAG 生成完整叙事剧本、场景定义和角色定义"
     requires_confirmation = True
     confirmation_prompt = "剧本生成完成，是否继续进行镜头拆解？"
-    dependencies = ["StyleDecisionAgent"]
+    dependencies = []  # v7.3.4: 风格已在AgentContext初始化时设置，无需依赖StyleDecisionAgent
 
     async def run(self) -> Any:
         from ..script_generator.full_script_generator import FullScriptGenerator
+        from ..models import CharacterDefinition
 
         generator = FullScriptGenerator(use_crag=True)
 
@@ -79,6 +81,46 @@ class FullScriptAgent(BaseAgent):
         self.ctx.scene_definitions = full_script.scene_definitions if hasattr(full_script, 'scene_definitions') else []
         # v7.0: 保存角色定义
         self.ctx.character_definitions = full_script.character_definitions if hasattr(full_script, 'character_definitions') else []
+
+        # v7.5.2: 临时修复 - 如果没有角色定义，创建一个默认的
+        if not self.ctx.character_definitions or len(self.ctx.character_definitions) == 0:
+            self.log_info("⚠️ 未找到角色定义，创建默认角色以确保生成角色参考图")
+
+            # 从主题中推断角色信息
+            theme_lower = self.ctx.theme.lower()
+
+            # 简单的角色推断
+            if "女" in self.ctx.theme or "woman" in theme_lower or "female" in theme_lower or "girl" in theme_lower:
+                gender = "female"
+                name = "Sarah"
+                appearance = "170cm tall, slender build, long dark hair, fair skin, elegant features, natural expression"
+                clothing = "elegant performance dress, heels"
+            elif "男" in self.ctx.theme or "man" in theme_lower or "male" in theme_lower or "boy" in theme_lower:
+                gender = "male"
+                name = "James"
+                appearance = "180cm tall, athletic build, short dark hair, confident posture, natural expression"
+                clothing = "formal suit, dress shoes"
+            else:
+                # 默认创建一个中性角色
+                gender = "female"
+                name = "Alex"
+                appearance = "175cm tall, average build, shoulder-length hair, neutral features, natural expression"
+                clothing = "casual professional attire"
+
+            default_char = CharacterDefinition(
+                character_id="char_a",
+                name=name,
+                role="main",
+                gender=gender,
+                age="28",
+                appearance=appearance,
+                clothing=clothing,
+                distinctive_features="natural, photorealistic appearance"
+            )
+
+            self.ctx.character_definitions = [default_char]
+            self.log_info(f"  ✓ 创建默认角色: {name} ({gender}, 28岁)")
+            self.log_info(f"    外观: {appearance}")
 
         self.log_info(f"生成剧本: {len(full_script.content) if hasattr(full_script, 'content') else 0} 字")
         self.log_info(f"定义场景: {len(self.ctx.scene_definitions)} 个")
@@ -198,27 +240,27 @@ class SceneGeneratorAgent(BaseAgent):
 
 
 class FourViewAgent(BaseAgent):
-    """Stage 4: 四视图生成 Agent（v7.0 支持多角色）"""
+    """Stage 4: 角色正面图生成 Agent（v7.5.1 简化为只生成正面图）"""
 
     name = "FourViewAgent"
-    description = "为每个角色生成四视图参考（前/左/右/后）"
+    description = "为每个角色生成正面参考图"
     requires_confirmation = False
     dependencies = ["BeatBreakdownAgent"]
 
     async def run(self) -> Any:
-        # v7.0: 优先使用多角色四视图生成器
+        # v7.5.1: 优先使用多角色正面图生成器
         if self.ctx.character_definitions and len(self.ctx.character_definitions) > 0:
-            return await self._generate_multi_character_four_views()
+            return await self._generate_multi_character_front_views()
         else:
-            return await self._generate_single_subject_four_view()
+            return await self._generate_single_subject_front_view()
 
-    async def _generate_multi_character_four_views(self) -> Any:
-        """为多个角色生成四视图"""
+    async def _generate_multi_character_front_views(self) -> Any:
+        """为多个角色生成正面图"""
         from ..multi_character_generator import MultiCharacterFourViewGenerator
 
         generator = MultiCharacterFourViewGenerator()
 
-        # 为所有角色生成四视图
+        # 为所有角色生成正面图
         multi_char_four_view = generator.generate(
             character_definitions=self.ctx.character_definitions,
             style_enforcement=self.ctx.style_enforcement
@@ -227,21 +269,21 @@ class FourViewAgent(BaseAgent):
         # 保存到上下文
         self.ctx.multi_character_four_view = multi_char_four_view
 
-        self.log_info(f"生成 {len(self.ctx.character_definitions)} 个角色的四视图")
+        self.log_info(f"生成 {len(self.ctx.character_definitions)} 个角色的正面图")
         return multi_char_four_view
 
-    async def _generate_single_subject_four_view(self) -> Any:
-        """为单一主体生成四视图（兼容旧版）"""
+    async def _generate_single_subject_front_view(self) -> Any:
+        """为单一主体生成正面图（兼容旧版）"""
         from ..four_view_generator import FourViewGenerator
 
-        # 检查是否需要生成四视图
+        # 检查是否需要生成正面图
         if not self.ctx.subject_analysis or not getattr(self.ctx.subject_analysis, 'needs_consistency', True):
-            self.log_info("无需生成四视图（无主体或不需要一致性）")
+            self.log_info("无需生成正面图（无主体或不需要一致性）")
             return None
 
         generator = FourViewGenerator()
 
-        # 生成四视图
+        # 生成正面图
         four_view = generator.generate_with_style_and_rig(
             subject_description=getattr(self.ctx.subject_analysis, 'description', ''),
             subject_analysis=self.ctx.subject_analysis,
@@ -251,12 +293,12 @@ class FourViewAgent(BaseAgent):
         # 保存到上下文
         self.ctx.four_view = four_view
 
-        self.log_info("单主体四视图生成完成")
+        self.log_info("单主体正面图生成完成")
         return four_view
 
 
 class CompleteFrameAgent(BaseAgent):
-    """Stage 5: 完整帧生成 Agent（v7.3 智能首尾帧）"""
+    """Stage 5: 完整帧生成 Agent（v7.5.2 多候选帧选择）"""
 
     name = "CompleteFrameAgent"
     description = "为每个镜头生成完整的起始帧（根据需要生成尾帧）"
@@ -266,8 +308,15 @@ class CompleteFrameAgent(BaseAgent):
 
     async def run(self) -> Any:
         from ..complete_frame_generator import CompleteFrameGenerator
+        from ..complete_frame_generator.frame_selector import FrameSelector
+        from ..core.config_manager import ConfigManager
 
         generator = CompleteFrameGenerator()
+
+        # 创建帧选择器（使用 GPT-5.2）
+        config = ConfigManager()
+        llm_provider = config.get_llm_provider('text_generation')
+        frame_selector = FrameSelector(llm_provider)
 
         complete_frames = []
         shots = self.ctx.script.shots if hasattr(self.ctx.script, 'shots') else []
@@ -276,6 +325,7 @@ class CompleteFrameAgent(BaseAgent):
         # 统计需要尾帧的镜头
         end_frame_count = sum(1 for shot in shots if getattr(shot, 'use_end_frame', False))
         self.log_info(f"镜头总数: {total}, 需要尾帧: {end_frame_count}")
+        self.log_info("v7.5.2: 使用多候选帧生成 + GPT-5.2 智能选择")
 
         for i, shot in enumerate(shots):
             use_end_frame = getattr(shot, 'use_end_frame', False)
@@ -288,25 +338,80 @@ class CompleteFrameAgent(BaseAgent):
             # v7.3: 优先使用多角色四视图，回退到单角色四视图
             four_view_ref = getattr(self.ctx, 'multi_character_four_view', None) or self.ctx.four_view
 
-            # 生成首帧
-            start_frame = generator._generate_start_frame(
+            # v7.5.2: 生成3个候选首帧
+            print(f"    镜头 {i+1}: 生成首帧候选...")
+            start_frame_candidates = generator._generate_start_frame_candidates(
                 shot=shot,
                 shot_index=i,
+                num_candidates=3,
                 four_view=four_view_ref,
                 scene_reference=scene_ref,
                 visual_style=self.ctx.style_enforcement
             )
 
-            # v7.3: 根据 use_end_frame 决定是否生成尾帧
-            end_frame = None
-            if use_end_frame:
-                end_frame = generator._generate_end_frame(
+            # 如果生成失败，回退到单帧生成
+            if not start_frame_candidates:
+                self.log_warning(f"镜头 {i+1} 候选帧生成失败，回退到单帧生成")
+                start_frame = generator._generate_start_frame(
                     shot=shot,
                     shot_index=i,
                     four_view=four_view_ref,
                     scene_reference=scene_ref,
                     visual_style=self.ctx.style_enforcement
                 )
+            else:
+                # v7.5.2: 使用 GPT-5.2 选择最佳首帧
+                print(f"    镜头 {i+1}: 选择最佳首帧...")
+                reference_info = {
+                    'has_four_view': four_view_ref is not None,
+                    'has_scene_reference': scene_ref is not None,
+                    'scene_name': getattr(scene_ref, 'scene_name', 'Unknown') if scene_ref else None
+                }
+                start_frame, reasoning = frame_selector.select_best_start_frame(
+                    candidate_paths=start_frame_candidates,
+                    shot=shot,
+                    shot_index=i,
+                    reference_info=reference_info
+                )
+                print(f"      ✓ 选中: {Path(start_frame).name}")
+                print(f"      理由: {reasoning}")
+
+            # v7.3: 根据 use_end_frame 决定是否生成尾帧
+            end_frame = None
+            if use_end_frame:
+                # v7.5.2: 生成3个候选尾帧
+                print(f"    镜头 {i+1}: 生成尾帧候选...")
+                end_frame_candidates = generator._generate_end_frame_candidates(
+                    shot=shot,
+                    shot_index=i,
+                    num_candidates=3,
+                    four_view=four_view_ref,
+                    scene_reference=scene_ref,
+                    visual_style=self.ctx.style_enforcement
+                )
+
+                # 如果生成失败，回退到单帧生成
+                if not end_frame_candidates:
+                    self.log_warning(f"镜头 {i+1} 尾帧候选生成失败，回退到单帧生成")
+                    end_frame = generator._generate_end_frame(
+                        shot=shot,
+                        shot_index=i,
+                        four_view=four_view_ref,
+                        scene_reference=scene_ref,
+                        visual_style=self.ctx.style_enforcement
+                    )
+                else:
+                    # v7.5.2: 使用 GPT-5.2 选择最佳尾帧
+                    print(f"    镜头 {i+1}: 选择最佳尾帧...")
+                    end_frame, reasoning = frame_selector.select_best_end_frame(
+                        candidate_paths=end_frame_candidates,
+                        shot=shot,
+                        shot_index=i,
+                        start_frame_path=start_frame,
+                        reference_info=reference_info
+                    )
+                    print(f"      ✓ 选中: {Path(end_frame).name}")
+                    print(f"      理由: {reasoning}")
 
             complete_frames.append((start_frame, end_frame))
 

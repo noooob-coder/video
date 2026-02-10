@@ -188,57 +188,87 @@ class SceneGenerator(IGenerator):
         script: Script,
         visual_style: Optional[str]
     ) -> str:
-        """基于场景定义构建提示词 (v7.3 使用 background_people 字段)"""
+        """基于场景定义构建提示词 (v7.5 使用智能背景元素)"""
+        from src.models import ElementImportance
 
         key_elements = "\n".join([f"   - {elem}" for elem in scene_def.key_elements]) if scene_def.key_elements else "   - Props appropriate for the scene"
 
-        # v7.3: 直接使用场景定义中的 background_people 字段
-        background_people = getattr(scene_def, 'background_people', 'NONE') or 'NONE'
-        has_background_people = background_people.upper() != 'NONE' and background_people.strip() != ''
+        # v7.5: 使用智能背景元素系统
+        elements_section = ""
+        if scene_def.has_background_elements():
+            # 按重要性分组
+            critical_elements = [e for e in scene_def.background_elements if e.importance == ElementImportance.CRITICAL]
+            high_elements = [e for e in scene_def.background_elements if e.importance == ElementImportance.HIGH]
+            medium_elements = [e for e in scene_def.background_elements if e.importance == ElementImportance.MEDIUM]
 
-        # 根据 background_people 字段决定人物规则
-        if has_background_people:
-            people_rules = f"""
+            if critical_elements:
+                elements_section += """
 ═══════════════════════════════════════════════════════════════
-⚠️ BACKGROUND PEOPLE REQUIREMENTS (from scene definition)
+⚠️⚠️⚠️ CRITICAL ELEMENTS (MUST BE VISIBLE) ⚠️⚠️⚠️
 ═══════════════════════════════════════════════════════════════
 
-This scene REQUIRES background people as specified:
-BACKGROUND: {background_people}
+These elements define the scene's identity and MUST be clearly visible:
 
-1. INCLUDE BACKGROUND PEOPLE AS DESCRIBED:
-   ✓ Show background people matching the description above
-   ✓ Background people should be slightly out of focus (depth of field)
-   ✓ They should appear natural and appropriate for the setting
-   ✓ Determine the appropriate NUMBER based on the scene size and context
+"""
+                for elem in critical_elements:
+                    elements_section += f"""
+{elem.category.upper()}: {elem.description}
+→ WHY CRITICAL: {elem.reasoning}
+→ CONSISTENCY: {elem.consistency.value}
+→ This element MUST be prominent and clear in the generated image
+"""
 
-2. FOREGROUND RULES:
-   ❌ NO main characters or protagonists in the frame
-   ❌ NO close-up people in the foreground
-   ✓ Keep foreground/main area clear for subject insertion later
+            if high_elements:
+                elements_section += """
+═══════════════════════════════════════════════════════════════
+⚠️ HIGH IMPORTANCE ELEMENTS
+═══════════════════════════════════════════════════════════════
 
-3. CONSISTENCY IS CRITICAL:
-   ✓ This background arrangement will be the REFERENCE for all shots
-   ✓ Same general density, positioning, and attire style must be maintained
+"""
+                for elem in high_elements:
+                    elements_section += f"{elem.category}: {elem.description}\n"
+
+            if medium_elements:
+                elements_section += """
+MEDIUM IMPORTANCE ELEMENTS (Add atmosphere):
+
+"""
+                for elem in medium_elements:
+                    elements_section += f"{elem.category}: {elem.description}\n"
+
+            elements_section += """
+⚠️ CONSISTENCY RULES:
+1. These elements will appear in ALL shots of this scene
+2. Maintain consistent appearance, position, and state
+3. Prioritize CRITICAL elements - they must be prominent
+4. NO main characters or protagonists in the frame
+5. Keep foreground clear for subject insertion later
 """
         else:
-            people_rules = """
+            # 向后兼容：如果没有智能元素，使用旧的 background_people 字段
+            background_people = getattr(scene_def, 'background_people', 'NONE') or 'NONE'
+            has_background_people = background_people.upper() != 'NONE' and background_people.strip() != ''
+
+            if has_background_people:
+                elements_section = f"""
+═══════════════════════════════════════════════════════════════
+⚠️ BACKGROUND PEOPLE REQUIREMENTS
+═══════════════════════════════════════════════════════════════
+
+BACKGROUND: {background_people}
+
+1. INCLUDE BACKGROUND PEOPLE AS DESCRIBED
+2. NO main characters in the frame
+3. Keep foreground clear for subject insertion
+"""
+            else:
+                elements_section = """
 ═══════════════════════════════════════════════════════════════
 ⚠️⚠️⚠️ NO BACKGROUND PEOPLE IN THIS SCENE ⚠️⚠️⚠️
 ═══════════════════════════════════════════════════════════════
 
-This scene is defined as having NO background people (BACKGROUND: NONE).
-
-1. ABSOLUTELY NO PEOPLE:
-   ❌ NO humans, people, persons, figures, silhouettes
-   ❌ NO body parts (hands, feet, faces, shadows of people)
-   ❌ NO crowds, audiences, groups, bystanders
-   ❌ NO implied recent presence (steaming coffee, moving curtains)
-
-2. PURE ENVIRONMENT ONLY:
-   ✓ Show ONLY the location/setting/environment
-   ✓ Include architectural elements, furniture, props
-   ✓ Capture the atmosphere of an empty space
+ABSOLUTELY NO PEOPLE in this scene.
+Show ONLY the location/setting/environment.
 """
 
         return f"""Generate a SCENE REFERENCE IMAGE for visual consistency.
@@ -246,6 +276,7 @@ This scene is defined as having NO background people (BACKGROUND: NONE).
 STORY THEME: {script.theme}
 
 SCENE: {scene_def.scene_name}
+SCENE IDENTITY: {scene_def.scene_identity or 'General scene'}
 LOCATION TYPE: {scene_def.location_type}
 DESCRIPTION: {scene_def.description}
 ATMOSPHERE: {scene_def.atmosphere or 'Professional cinematic'}
@@ -253,6 +284,8 @@ LIGHTING: {scene_def.lighting or 'Cinematic lighting'}
 
 KEY ELEMENTS TO INCLUDE:
 {key_elements}
+
+{elements_section}
 
 ═══════════════════════════════════════════════════════════════
 ⚠️ MANDATORY STYLE: PHOTOREALISTIC ONLY
@@ -262,7 +295,7 @@ REQUIRED: Realistic textures, natural lighting,
 photographic quality, cinema-grade rendering.
 
 ❌ NO anime, cartoon, illustrated, or stylized aesthetics.
-{people_rules}
+{elements_section}
 ═══════════════════════════════════════════════════════════════
 COMPOSITION & QUALITY
 ═══════════════════════════════════════════════════════════════

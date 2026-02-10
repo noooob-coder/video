@@ -47,9 +47,9 @@ __all__ = [
 
 def create_default_pipeline():
     """
-    创建默认的视频生成流水线 (v7.0)
+    创建默认的视频生成流水线 (v7.3.4)
 
-    流水线支持多角色四视图生成：
+    流水线固定为写实+电影级风格，支持多角色四视图生成：
     - FullScriptAgent 生成角色定义
     - FourViewAgent 为每个角色生成四视图
 
@@ -57,9 +57,6 @@ def create_default_pipeline():
         list: Agent 类列表，支持并行执行
     """
     return [
-        # Stage 0: 风格决策
-        StyleDecisionAgent,
-
         # Stage 1a: 完整剧本 + 场景定义 + 角色定义
         FullScriptAgent,
 

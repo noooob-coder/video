@@ -1,15 +1,40 @@
 """
-节拍拆解器（Stage 1b）- v7.3 智能首尾帧 + 动态分镜 + 内容密度节奏控制
+节拍拆解器（Stage 1b）- v7.5.2 物理约束验证 + v7.5 智能背景元素 + v7.3.4 强制首尾帧 + 动态分镜 + 内容密度节奏控制
 将完整剧本拆解成动态数量的分镜（5-12个，根据内容复杂度）
 每个镜头分配 scene_id，对应 Stage 1a 定义的场景
 
-v7.3 新增：智能首尾帧控制
-- 新增 Shot Type 字段：static（静态/对话/特写）或 dynamic（动作/移动/变化）
-- 新增 Use End Frame 字段：是否使用尾帧约束
-- 新增 Transition Description 字段：首尾帧过渡描述（8秒内可完成的变化）
-- LLM 根据镜头类型和变化幅度决定是否使用尾帧
+v7.5.2 新增：物理约束验证（立即生效）
+- 集成 PhysicsCalculator 进行精确的物理合理性验证
+- 验证运动速度是否在8秒内可完成
+- 验证动作序列时间是否充足
+- 自动提取距离和动作信息进行验证
+- 提供详细的物理验证反馈
 
-v7.1 新增：动态分镜数量
+v7.5 新增：智能背景元素验证
+- Handshake Method 新增第 10 步：智能背景元素验证
+- 验证 CRITICAL 元素在所有镜头中的存在性
+- 验证元素状态一致性（static/dynamic/evolving）
+- 验证一致性级别（must-match/should-match/can-vary）
+- 自动修正缺失的关键元素
+
+v7.3.4 特性：强制首尾帧控制
+- 所有镜头都使用首尾帧约束（Use End Frame = Yes）
+- 确保精确控制每个状态变化
+- 解决门的状态不一致、人物方向错误等问题
+- 增强对象状态追踪（门的角度、人物朝向、道具位置）
+- 增强方向一致性验证
+
+v7.3.3 特性：Handshake Method v2 智能推理验证
+- 4步推理框架：分析上下文 → 推导约束 → 验证握手 → 自我修正
+- 支持所有主体类型（人类、动物、车辆、机器人、魔法生物等）
+- 智能物理约束推导（现实、卡通、魔法物理）
+
+v7.3 特性：智能首尾帧控制（已被 v7.3.4 强制首尾帧取代）
+- Shot Type 字段：static（静态/对话/特写）或 dynamic（动作/移动/变化）
+- Use End Frame 字段：现在所有镜头都是 Yes
+- Transition Description 字段：首尾帧过渡描述（8秒内可完成的变化）
+
+v7.1 特性：动态分镜数量
 - 移除固定9分镜限制，改为根据内容复杂度动态生成
 - 分镜数量范围：5-12个（可配置）
 - 简单场景：5-7个分镜
@@ -28,6 +53,7 @@ from ..interfaces import IGenerator, ILLMProvider, IScriptParser
 from ..models import Script, FullScript, ReviewStatus, SceneDefinition
 from ..core import PromptManager, LangChainLLMProvider, ConfigManager
 from .stage3_script.script_parser import SmartScriptParser
+from ..utils import PhysicsCalculator  # v7.5.2: 物理约束验证
 
 
 # ============================================================
@@ -223,6 +249,153 @@ Now check if START FRAME → TRANSITION → END FRAME forms a logical chain:
    Example: Realistic drama → No teleportation without explanation!
    Example: Fantasy → Teleportation OK if magic is established!
 
+7. OBJECT STATE TRACKING (v7.3.4 CRITICAL):
+   □ Are door angles explicitly specified? (0°=closed, 45°=half-open, 90°=open)
+   □ Are people positions and facing directions specified?
+   □ Are prop locations and states tracked?
+   □ Is there continuity from previous shot's end frame?
+
+   ⚠️ CRITICAL: Track object states across ALL shots:
+   - If door is 45° open in shot 2 end frame, it MUST be 45° open in shot 3 start frame
+   - If person is facing audience in shot 4 end frame, they MUST be facing audience in shot 5 start frame
+   - No sudden state changes without explanation
+
+   Example:
+   Shot 2 End: Door at 45° (half-open), person's hand on handle
+   Shot 3 Start: Door at 45° (half-open), person stepping through
+   ✓ Consistent state transition
+
+8. DIRECTION CONSISTENCY (v7.3.4 CRITICAL):
+   □ Is the subject's facing direction explicitly specified?
+   □ Does the direction make logical sense for the action?
+   □ Is there continuity from previous shot?
+   □ If person turns, is the turn explained in transition?
+
+   ⚠️ DIRECTION SPECIFICATION RULES:
+   - Always use clear directional terms: "facing audience", "facing door", "facing camera", "facing left/right"
+   - CRITICAL DISTINCTION: Separate "character's facing direction" from "camera angle"
+     * Character's facing direction = where the character is looking (facing audience, facing door, etc.)
+     * Camera angle = where the camera is positioned (frontal view, back view, side view, etc.)
+   - Character's facing direction should remain consistent across shots (unless they turn)
+   - Camera angle CAN change between shots (this is normal cinematography)
+   - Don't suddenly reverse character's facing direction without explanation
+
+   ⚠️ CINEMATOGRAPHY TIP - CAMERA ANGLE CHANGES:
+   - You can (and should) CUT to different camera angles for visual variety
+   - The character's FACING DIRECTION stays consistent, but CAMERA ANGLE changes
+
+   Example 1 - Character walking forward:
+   Shot N End: Character walking forward toward stage (away from backstage), back view from camera
+   Shot N+1 Start: CUT to frontal stage view, character still walking forward toward stage (now toward camera)
+   ✓ Character's direction consistent: walking toward stage in both shots
+   ✓ Camera angle changed: back view → frontal view
+
+   Example 2 - Character facing audience:
+   Shot N End: Character at stage center, facing audience, side view from camera
+   Shot N+1 Start: CUT to frontal view, character still facing audience (now facing camera directly)
+   ✓ Character's direction consistent: facing audience in both shots
+   ✓ Camera angle changed: side view → frontal view
+
+   Example:
+   Shot 4 End: Person at stage right, facing audience, waving
+   Shot 5 Start: Person at stage right, facing audience, hand raised
+   Shot 5 Transition: Person lowers hand, bends forward to bow toward audience
+   ✓ Direction consistent throughout
+
+   Example with camera angle change:
+   Shot 4 End: Person exits backstage door, walking forward (away from camera)
+   Shot 5 Start: CUT to frontal stage view, person entering stage from backstage, walking forward (toward camera/audience)
+   ✓ Direction consistent: person continues walking forward, camera angle changed
+
+   ✗ WRONG: Person exits stage facing audience → Person bows to backstage
+   ✓ RIGHT: Person exits stage facing audience → Person bows to audience
+
+9. BACKGROUND CONSISTENCY (v7.3.4 CRITICAL):
+   □ Are background people/objects consistent with scene definition?
+   □ Do they match the scene's background_people field?
+   □ Do they appear/disappear logically?
+
+   ⚠️ BACKGROUND CONSISTENCY RULE:
+   - If a scene is defined with background people, ALL shots in that scene MUST show them
+   - Background people should be visible in EVERY frame of that scene
+   - They should NOT suddenly appear or disappear
+
+   Example:
+   Scene: Theater with ~50 seated audience (from scene definition)
+   Shot 1 in this scene: Audience visible in background ✓
+   Shot 2 in this scene: Audience visible in background ✓
+   Shot 3 in this scene: Audience visible in background ✓
+   ✗ WRONG: Audience suddenly appears in shot 3
+   ✓ RIGHT: Audience visible in all shots of this scene
+
+10. INTELLIGENT BACKGROUND ELEMENTS (v7.5 NEW):
+   □ Are all CRITICAL importance elements present in EVERY shot of the same scene?
+   □ Are HIGH importance elements present and visible?
+   □ Are element states consistent or logically evolving?
+   □ Do consistency levels match element importance?
+
+   ⚠️ INTELLIGENT ELEMENT VERIFICATION PROCESS:
+
+   A. IDENTIFY CRITICAL ELEMENTS:
+      - Check scene definition for elements with importance="critical"
+      - These MUST appear in ALL shots of this scene
+      - Example: Theater scene → audience_001 (critical) MUST be in all shots
+
+   B. VERIFY PRESENCE:
+      For each shot in the scene:
+      ✓ Are all CRITICAL elements mentioned or implied in the shot description?
+      ✓ Are HIGH importance elements present and visible?
+      ✓ Are MEDIUM elements present if space allows?
+
+      Example:
+      Scene: Theater Stage
+      Critical Element: audience_001 (people, ~50 seated audience, must-match)
+
+      Shot 1: "Performer walks onto stage, audience watching"
+      ✓ PASS - Audience mentioned
+
+      Shot 2: "Performer sings at center stage"
+      ✗ FAIL - Audience not mentioned
+      → FIX: "Performer sings at center stage, audience watching attentively"
+
+   C. VERIFY STATE CONSISTENCY:
+      For STATIC elements: Do they remain unchanged across shots?
+      For DYNAMIC elements: Are state changes specified in transition?
+      For EVOLVING elements: Is the evolution gradual and logical?
+
+      Example:
+      Element: door_001 (state_type="dynamic")
+      State changes: {shot_01: "closed", shot_02: "opening", shot_03: "closed"}
+
+      Shot 1 End: Door closed (0°)
+      Shot 2 Start: Door closed (0°) ✓
+      Shot 2 End: Door half-open (45°) ✓
+      Shot 3 Start: Door half-open (45°) ✓
+      Shot 3 End: Door closed (0°) ✓
+
+   D. VERIFY CONSISTENCY LEVELS:
+      MUST-MATCH: Exact count and state maintained across all shots
+      SHOULD-MATCH: General consistency (±10% variation acceptable)
+      CAN-VARY: General presence maintained, details can change
+
+      Example:
+      Element: audience_001 (consistency="must-match")
+      → All shots must show ~50 audience members (not 20, not 100)
+
+      Element: background_chatter_002 (consistency="can-vary")
+      → Number of people chatting can vary (3-8 people OK)
+
+   E. SELF-CORRECTION FOR MISSING ELEMENTS:
+      If CRITICAL elements are missing from any shot:
+      1. Add them to the shot's Visual Description
+      2. Ensure they're visible in Start/End Frame Intentions
+      3. Update Transition Description if element state changes
+      4. Verify element appears in ALL shots of the same scene
+
+      Example Fix:
+      BEFORE: "Performer sings at center stage"
+      AFTER: "Performer sings at center stage, ~50 audience members watching attentively from theater seats"
+
 ═══════════════════════════════════════════════════════════════
 STEP 4: SELF-CORRECT (Fix Problems!)
 ═══════════════════════════════════════════════════════════════
@@ -353,6 +526,9 @@ class BeatBreakdownGenerator(IGenerator):
         self._script_parser = script_parser or SmartScriptParser()
         self._prompt_manager = PromptManager()
 
+        # v7.5.2: 初始化物理约束计算器
+        self._physics_calculator = PhysicsCalculator()
+
         # 加载分镜数量配置
         self._config_manager = ConfigManager()
         shot_config = self._config_manager.get("shot_generation", {})
@@ -361,7 +537,7 @@ class BeatBreakdownGenerator(IGenerator):
         self._default_shots = shot_config.get("default_shots", None)
 
         print(f"  {self._llm_provider.get_model_info()}")
-        print(f"  ✓ 节拍拆解器初始化完成（动态分镜: {self._min_shots}-{self._max_shots}个）")
+        print(f"  ✓ 节拍拆解器初始化完成（动态分镜: {self._min_shots}-{self._max_shots}个，物理验证: 已启用）")
 
     def generate(self, full_script: FullScript) -> Script:
         """
@@ -407,6 +583,40 @@ class BeatBreakdownGenerator(IGenerator):
             scene_ids_used = set(shot.scene_id for shot in shots if shot.scene_id)
             if scene_ids_used:
                 print(f"    场景分配: {scene_ids_used}")
+
+            # v7.5.2: 物理约束验证
+            print(f"  🔍 开始物理约束验证...")
+            physics_issues_count = 0
+            for i, shot in enumerate(shots):
+                # 提取过渡描述
+                transition_desc = getattr(shot, 'transition_description', '')
+                if not transition_desc:
+                    continue
+
+                # 使用物理计算器验证
+                distance = self._physics_calculator.estimate_distance_from_description(transition_desc)
+                actions = self._physics_calculator.extract_actions_from_description(transition_desc)
+
+                if distance or actions:
+                    is_valid, issues = self._physics_calculator.validate_transition(
+                        start_description=getattr(shot, 'start_subject_action', ''),
+                        end_description=getattr(shot, 'end_subject_action', ''),
+                        duration=8.0,
+                        distance=distance,
+                        actions=actions
+                    )
+
+                    if not is_valid:
+                        physics_issues_count += 1
+                        print(f"    ⚠️ 镜头 {i+1} 物理验证警告:")
+                        for issue in issues:
+                            print(f"       - {issue}")
+
+            if physics_issues_count == 0:
+                print(f"  ✅ 物理验证通过：所有镜头符合物理规律")
+            else:
+                print(f"  ⚠️ 物理验证完成：{physics_issues_count}/{len(shots)} 个镜头有警告（建议检查）")
+
         except Exception as e:
             print(f"  ⚠️  结构化镜头解析失败，使用文本描述: {e}")
 
@@ -496,11 +706,15 @@ It describes the logical chain: START FRAME → TRANSITION → END FRAME.
 This field is MANDATORY when Use End Frame = Yes, and ensures physical/logical consistency.
 {scene_section}
 ═══════════════════════════════════════════════════════════════
-SMART START/END FRAME CONTROL (v7.3) - CRITICAL
+MANDATORY START/END FRAME CONTROL (v7.3.4) - CRITICAL
 ═══════════════════════════════════════════════════════════════
 
-⚠️ End frames constrain video generation but can cause issues if start/end differ too much.
-You MUST decide for each shot whether to use end frame constraint.
+⚠️ CRITICAL CHANGE: ALL SHOTS NOW REQUIRE END FRAMES
+
+For EVERY shot, you MUST:
+1. Define a clear START FRAME state
+2. Define a clear END FRAME state
+3. Ensure the transition is achievable in 8 seconds
 
 THREE KEY FIELDS (all work together with Handshake Method):
 
@@ -508,42 +722,89 @@ THREE KEY FIELDS (all work together with Handshake Method):
    - static: Dialogue, close-up, contemplative, minimal movement
    - dynamic: Action, movement, significant change, travel
 
-2. Use End Frame: "Yes" or "No"
-   - Yes: Generate end frame to constrain video (for controlled transitions)
-   - No: Only use start frame, let video flow naturally
+2. Use End Frame: ALWAYS "Yes" for ALL shots (v7.3.4)
+   - This ensures precise control over every state change
+   - Solves issues with door states, character directions, and object positions
 
-3. Transition Description: What happens in 8 seconds (ONLY if Use End Frame = Yes)
+3. Transition Description: What happens in 8 seconds (MANDATORY for ALL shots)
    - This is the HANDSHAKE METHOD verification field
    - Must be achievable in 8 seconds
    - Must form logical chain: Start Frame Intention → Transition → End Frame Intention
-   - Must pass all 6 Handshake checks (object state, position, interactions, coordination, physics, time)
+   - Must pass all 9 Handshake checks (including object state, direction, background consistency)
    - Format: "[Subject] [action sequence with all steps] [result]"
-   - Example: "Subject walks 2 steps forward, right hand reaches for door handle, pulls door open"
-
-DECISION RULES:
-| Shot Type | Change Magnitude | Use End Frame | Reason |
-|-----------|------------------|---------------|--------|
-| static    | Minimal          | No            | No significant change to constrain |
-| static    | Expression/pose  | Yes           | Subtle change needs control |
-| dynamic   | Small movement   | Yes           | Ensure movement completes properly |
-| dynamic   | Large travel     | No            | Too much change causes weird interpolation |
-| dynamic   | Action sequence  | Yes           | Control action completion |
+   - Example: "Subject walks 2 steps forward, right hand reaches for door handle, pulls door open 30 degrees"
 
 EXAMPLES:
-| Shot Type | Use End Frame | Transition Description | Handshake Status |
-|-----------|---------------|------------------------|------------------|
-| static    | No            | (empty) | N/A - no end frame |
-| static    | Yes           | Subject's facial muscles gradually relax, expression shifts from neutral to slight smile | ✓ Passes - subtle, achievable |
-| dynamic   | Yes           | Subject walks 3 steps forward (2 meters), approaches chair, turns body, bends knees, sits down | ✓ Passes - all steps explained |
-| dynamic   | No            | (empty) | N/A - too much change for end frame |
-| dynamic   | Yes           | Subject's right hand reaches forward 0.5m to door handle, grasps handle, pulls door open 30 degrees | ✓ Passes - hand specified, distance OK |
 
-⚠️ CRITICAL CONSISTENCY RULES:
-1. If subject is "walking to door", end frame MUST show them at/through door
-2. If subject is "sitting down", end frame MUST show them seated
-3. If action cannot complete in 8s, either simplify or set Use End Frame = No
-4. Transition Description must match Start/End Frame Intentions
-5. ALL Transition Descriptions must pass Handshake Method verification (see above)
+Shot 1 (Person approaching door):
+- Start: Person standing 3 meters from closed door (0°), facing it
+- End: Person standing at door, hand on handle, door still closed (0°)
+- Transition: Person walks forward 3 meters (4 steps, ~3s), reaches out right hand to door handle (~1s)
+- Use End Frame: Yes
+- Shot Type: dynamic
+
+Shot 2 (Opening door):
+- Start: Person at closed door (0°), right hand on handle, facing door
+- End: Person stepping through half-open door (45°), right hand still on handle
+- Transition: Person pushes door open with right hand (2s), door swings to 45°, person steps forward through doorway (2s)
+- Use End Frame: Yes
+- Shot Type: dynamic
+
+Shot 3 (Inside room):
+- Start: Person entering through half-open door (45°) from hallway, facing into room
+- End: Person fully inside room, door closing behind them (10° from closed), facing into room
+- Transition: Person completes entry step (1s), releases door handle, door swings closed naturally to 10° (3s)
+- Use End Frame: Yes
+- Shot Type: dynamic
+
+Shot 4 (Camera angle change example - Backstage to Stage):
+- Start: Person exits backstage door, walking forward toward stage (back view from camera), door at 0° behind them
+- End: CUT to frontal stage view, person entering stage from backstage, still walking forward toward stage (frontal view from camera)
+- Transition: Person continues walking forward 3 steps (~2s), crosses threshold from backstage to stage
+- Use End Frame: Yes
+- Shot Type: dynamic
+- Note: Character's facing direction consistent (walking toward stage), camera angle changed (back view → frontal view)
+
+⚠️ OBJECT STATE CONSISTENCY (v7.3.4):
+- Doors: Track exact angle (closed=0°, half-open=45°, open=90°)
+- People: Track exact position and facing direction
+- Props: Track exact location and state
+- End frame of shot N MUST match start frame of shot N+1
+
+⚠️ DIRECTION CONSISTENCY (v7.3.4):
+- Always specify which direction people are facing
+- Use compass directions or relative positions (facing audience, facing stage, facing door)
+- Ensure logical progression (don't suddenly reverse direction)
+- If person exits facing X, they enter next shot facing X
+
+⚠️ CINEMATOGRAPHY TIP - SHOT TRANSITIONS (v7.3.4):
+CRITICAL DISTINCTION: Separate "character's facing direction" from "camera angle"
+- Character's facing direction = where the character is looking (e.g., "facing audience", "facing door")
+- Camera angle = where the camera is positioned (e.g., "frontal view", "back view", "side view")
+
+When transitioning between shots:
+- Character's FACING DIRECTION should remain consistent (unless they turn)
+- Camera ANGLE can (and should) change for visual variety
+
+Examples:
+✓ GOOD: Shot N: Character exits backstage, walking toward stage (back view from camera)
+        Shot N+1: CUT to frontal stage view, character enters stage, still walking toward stage (frontal view from camera)
+        → Character's direction consistent: walking toward stage
+        → Camera angle changed: back view → frontal view
+
+✓ GOOD: Shot N: Character at stage center, facing audience (side view from camera)
+        Shot N+1: CUT to frontal view, character still facing audience (frontal view from camera)
+        → Character's direction consistent: facing audience
+        → Camera angle changed: side view → frontal view
+
+✗ WRONG: Shot N: Character facing audience
+         Shot N+1: Character suddenly facing backstage (no turn explained)
+         → Character's direction changed without explanation
+
+⚠️ BACKGROUND CONSISTENCY (v7.3.4):
+- If scene has background people (from scene definition), ALL shots in that scene MUST show them
+- Background elements should NOT suddenly appear or disappear
+- Maintain consistent background density across shots in same scene
 
 ═══════════════════════════════════════════════════════════════
 CONTENT DENSITY RHYTHM CONTROL (v6.5)
@@ -623,17 +884,17 @@ CRITICAL:
 - Duration: Format "8s-fast", "8s-medium", or "8s-slow" (controls content density)
 - Visual Description: MUST match the pacing (fast=3-4 actions, medium=2 actions, slow=1 action)
 - Shot Type: "static" or "dynamic" based on shot content
-- Use End Frame: "Yes" or "No" based on decision rules above
-- Transition Description: ONLY fill if Use End Frame = Yes, MUST pass Handshake Method verification
+- Use End Frame: ALWAYS "Yes" for ALL shots (v7.3.4 mandatory)
+- Transition Description: MANDATORY for ALL shots, MUST pass Handshake Method verification (all 9 checks)
 - ALL content in English
 - Subject Action: ONLY physical state, NO environment
 - Subject Camera Sync: "N/A" when Has Subject is "No"
 
-⚠️ BEFORE OUTPUTTING EACH SHOT: Run Handshake Method verification if Use End Frame = Yes.
+⚠️ BEFORE OUTPUTTING EACH SHOT: Run Handshake Method verification (all 9 checks including object state, direction, background consistency).
 """
 
     def _build_breakdown_message(self, full_script: FullScript, scene_definitions: List[SceneDefinition] = None) -> str:
-        """构建拆解消息 - v7.3 智能首尾帧 + 动态分镜 + 内容密度节奏控制版"""
+        """构建拆解消息 - v7.3.4 强制首尾帧 + 动态分镜 + 内容密度节奏控制版"""
 
         # 构建场景列表说明
         scene_info = ""
@@ -668,18 +929,21 @@ RECOMMENDED RHYTHM PATTERN (adjust based on shot count):
 - Middle ~60%: medium/fast (Development, climax)
 - Final ~20%: medium/slow (Resolution, emotional landing)
 
-⚠️ SMART END FRAME CONTROL (v7.3):
+⚠️ MANDATORY END FRAME CONTROL (v7.3.4):
+- ALL shots MUST use Use End Frame = Yes (no exceptions)
 - For each shot, decide Shot Type (static/dynamic)
-- Decide Use End Frame (Yes/No) based on change magnitude
-- If Use End Frame = Yes, write Transition Description (8s achievable)
+- Write Transition Description for ALL shots (8s achievable, must pass all 9 Handshake checks)
 - Ensure logical consistency: actions must complete properly
+- Track object states (door angles, facing directions, prop positions)
+- Maintain direction consistency (if person exits facing X, they enter next shot facing X)
+- Maintain background consistency (if scene has background people, show them in ALL shots)
 
 OUTPUT: Markdown table with 24 columns, {self._min_shots}-{self._max_shots} rows.
 
 | No. | Scene ID | Subject | Environment | Subject-Environment Relationship | Duration | Optical Rig | Tri-Axis Movement | Narrative Intent | Visual Description | Start Frame Intention | End Frame Intention | Start Subject Action | End Subject Action | Reference Anchor | Sound Design | Director's Note | Has Subject | Camera Start Offset | Movement Rhythm | Subject Camera Sync | Shot Type | Use End Frame | Transition Description |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | scene_a | ... | ... | ... | 8s-slow | ... | ... | ... | [1 action/static observation] | ... | ... | ... | ... | ... | ... | ... | Yes/No | ... | ... | .../N/A | static/dynamic | Yes/No | (if Yes: describe 8s change) |
-| 2 | scene_a | ... | ... | ... | 8s-medium | ... | ... | ... | [2 sequential actions] | ... | ... | ... | ... | ... | ... | ... | Yes/No | ... | ... | .../N/A | static/dynamic | Yes/No | (if Yes: describe 8s change) |
+| 1 | scene_a | ... | ... | ... | 8s-slow | ... | ... | ... | [1 action/static observation] | ... | ... | ... | ... | ... | ... | ... | Yes/No | ... | ... | .../N/A | static/dynamic | Yes | [MANDATORY: describe 8s change with all details] |
+| 2 | scene_a | ... | ... | ... | 8s-medium | ... | ... | ... | [2 sequential actions] | ... | ... | ... | ... | ... | ... | ... | Yes/No | ... | ... | .../N/A | static/dynamic | Yes | [MANDATORY: describe 8s change with all details] |
 | ... |
 
 Begin now.

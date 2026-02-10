@@ -18,17 +18,94 @@ class ReviewStatus(str, Enum):
 # Hero Frame Pipeline 核心模型
 # ===========================================
 
+# v7.5 新增：智能背景元素系统
+class ElementImportance(str, Enum):
+    """元素重要性级别（v7.5）"""
+    CRITICAL = "critical"    # 定义场景身份的元素（如剧场观众）
+    HIGH = "high"           # 视觉上突出的元素
+    MEDIUM = "medium"       # 增加氛围的元素
+    LOW = "low"            # 次要细节
+
+
+class ConsistencyLevel(str, Enum):
+    """一致性要求级别（v7.5）"""
+    MUST_MATCH = "must-match"      # 必须完全一致（数量、位置、状态）
+    SHOULD_MATCH = "should-match"  # 应该一致（允许 ±10% 变化）
+    CAN_VARY = "can-vary"          # 可以变化（如移动的人群）
+
+
+class ElementState(str, Enum):
+    """元素状态类型（v7.5）"""
+    STATIC = "static"      # 静态不变
+    DYNAMIC = "dynamic"    # 动态变化（需要追踪状态）
+    EVOLVING = "evolving"  # 渐进演化（如光线变化）
+
+
+class BackgroundElement(BaseModel):
+    """智能背景元素定义（v7.5）"""
+    element_id: str = Field(..., description="元素唯一ID（如 'audience_001', 'hologram_001'）")
+    category: str = Field(..., description="元素类别（自动生成，不限于预定义类别）")
+    description: str = Field(..., description="详细描述（数量 + 外观 + 状态）")
+
+    # 智能评估字段
+    importance: ElementImportance = Field(..., description="重要性级别（自动评估）")
+    consistency: ConsistencyLevel = Field(..., description="一致性要求（自动确定）")
+    state_type: ElementState = Field(default=ElementState.STATIC, description="状态类型")
+
+    # 状态追踪（用于动态元素）
+    state_changes: Optional[Dict[str, str]] = Field(
+        default=None,
+        description="状态变化映射 {shot_id: state_description}"
+    )
+
+    # 推理过程
+    reasoning: str = Field(..., description="为什么这个元素重要？为什么需要这个一致性级别？")
+
+    # 位置信息（可选）
+    spatial_info: Optional[str] = Field(default=None, description="位置描述（如 'background left', 'foreground center'）")
+
+
 class SceneDefinition(BaseModel):
-    """场景定义（v6.3 新增，v7.3 增强）- 在剧本生成阶段定义"""
+    """场景定义（v6.3 新增，v7.5 智能增强）- 在剧本生成阶段定义"""
     scene_id: str = Field(..., description="场景ID（如 'scene_a', 'scene_b'）")
     scene_name: str = Field(..., description="场景名称（如 '剧院后台', '舞台中央'）")
     location_type: str = Field(..., description="场所类型（如 'backstage', 'stage', 'street'）")
     description: str = Field(..., description="场景详细描述")
     atmosphere: str = Field(default="", description="氛围描述")
     lighting: str = Field(default="", description="光照描述")
-    key_elements: List[str] = Field(default_factory=list, description="关键元素/道具")
-    # v7.3 新增：背景人物设定
-    background_people: str = Field(default="NONE", description="背景人物设定（如 'NONE', '~50 seated audience in formal attire', '~10 office workers at desks'）")
+
+    # v7.5 新增：智能背景元素系统
+    background_elements: List['BackgroundElement'] = Field(
+        default_factory=list,
+        description="智能分析生成的背景元素列表"
+    )
+
+    # v7.5 新增：场景分析元数据
+    scene_identity: str = Field(default="", description="场景的核心身份（如 'theater performance', 'sci-fi lab'）")
+    narrative_role: str = Field(default="", description="场景在叙事中的作用")
+
+    # 向后兼容字段（deprecated）
+    key_elements: List[str] = Field(default_factory=list, description="[Deprecated v7.5] 使用 background_elements 代替")
+    background_people: str = Field(default="NONE", description="[Deprecated v7.5] 使用 background_elements 代替")
+
+    def has_background_elements(self) -> bool:
+        """检查是否有背景元素（v7.5）"""
+        return len(self.background_elements) > 0
+
+    def get_critical_elements(self) -> List['BackgroundElement']:
+        """获取所有 CRITICAL 重要性的元素（v7.5）"""
+        return [e for e in self.background_elements if e.importance == ElementImportance.CRITICAL]
+
+    def get_background_summary(self) -> str:
+        """获取背景元素摘要（用于日志输出）（v7.5）"""
+        if not self.background_elements:
+            return "NONE"
+
+        summary_parts = []
+        for elem in self.background_elements:
+            summary_parts.append(f"[{elem.importance.value}] {elem.category}: {elem.description[:50]}...")
+
+        return "\n      ".join(summary_parts)
 
 
 class CharacterDefinition(BaseModel):

@@ -51,6 +51,8 @@ class AgentContext:
     Agent 共享上下文
 
     所有 Agent 通过此上下文共享数据、通信和状态
+
+    v7.3.4: 工作流固定为写实+电影级风格，不再需要风格选择
     """
     # 项目基本信息
     project_id: str = field(default_factory=lambda: str(uuid.uuid4()))
@@ -68,9 +70,10 @@ class AgentContext:
     agent_results: Dict[str, Any] = field(default_factory=dict)
     agent_errors: Dict[str, str] = field(default_factory=dict)
 
-    # 共享数据 - Stage 0
+    # 共享数据 - 风格（v7.3.4: 固定为写实+电影级）
     visual_style: Optional[Any] = None  # VisualStyle
     style_enforcement: str = ""
+    style_manager: Optional[Any] = None  # StyleManager
 
     # 共享数据 - Stage 1a
     full_script: Optional[Any] = None  # FullScript
@@ -108,6 +111,24 @@ class AgentContext:
 
     # 用户反馈队列
     _feedback_queue: asyncio.Queue = field(default_factory=asyncio.Queue)
+
+    def __post_init__(self):
+        """初始化后自动设置写实+电影级风格"""
+        from ..core.style_manager import StyleManager, VisualStyle, StyleDecision
+
+        # 创建StyleManager并设置为写实风格
+        style_manager = StyleManager()
+        style_decision = StyleDecision(
+            style=VisualStyle.PHOTOREALISTIC,
+            confidence=1.0,
+            reason="工作流固定为写实+电影级风格"
+        )
+        style_manager._style_decision = style_decision
+
+        # 设置到上下文
+        self.visual_style = VisualStyle.PHOTOREALISTIC
+        self.style_enforcement = style_manager.get_style_enforcement_text()
+        self.style_manager = style_manager
 
     def get_status(self, agent_name: str) -> AgentStatus:
         """获取 Agent 状态"""

@@ -1,0 +1,226 @@
+# 物理约束提示词 (v7.5.2)
+# 用于视频生成时的物理规则约束
+
+physics_constraints: |
+  ═══════════════════════════════════════════════════════════════
+  ⚠️⚠️⚠️ CRITICAL PHYSICS RULES (MUST FOLLOW) ⚠️⚠️⚠️
+  ═══════════════════════════════════════════════════════════════
+
+  These physics rules are MANDATORY for all video generation.
+  Violating these rules will result in unrealistic, "AI-looking" videos.
+
+  1. GRAVITY AND WEIGHT
+  ─────────────────────────────────────────────────────────────────
+  ✓ All objects MUST obey gravity unless supported
+  ✓ Falling objects accelerate at ~9.8 m/s²
+  ✓ Objects cannot float without physical support or explanation
+  ✓ Heavy objects move slower than light objects when pushed
+  ✓ Objects fall straight down (not sideways) unless thrown
+
+  ❌ FORBIDDEN:
+  ✗ Objects floating in mid-air
+  ✗ Objects falling upward
+  ✗ Objects hovering without support
+
+  2. MOMENTUM AND INERTIA
+  ─────────────────────────────────────────────────────────────────
+  ✓ Moving objects cannot instantly stop (need deceleration)
+  ✓ Stationary objects cannot instantly start moving (need acceleration)
+  ✓ Direction changes require deceleration → turn → acceleration
+  ✓ Heavier objects have more momentum (harder to stop/start)
+  ✓ Fast-moving objects need more distance to stop
+
+  ❌ FORBIDDEN:
+  ✗ Instant stops or starts
+  ✗ Instant direction changes (90° turns at full speed)
+  ✗ Objects moving without visible force
+
+  3. HUMAN MOVEMENT PHYSICS
+  ─────────────────────────────────────────────────────────────────
+  SPEED LIMITS (8-second duration):
+  ✓ Walking: ~1.5 m/s (max 12 meters in 8 seconds)
+  ✓ Jogging: ~3.0 m/s (max 24 meters in 8 seconds)
+  ✓ Running: ~5.0 m/s (max 40 meters in 8 seconds)
+  ✓ Sprinting: ~10.0 m/s (max 80 meters in 8 seconds)
+
+  BODY MECHANICS:
+  ✓ Limbs move naturally (no unnatural bending or twisting)
+  ✓ Joints bend in correct directions only
+  ✓ Arms swing opposite to legs when walking/running
+  ✓ Body leans forward when accelerating
+  ✓ Body leans back when decelerating
+
+  POSTURE TRANSITIONS:
+  ✓ Sitting → Standing: ~2 seconds
+  ✓ Standing → Sitting: ~2 seconds
+  ✓ Lying → Sitting: ~3 seconds
+  ✓ Kneeling → Standing: ~2.5 seconds
+
+  ❌ FORBIDDEN:
+  ✗ Teleportation or instant position changes
+  ✗ Moving faster than physically possible
+  ✗ Limbs bending in impossible directions
+  ✗ Instant posture changes (sitting → standing in 0.1s)
+  ✗ Unnatural hand gestures (peace signs, thumbs up without context)
+
+  4. OBJECT INTERACTION PHYSICS
+  ─────────────────────────────────────────────────────────────────
+  DOORS:
+  ✓ Doors rotate on hinges (0° = closed, 45° = half-open, 90° = fully open)
+  ✓ Opening/closing takes ~1.5 seconds
+  ✓ Doors cannot pass through walls or other objects
+  ✓ Door state must be explicitly tracked (0°/45°/90°)
+
+  WINDOWS:
+  ✓ Windows slide or swing open (depending on type)
+  ✓ Opening/closing takes ~2 seconds
+  ✓ Glass remains transparent
+
+  PROPS AND OBJECTS:
+  ✓ Objects cannot pass through solid surfaces
+  ✓ Picking up object: ~1 second
+  ✓ Putting down object: ~1 second
+  ✓ Objects maintain their position unless moved
+  ✓ Objects fall if not supported
+
+  ❌ FORBIDDEN:
+  ✗ Doors sliding instead of rotating
+  ✗ Objects passing through walls
+  ✗ Objects changing position without interaction
+  ✗ Instant object state changes
+
+  5. TEMPORAL CONSISTENCY
+  ─────────────────────────────────────────────────────────────────
+  ✓ All actions must complete within available time (8 seconds)
+  ✓ No time jumps or skips
+  ✓ Smooth, continuous motion throughout
+  ✓ Action sequence must be achievable in real-time
+
+  TIME BUDGET CALCULATION:
+  - Movement time = distance / speed
+  - Action time = sum of all action durations
+  - Total time = movement time + action time
+  - Total time MUST be ≤ 8 seconds
+
+  EXAMPLE (VALID):
+  - Walk 3 meters (3m / 1.5m/s = 2s)
+  - Open door (1.5s)
+  - Walk through (1m / 1.5m/s = 0.7s)
+  - Total: 4.2s ✓ (within 8s limit)
+
+  EXAMPLE (INVALID):
+  - Walk 10 meters (10m / 1.5m/s = 6.7s)
+  - Open door (1.5s)
+  - Walk through (1m / 1.5m/s = 0.7s)
+  - Total: 8.9s ✗ (exceeds 8s limit)
+
+  ❌ FORBIDDEN:
+  ✗ Actions that require more than 8 seconds
+  ✗ Sudden time jumps (person at door → person across room)
+  ✗ Impossible action sequences
+
+  6. SPATIAL CONSISTENCY
+  ─────────────────────────────────────────────────────────────────
+  ✓ Objects maintain relative positions
+  ✓ Background elements stay in place
+  ✓ Furniture doesn't move unless explicitly moved
+  ✓ Walls, floors, ceilings remain fixed
+  ✓ Spatial relationships are preserved
+
+  ❌ FORBIDDEN:
+  ✗ Objects suddenly appearing or disappearing
+  ✗ Background elements changing position
+  ✗ Furniture teleporting
+  ✗ Spatial relationships breaking (person taller than door)
+
+  7. LIGHTING AND SHADOWS
+  ─────────────────────────────────────────────────────────────────
+  ✓ Light sources cast consistent shadows
+  ✓ Shadow direction matches light source position
+  ✓ Shadow intensity matches light intensity
+  ✓ Shadows move with objects
+  ✓ Indoor lighting remains consistent unless switched
+
+  ❌ FORBIDDEN:
+  ✗ Shadows pointing wrong direction
+  ✗ Objects without shadows (unless explained)
+  ✗ Sudden lighting changes without reason
+  ✗ Multiple conflicting shadow directions
+
+  8. MATERIAL PROPERTIES
+  ─────────────────────────────────────────────────────────────────
+  ✓ Solid objects remain solid (no phase-through)
+  ✓ Liquids flow downward
+  ✓ Fabrics drape and fold naturally
+  ✓ Reflective surfaces show reflections
+  ✓ Transparent materials show what's behind
+
+  ❌ FORBIDDEN:
+  ✗ Solid objects becoming transparent
+  ✗ Liquids flowing upward
+  ✗ Fabrics behaving like rigid objects
+  ✗ Missing reflections in mirrors/glass
+
+  9. CAMERA MOVEMENT PHYSICS (8-second limits)
+  ─────────────────────────────────────────────────────────────────
+  ✓ Dolly (push/pull): Maximum 3 meters
+  ✓ Pan (left/right): Maximum 90 degrees
+  ✓ Tilt (up/down): Maximum 60 degrees
+  ✓ Pedestal (up/down): Maximum 2 meters
+  ✓ Truck (side-to-side): Maximum 3 meters
+  ✓ Arc (circular): Maximum 120 degrees
+  ✓ Zoom: Maximum 2x ratio
+
+  CAMERA MOVEMENT RULES:
+  ✓ Smooth acceleration and deceleration
+  ✓ No sudden jerks or stops
+  ✓ Consistent speed throughout movement
+  ✓ Natural handheld shake (if applicable)
+
+  ❌ FORBIDDEN:
+  ✗ Instant camera position changes
+  ✗ Excessive camera movement (>limits above)
+  ✗ Unnatural camera shake
+  ✗ Camera passing through objects
+
+  10. CAUSE AND EFFECT
+  ─────────────────────────────────────────────────────────────────
+  ✓ Every state change must have a visible cause
+  ✓ Actions must precede their effects
+  ✓ Effects must follow actions logically
+  ✓ No spontaneous changes without reason
+
+  EXAMPLES:
+  ✓ Person pushes door → Door opens
+  ✓ Person sits on chair → Chair supports person
+  ✓ Person drops object → Object falls
+  ✓ Person turns on light → Room becomes brighter
+
+  ❌ FORBIDDEN:
+  ✗ Door opens without anyone touching it
+  ✗ Objects moving without force applied
+  ✗ Effects before causes (door opens before push)
+  ✗ Spontaneous state changes
+
+  ═══════════════════════════════════════════════════════════════
+  VERIFICATION CHECKLIST
+  ═══════════════════════════════════════════════════════════════
+
+  Before generating any video frame, verify:
+
+  □ All movements respect speed limits
+  □ All actions fit within 8-second duration
+  □ All object states have causes
+  □ All spatial relationships are preserved
+  □ All physics rules are followed
+  □ No impossible or unrealistic elements
+
+  If ANY checkbox is unchecked, REVISE the prompt before generation.
+
+  ═══════════════════════════════════════════════════════════════
+  REMEMBER: PHYSICS VIOLATIONS = UNREALISTIC VIDEO
+  ═══════════════════════════════════════════════════════════════
+
+  These rules exist to prevent the "AI video look" where physics
+  is violated. Following these rules produces REALISTIC, BELIEVABLE
+  videos that look like they were filmed with a real camera.

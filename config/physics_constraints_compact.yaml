@@ -1,0 +1,33 @@
+# 物理约束提示词 - 压缩版 (v7.5.2)
+# 从7511字符压缩到约600字符，保留核心功能
+
+physics_constraints: |
+  ═══════════════════════════════════════════════════════════════
+  ⚠️ MANDATORY PHYSICS RULES (8-second video)
+  ═══════════════════════════════════════════════════════════════
+
+  MOVEMENT LIMITS:
+  • Walking: 1.5m/s (max 12m in 8s)
+  • Running: 5m/s (max 40m in 8s)
+  • Camera Pan: max 90°, Dolly: max 3m, Tilt: max 60°
+
+  ACTION TIMES:
+  • Sit↔Stand: 2s | Open door: 1.5s | Turn: 1s | Pick object: 1s
+
+  PHYSICS LAWS:
+  • Gravity: Objects fall down, no floating
+  • Momentum: No instant stops/starts, smooth acceleration/deceleration
+  • Causality: Every state change needs visible cause (door opens → someone pushed it)
+  • Continuity: Same environment, same subject appearance throughout
+
+  TIME BUDGET:
+  Total time = movement time + action time ≤ 8 seconds
+  Example: Walk 3m (2s) + Open door (1.5s) + Walk through (0.7s) = 4.2s ✓
+
+  VERIFY BEFORE GENERATION:
+  □ Movement speed realistic
+  □ All actions fit within 8 seconds
+  □ Every change has a cause
+  □ No impossible physics (floating, teleportation, instant changes)
+
+  ═══════════════════════════════════════════════════════════════

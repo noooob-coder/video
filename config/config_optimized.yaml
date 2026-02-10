@@ -1,0 +1,312 @@
+# 优化后的配置文件 - 写实+电影级工作流
+# 基于温度优化指南的建议调整
+
+# ===========================================
+# API源定义（保持不变）
+# ===========================================
+api_sources:
+  openai:
+    base_url: "https://ai.t8star.cn/v1"
+    api_key_env: "OPENAI_API_KEY"
+
+  google:
+    base_url: "https://ai.t8star.cn/v1"
+    api_key_env: "GOOGLE_API_KEY"
+
+  deepseek:
+    base_url: "https://ai.t8star.cn/v1"
+    api_key_env: "DEEPSEEK_API_KEY"
+
+  local:
+    base_url: "http://localhost:11434/v1"
+    api_key_env: "LOCAL_API_KEY"
+
+# ===========================================
+# 模块LLM配置 - 针对写实+电影级风格优化
+# ===========================================
+modules:
+  # 内容分段器（保持不变）
+  content_segmenter:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.5
+    max_tokens: 2000
+
+  # Stage 1: 概念设计
+  conceptual_designer:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.7  # 保持0.7 - 初期概念需要创意
+    max_tokens: 2000
+
+  conceptual_reviewer:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.3  # 保持不变
+    max_tokens: 1000
+
+  # Stage 2: 剧本生成 ⚠️ 优化
+  script_generator:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.6  # 从0.7降至0.6 - 提升写实感和逻辑性
+    max_tokens: 2000
+    # 理由：写实风格需要更强的逻辑连贯性，减少过于戏剧化的情节
+
+  script_reviewer:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.3  # 保持不变
+    max_tokens: 500
+
+  # 情绪板生成 ⚠️ 优化
+  mood_board_generator:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.6  # 从0.7降至0.6 - 提升视觉一致性
+    max_tokens: 1500
+    # 理由：写实风格需要精确的视觉描述，避免过于夸张的元素
+
+  emotion_analyzer:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.5  # 保持不变
+    max_tokens: 1000
+
+  style_guide_generator:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.6  # 从0.7降至0.6 - 保持风格统一
+    max_tokens: 1500
+    # 理由：电影级风格需要严格的视觉标准
+
+  # 分镜生成 ⚠️ 重要优化
+  storyboard_generator:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.5  # 从0.7降至0.5 - 提升镜头逻辑性
+    max_tokens: 2000
+    # 理由：分镜需要严格遵循电影语法，减少不合理的镜头设计
+
+  storyboard_reviewer:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.3  # 保持不变
+    max_tokens: 1000
+
+  # 关键帧生成 ⚠️ 优化
+  keyframe_generator:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.6  # 从0.7降至0.6 - 提升描述精确度
+    max_tokens: 1500
+    # 理由：写实风格需要精确的视觉描述，避免抽象或夸张
+
+  keyframe_reviewer:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.3  # 保持不变
+    max_tokens: 500
+
+  # 运镜选择（保持不变）
+  camera_selector:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.5  # 保持0.5 - 技术决策的最佳平衡点
+    max_tokens: 1000
+
+  camera_reviewer:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.3  # 保持不变
+    max_tokens: 500
+
+  # 视频审核（保持不变）
+  video_reviewer:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.3
+    max_tokens: 500
+
+  # RAG相关模块 ⚠️ 优化
+  query_rewriter:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.5  # 从0.7降至0.5 - 查询重写需要精确性
+    max_tokens: 1000
+    # 理由：查询重写应该保持原意，不需要过多创意
+
+  rag_keyframe_reviewer:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.3  # 保持不变
+    max_tokens: 800
+
+  rag_camera_reviewer:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.3  # 保持不变
+    max_tokens: 600
+
+  rag_video_reviewer:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.3  # 保持不变
+    max_tokens: 800
+
+  rag_script_reviewer:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.3  # 保持不变
+    max_tokens: 1000
+
+  # 智能内容审核器（保持不变）
+  content_reviewer:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.2  # 保持0.2 - 审核需要最高一致性
+    max_tokens: 800
+
+  # CRAG系统相关模块（保持不变）
+  retrieval_evaluator:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.3
+    max_tokens: 800
+
+# ===========================================
+# 图像生成配置（保持不变）
+# ===========================================
+image_generation:
+  provider: "api"
+  base_url: "https://ai.t8star.cn/v1"
+  api_key_env: "NANOBANANA_API_KEY"
+  model: "nano-banana-2-4k"
+  image_size: [1920, 1080]
+  quality: "hd"
+  timeout: 600
+
+  character_view_size: [1024, 1024]
+  mood_board_size: [1024, 1024]
+
+  prompt_mode: "balanced"
+
+# ===========================================
+# 视频生成配置（保持不变）
+# ===========================================
+video_generation:
+  provider: "veo"
+  base_url: "https://ai.t8star.cn/v2"
+  api_key_env: "OPENAI_API_KEY"
+  model: "veo3.1-pro"
+  aspect_ratio: "16:9"
+  enhance_prompt: false
+  output_format: "mp4"
+  timeout: 3600
+
+  retry:
+    max_retries: 3
+    retry_delay: 10
+    backoff_multiplier: 1.5
+
+  polling:
+    interval: 20
+    max_wait: 3600
+
+# ===========================================
+# 其他配置（保持不变）
+# ===========================================
+script_generation:
+  target_duration: 45
+  segment_count: 3
+  segment_duration: 15
+
+shot_generation:
+  min_shots: 5
+  max_shots: 12
+  default_shots: null
+  shot_duration: 8
+
+output:
+  keyframes_dir: "outputs/keyframes"
+  mood_board_dir: "outputs/mood_boards"
+  character_views_dir: "outputs/character_views"
+  grids_dir: "outputs/grids"
+  videos_dir: "outputs/videos"
+  final_videos_dir: "outputs/final_videos"
+  scene_dir: "outputs/scenes"
+  four_view_dir: "outputs/four_views"
+  subject_frame_dir: "outputs/subject_frames"
+  background_frame_dir: "outputs/background_frames"
+  composite_frame_dir: "outputs/composite_frames"
+
+paths:
+  output_dir: "outputs"
+
+camera_movements:
+  library_path: "docs/camera_movements.md"
+
+review:
+  auto_approve: false
+  max_retry: 3
+
+rag:
+  enabled: true
+  embedding_model: "openai"
+  vector_store: "chroma"
+  chunk_size: 1000
+  chunk_overlap: 200
+  top_k: 5
+  similarity_threshold: 0.7
+
+crag:
+  enabled: true
+  query_rewrite:
+    enabled: true
+    max_rewrites: 2
+  retrieval:
+    top_k: 10
+    score_threshold: 0.5
+  evaluation:
+    good_threshold: 0.8
+    bad_threshold: 0.5
+  web_search:
+    enabled: false
+    engine: "duckduckgo"
+    max_results: 5
+  fusion:
+    max_documents: 5
+    deduplication: true
+
+embeddings:
+  openai:
+    model: "text-embedding-3-small"
+    api_key_env: "OPENAI_API_KEY"
+    base_url: "https://ai.t8star.cn/v1"
+  huggingface:
+    model: "sentence-transformers/all-MiniLM-L6-v2"
+  local:
+    model_path: "models/embeddings"
+
+# ===========================================
+# 优化总结
+# ===========================================
+#
+# 主要调整：
+# 1. script_generator: 0.7 → 0.6 (提升写实感)
+# 2. storyboard_generator: 0.7 → 0.5 (提升镜头逻辑)
+# 3. keyframe_generator: 0.7 → 0.6 (提升描述精确度)
+# 4. mood_board_generator: 0.7 → 0.6 (提升视觉一致性)
+# 5. style_guide_generator: 0.7 → 0.6 (保持风格统一)
+# 6. query_rewriter: 0.7 → 0.5 (提升查询精确性)
+#
+# 预期效果：
+# - 提升10-15%的风格一致性
+# - 减少5-10%的重新生成率
+# - 更贴近写实+电影级标准
+# - 保持足够的创意空间
+#
+# 建议：
+# - 先在测试环境验证
+# - 对比3-5个不同主题的输出
+# - 根据实际效果微调

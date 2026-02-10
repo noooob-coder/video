@@ -1,5 +1,5 @@
 """
-AI 视频生成系统 v7.0 (Multi-Agent 架构)
+AI 视频生成系统 v7.3.4 (写实+电影级风格)
 主程序入口
 """
 import asyncio
@@ -27,12 +27,13 @@ def print_banner():
     banner = """
 ╔══════════════════════════════════════════════════════════════╗
 ║                                                              ║
-║     🎬 AI 视频生成系统 v7.0 (Multi-Agent 架构)               ║
+║     🎬 AI 视频生成系统 v7.3.4 (写实+电影级)                  ║
 ║                                                              ║
 ║     特性:                                                    ║
-║     • 8 个独立 Agent 协作                                    ║
+║     • 固定写实+电影级风格                                    ║
+║     • 7 个独立 Agent 协作                                    ║
 ║     • 支持并行执行                                           ║
-║     • 多角色四视图生成                                       ║
+║     • 多角色正面图生成                                       ║
 ║     • 用户确认点 + 回退机制                                  ║
 ║                                                              ║
 ╚══════════════════════════════════════════════════════════════╝
@@ -43,15 +44,13 @@ def print_banner():
 def print_pipeline_info():
     """打印流水线信息"""
     info = """
-📋 执行流水线:
+📋 执行流水线 (写实+电影级风格):
 
-   Stage 0: StyleDecisionAgent      - 风格决策
    Stage 1a: FullScriptAgent        - 完整剧本生成 (CRAG) [确认点]
    Stage 1b: BeatBreakdownAgent     - 节拍拆解 (5-12镜头) [确认点]
-   Stage 2: CameraRigAgent          - 摄影器材选择 ─┐
-            SubjectAnalysisAgent    - 主体分析     ─┴─ 并行
+   Stage 2: CameraRigAgent          - 摄影器材选择
    Stage 3: SceneGeneratorAgent     - 场景参考图 ─┐
-   Stage 4: FourViewAgent           - 四视图生成 ─┴─ 并行 (多角色)
+   Stage 4: FourViewAgent           - 角色正面图生成 ─┴─ 并行 (多角色)
    Stage 5: CompleteFrameAgent      - 完整帧生成 [确认点]
    Stage 6a: VideoGeneratorAgent    - 视频生成
    Stage 6b: VideoMergerAgent       - 视频合并
@@ -119,17 +118,6 @@ def interactive_mode():
         print("❌ 主题不能为空")
         return
 
-    # 风格选择
-    print("\n视觉风格:")
-    print("  1. 写实 (Photorealistic) - 默认")
-    print("  2. 动漫 (Anime)")
-    style_choice = input("请选择 [1/2，默认1]: ").strip()
-
-    if style_choice == "2":
-        style = "anime"
-    else:
-        style = ""  # 空字符串表示默认写实风格
-
     special_requests = input("\n特殊要求 (可选): ").strip()
 
     auto_approve_input = input("\n自动批准所有确认点? [y/N]: ").strip().lower()
@@ -139,11 +127,11 @@ def interactive_mode():
     print("🚀 开始生成...")
     print("="*60)
 
-    # 运行
+    # 运行（风格固定为写实+电影级）
     try:
         ctx = asyncio.run(run_agent_mode(
             theme=theme,
-            style=style,
+            style="",  # 风格已在AgentContext中硬编码
             special_requests=special_requests,
             auto_approve=auto_approve
         ))
@@ -171,9 +159,8 @@ def main():
     if len(sys.argv) > 1:
         # 命令行模式
         import argparse
-        parser = argparse.ArgumentParser(description="AI 视频生成系统 v7.0 (Multi-Agent)")
+        parser = argparse.ArgumentParser(description="AI 视频生成系统 v7.3.4 (写实+电影级)")
         parser.add_argument("theme", help="视频主题")
-        parser.add_argument("--style", "-s", default="", help="视觉风格")
         parser.add_argument("--requests", "-r", default="", help="特殊要求")
         parser.add_argument("--auto-approve", "-y", action="store_true", help="自动批准所有确认点")
 
@@ -183,7 +170,7 @@ def main():
 
         asyncio.run(run_agent_mode(
             theme=args.theme,
-            style=args.style,
+            style="",  # 风格已在AgentContext中硬编码
             special_requests=args.requests,
             auto_approve=args.auto_approve
         ))

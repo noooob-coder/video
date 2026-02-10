@@ -413,12 +413,18 @@ class ImageGenerator:
             except Exception as e:
                 last_error = e
                 error_str = str(e)
-                # 对于 5xx 服务端错误，进行重试
-                is_retryable = any(code in error_str for code in ['500', '502', '503', '504', 'timeout', 'Timeout'])
+                # 对于 429 限流错误和 5xx 服务端错误，进行重试
+                is_retryable = any(code in error_str for code in ['429', '500', '502', '503', '504', 'timeout', 'Timeout', '负载已饱和'])
 
                 if attempt < max_retries - 1 and is_retryable:
-                    print(f"    [WARNING] 图像生成失败: {e}")
-                    print(f"    ⏳ 等待 {current_delay} 秒后重试...")
+                    # 对于 429 错误，使用更长的延迟
+                    if '429' in error_str or '负载已饱和' in error_str:
+                        current_delay = max(current_delay, 10.0)  # 至少等待 10 秒
+                        print(f"    [WARNING] API 限流 (429): {e}")
+                        print(f"    ⏳ 等待 {current_delay} 秒后重试...")
+                    else:
+                        print(f"    [WARNING] 图像生成失败: {e}")
+                        print(f"    ⏳ 等待 {current_delay} 秒后重试...")
                     time.sleep(current_delay)
                     current_delay *= 2  # 指数退避
                 else:

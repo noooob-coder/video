@@ -1,6 +1,6 @@
 """
-多角色四视图生成器 (v7.0)
-为每个角色生成四视图，并合成到一张参考图中
+多角色正面图生成器 (v7.5.1 简化版)
+为每个角色生成正面参考图，并合成到一张参考图中
 """
 from typing import List, Optional, Dict, TYPE_CHECKING
 import yaml
@@ -19,10 +19,12 @@ from ..core.image_generator import ImageGenerator
 
 class MultiCharacterFourViewGenerator(IGenerator):
     """
-    多角色四视图生成器
+    多角色正面图生成器（v7.5.1 简化版）
 
-    为剧本中的每个角色生成四视图（前/左/右/后），
-    然后将所有角色的四视图合成到一张参考图中。
+    为剧本中的每个角色生成正面参考图，
+    然后将所有角色的正面图合成到一张参考图中。
+
+    注意：v7.5.1 版本简化为只生成正面图，不再生成四视图。
     """
 
     def __init__(self, config_path: Optional[str] = None):
@@ -43,7 +45,7 @@ class MultiCharacterFourViewGenerator(IGenerator):
         # 初始化图像生成器 (nanobanana)
         self._image_generator = ImageGenerator(self._config_path)
 
-        print("  [OK] MultiCharacterFourViewGenerator initialized (v7.0)")
+        print("  [OK] MultiCharacterFourViewGenerator initialized (v7.5.1 - Front view only)")
 
     def generate(
         self,
@@ -52,7 +54,7 @@ class MultiCharacterFourViewGenerator(IGenerator):
         session_id: Optional[str] = None
     ) -> MultiCharacterFourView:
         """
-        为所有角色生成四视图
+        为所有角色生成正面参考图（v7.5.1 简化为只生成正面图）
 
         Args:
             character_definitions: 角色定义列表
@@ -60,22 +62,22 @@ class MultiCharacterFourViewGenerator(IGenerator):
             session_id: 会话ID
 
         Returns:
-            MultiCharacterFourView: 包含所有角色四视图的对象
+            MultiCharacterFourView: 包含所有角色正面图的对象
         """
         timestamp = session_id or datetime.now().strftime("%Y%m%d_%H%M%S")
 
         if not character_definitions:
-            print("    [WARN] No characters defined, skipping four-view generation")
+            print("    [WARN] No characters defined, skipping character reference generation")
             return MultiCharacterFourView(characters=[])
 
-        print(f"    [INFO] Generating four-views for {len(character_definitions)} characters")
+        print(f"    [INFO] Generating front-view references for {len(character_definitions)} characters")
 
         individual_four_views: Dict[str, str] = {}
         updated_characters: List[CharacterDefinition] = []
 
-        # 为每个角色生成四视图
+        # 为每个角色生成正面图
         for i, char in enumerate(character_definitions):
-            print(f"    [{i+1}/{len(character_definitions)}] Generating four-view for: {char.name}")
+            print(f"    [{i+1}/{len(character_definitions)}] Generating front view for: {char.name}")
 
             four_view_path = self._generate_character_four_view(
                 character=char,
@@ -91,7 +93,7 @@ class MultiCharacterFourViewGenerator(IGenerator):
             updated_char.four_view_path = four_view_path
             updated_characters.append(updated_char)
 
-        # 合成所有角色的四视图到一张图
+        # 合成所有角色的正面图到一张图
         combined_path = self._compose_all_four_views(
             individual_four_views=individual_four_views,
             characters=updated_characters,
@@ -104,7 +106,7 @@ class MultiCharacterFourViewGenerator(IGenerator):
             individual_four_views=individual_four_views
         )
 
-        print(f"    [OK] Multi-character four-view generation complete")
+        print(f"    [OK] Multi-character front-view generation complete")
         print(f"    [OK] Combined reference: {combined_path}")
 
         return result
@@ -117,7 +119,7 @@ class MultiCharacterFourViewGenerator(IGenerator):
         index: int
     ) -> str:
         """
-        为单个角色生成四视图
+        为单个角色生成正面参考图（v7.5.1 简化为只生成正面图）
 
         Args:
             character: 角色定义
@@ -126,20 +128,20 @@ class MultiCharacterFourViewGenerator(IGenerator):
             index: 角色索引
 
         Returns:
-            四视图图像路径
+            正面参考图路径
         """
-        image_filename = f"{timestamp}_char_{character.character_id}_four_views.png"
+        image_filename = f"{timestamp}_char_{character.character_id}_front_view.png"
         image_path = self.four_views_dir / image_filename
 
         # 构建角色描述
         char_description = self._build_character_description(character)
 
-        # 构建四视图提示词
+        # 构建正面图提示词
         prompt = self._build_four_view_prompt(char_description, style_enforcement)
 
         try:
             self._image_generator.generate(prompt, str(image_path))
-            print(f"      [OK] Generated: {image_filename}")
+            print(f"      [OK] Generated front view: {image_filename}")
         except Exception as e:
             print(f"      [FAILED] Generation failed for {character.name}: {e}")
             # 创建占位文件
@@ -181,7 +183,7 @@ class MultiCharacterFourViewGenerator(IGenerator):
 
     def _build_four_view_prompt(self, character_description: str, style_enforcement: str) -> str:
         """
-        构建四视图生成提示词
+        构建正面图生成提示词（v7.5.1 简化为只生成正面图）
 
         Args:
             character_description: 角色描述
@@ -212,36 +214,37 @@ photographic lighting, cinema-quality rendering.
 
 ═══════════════════════════════════════════════════════════════
 
-Generate a PURE CHARACTER REFERENCE SHEET with FOUR VIEWS.
+Generate a PURE CHARACTER REFERENCE IMAGE - FRONT VIEW ONLY.
 
 [Character Description]: {character_description}
 
 ═══════════════════════════════════════════════════════════════
-LAYOUT: FOUR VIEWS IN ONE IMAGE (Horizontal Arrangement)
+LAYOUT: SINGLE FRONT VIEW
 ═══════════════════════════════════════════════════════════════
 
-[View Arrangement - LEFT to RIGHT]:
-1. LEFT SECTION: Left side view (profile facing left)
-2. CENTER-LEFT: Front view (facing forward)
-3. CENTER-RIGHT: Right side view (profile facing right)
-4. RIGHT SECTION: Back view (facing away)
+Generate ONE image showing:
+- FRONT VIEW ONLY: Character facing directly forward toward camera
+- Full body visible from head to toe
+- Character centered in frame
 
 ═══════════════════════════════════════════════════════════════
 MANDATORY REQUIREMENTS
 ═══════════════════════════════════════════════════════════════
 
-✓ SAME CHARACTER in all four views (identical appearance)
-✓ NEUTRAL POSE: Standing straight, arms slightly away from body
+✓ FRONT VIEW: Character facing directly forward
+✓ NEUTRAL POSE: Standing straight, arms slightly away from body or naturally at sides
 ✓ NEUTRAL EXPRESSION: Calm, natural face
 ✓ PURE WHITE/LIGHT GRAY BACKGROUND: No environment, no props
-✓ FULL BODY: Head to toe visible in all views
-✓ CONSISTENT LIGHTING: Soft, even studio lighting
+✓ FULL BODY: Head to toe visible
+✓ CONSISTENT LIGHTING: Soft, even studio lighting from front
 ✓ HIGH DETAIL: Clear facial features, clothing details, accessories
+✓ CENTERED: Character centered in frame
 
 ═══════════════════════════════════════════════════════════════
 FORBIDDEN ELEMENTS
 ═══════════════════════════════════════════════════════════════
 
+✗ NO side views, back views, or multiple angles
 ✗ NO background elements or environments
 ✗ NO dramatic poses or expressions
 ✗ NO props or additional objects
@@ -249,7 +252,8 @@ FORBIDDEN ELEMENTS
 ✗ NO shadows on background
 ✗ NO anime/cartoon style
 
-This is a CHARACTER REFERENCE SHEET for visual consistency in video production.
+This is a CHARACTER REFERENCE IMAGE for visual consistency in video production.
+Generate ONLY the front-facing view of the character.
 """
         return prompt
 
@@ -260,12 +264,12 @@ This is a CHARACTER REFERENCE SHEET for visual consistency in video production.
         timestamp: str
     ) -> str:
         """
-        将所有角色的四视图合成到一张图中
+        将所有角色的正面图合成到一张图中（v7.5.1 简化为正面图）
 
-        布局：垂直排列，每行一个角色的四视图
+        布局：垂直排列，每行一个角色的正面图
 
         Args:
-            individual_four_views: 各角色四视图路径
+            individual_four_views: 各角色正面图路径
             characters: 角色列表
             timestamp: 时间戳
 
@@ -275,11 +279,11 @@ This is a CHARACTER REFERENCE SHEET for visual consistency in video production.
         if not individual_four_views:
             return ""
 
-        output_filename = f"{timestamp}_all_characters_four_views.png"
+        output_filename = f"{timestamp}_all_characters_front_views.png"
         output_path = self.four_views_dir / output_filename
 
         try:
-            # 加载所有四视图图像
+            # 加载所有正面图
             images = []
             for char in characters:
                 path = individual_four_views.get(char.character_id)
@@ -312,7 +316,7 @@ This is a CHARACTER REFERENCE SHEET for visual consistency in video production.
 
             # 保存合成图
             combined.save(str(output_path), quality=95)
-            print(f"      [OK] Composed all four-views: {output_filename}")
+            print(f"      [OK] Composed all front views: {output_filename}")
 
         except Exception as e:
             print(f"      [FAILED] Composition failed: {e}")
