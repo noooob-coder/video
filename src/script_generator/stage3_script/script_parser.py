@@ -1,5 +1,5 @@
 """
-剧本解析器实现 - v7.3 智能首尾帧支持
+剧本解析器实现 - v7.5.2.2 多角色参考优化 + v7.3 智能首尾帧支持
 
 负责将LLM生成的原始文本解析为结构化的场景列表
 支持多种格式：
@@ -10,6 +10,7 @@
 - 第一场：xxx
 - 段落分割（fallback）
 
+v7.5.2.2 新增：支持 25 列表格（增加 Characters in Shot 列）
 v7.3 新增：支持 24 列表格（增加 Shot Type、Use End Frame、Transition Description 列）
 v7.1 新增：动态分镜数量支持（从配置读取最小分镜数）
 v6.3 新增：支持 21 列表格（增加 Scene ID 列）
@@ -412,6 +413,9 @@ class SmartScriptParser(IScriptParser):
                             header_indices['use_end_frame'] = col_idx
                         elif 'transition' in col_lower and 'description' in col_lower:
                             header_indices['transition_description'] = col_idx
+                        # v7.5.2.2 新增：Characters in Shot 字段
+                        elif 'characters' in col_lower and 'shot' in col_lower:
+                            header_indices['characters_in_shot'] = col_idx
 
                     print(f"      [DEBUG] 识别的列索引: {header_indices}")
                     break
@@ -487,6 +491,13 @@ class SmartScriptParser(IScriptParser):
 
                         transition_description = columns[header_indices.get('transition_description', -1)] if 'transition_description' in header_indices and header_indices['transition_description'] < len(columns) else ""
 
+                        # v7.5.2.2 新增：Characters in Shot 字段
+                        characters_in_shot_str = columns[header_indices.get('characters_in_shot', -1)] if 'characters_in_shot' in header_indices and header_indices['characters_in_shot'] < len(columns) else ""
+                        characters_in_shot = []
+                        if characters_in_shot_str and characters_in_shot_str.strip():
+                            # 解析逗号分隔的角色ID列表
+                            characters_in_shot = [c.strip() for c in characters_in_shot_str.split(',') if c.strip()]
+
                         shot = ShotData(
                             shot_number=shot_number,
                             scene_id=scene_id,  # v6.3 新增
@@ -512,7 +523,9 @@ class SmartScriptParser(IScriptParser):
                             # v7.3 新增：智能首尾帧控制
                             shot_type=shot_type,
                             use_end_frame=use_end_frame,
-                            transition_description=transition_description
+                            transition_description=transition_description,
+                            # v7.5.2.2 新增：Characters in Shot
+                            characters_in_shot=characters_in_shot
                         )
                         shots.append(shot)
                         print(f"      [DEBUG] ✓ 成功解析镜头 {shot_number}")

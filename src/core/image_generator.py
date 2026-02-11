@@ -44,6 +44,8 @@ class ImageGenerator:
         # 根据 provider 初始化不同的客户端
         if self.provider == 'gemini':
             self._init_gemini_client()
+        elif self.provider == 'dashscope':
+            self._init_dashscope_client()
         else:
             self._init_openai_client()
 
@@ -91,6 +93,40 @@ class ImageGenerator:
         )
 
         print(f"  [OK] OpenAI 兼容图像生成器初始化成功 (model: {self.model})")
+
+    def _init_dashscope_client(self):
+        """初始化 DashScope 客户端"""
+        try:
+            import dashscope
+            self.dashscope = dashscope
+
+            # 设置 API Key
+            dashscope.api_key = self.api_key
+
+            # 设置 base_url
+            if self.base_url:
+                dashscope.base_http_api_url = self.base_url
+
+            # 获取图像尺寸配置
+            self.image_size = self.image_config.get('image_size', [1664, 928])
+
+            # 获取 qwen-image-plus 特有参数
+            self.prompt_extend = self.image_config.get('prompt_extend', True)
+            self.watermark = self.image_config.get('watermark', False)
+            self.negative_prompt = self.image_config.get('negative_prompt', ' ')
+
+            # 获取图生图配置
+            self.image_edit_config = self.config.get('image_edit', {})
+            self.edit_model = self.image_edit_config.get('model', 'qwen-image-edit-max')
+            self.edit_prompt_extend = self.image_edit_config.get('prompt_extend', True)
+            self.edit_watermark = self.image_edit_config.get('watermark', False)
+            self.edit_negative_prompt = self.image_edit_config.get('negative_prompt', ' ')
+            self.edit_n = self.image_edit_config.get('n', 1)
+
+            print(f"  [OK] DashScope 图像生成器初始化成功 (model: {self.model}, edit_model: {self.edit_model})")
+
+        except ImportError:
+            raise ImportError("请安装 dashscope 库: pip install dashscope")
 
     def _prepare_reference_image(self, image_path: str, max_size_mb: float = 5.0, max_dimension: int = 2048) -> tuple[bytes, str]:
         """
@@ -181,6 +217,8 @@ class ImageGenerator:
         """
         if self.provider == 'gemini':
             return self._generate_gemini(prompt, output_path, size, n)
+        elif self.provider == 'dashscope':
+            return self._generate_dashscope(prompt, output_path, size, n)
         else:
             return self._generate_openai(prompt, output_path, size, n)
 
@@ -350,6 +388,71 @@ class ImageGenerator:
 
         return image_bytes
 
+    def _generate_dashscope(
+        self,
+        prompt: str,
+        output_path: Optional[str] = None,
+        size: Optional[str] = None,
+        n: int = 1
+    ) -> List[Image.Image]:
+        """使用 DashScope API 生成图像"""
+        from http import HTTPStatus
+        from dashscope import ImageSynthesis
+        import requests
+
+        # 确定图像尺寸
+        if size is None:
+            if isinstance(self.image_size, list):
+                size = f"{self.image_size[0]}*{self.image_size[1]}"
+            else:
+                size = self.image_size
+        elif isinstance(size, list):
+            size = f"{size[0]}*{size[1]}"
+
+        print(f"    调用 {self.model} 生成图像 (尺寸: {size}, 数量: {n})...")
+
+        try:
+            # 调用 ImageSynthesis API（官方方式）
+            rsp = ImageSynthesis.call(
+                model=self.model,
+                prompt=prompt,
+                negative_prompt=self.negative_prompt,
+                n=n,
+                size=size,
+                prompt_extend=self.prompt_extend,
+                watermark=self.watermark
+            )
+
+            if rsp.status_code == HTTPStatus.OK:
+                images = []
+                for i, result in enumerate(rsp.output.results):
+                    # 下载图像
+                    image_data = requests.get(result.url).content
+                    image = Image.open(BytesIO(image_data))
+                    images.append(image)
+
+                    # 保存图像
+                    if output_path:
+                        if n > 1:
+                            path = Path(output_path)
+                            save_path = path.parent / f"{path.stem}_{i+1}{path.suffix}"
+                        else:
+                            save_path = Path(output_path)
+                        save_path.parent.mkdir(parents=True, exist_ok=True)
+                        image.save(save_path)
+                        print(f"    [OK] 图像已保存: {save_path}")
+
+                print(f"    [OK] 成功生成 {len(images)} 张图像")
+                return images
+            else:
+                error_msg = f"DashScope API 调用失败: status_code={rsp.status_code}, code={rsp.code}, message={rsp.message}"
+                print(f"    [FAILED] {error_msg}")
+                raise RuntimeError(error_msg)
+
+        except Exception as e:
+            print(f"    [FAILED] 图像生成失败: {e}")
+            raise
+
     def _generate_openai(
         self,
         prompt: str,
@@ -443,7 +546,7 @@ class ImageGenerator:
         prompt: str,
         reference_image_path: str,
         output_path: Optional[str] = None,
-        strength: float = 0.7,
+        strength: float = 0.9,  # v7.5.2.1: 提高到 0.9，增强参考约束
         n: int = 1,
         max_retries: int = 5,
         retry_delay: float = 3.0
@@ -468,10 +571,92 @@ class ImageGenerator:
             return self._generate_gemini_with_reference(
                 prompt, reference_image_path, output_path, strength, n
             )
+        elif self.provider == 'dashscope':
+            return self._generate_dashscope_with_reference(
+                prompt, reference_image_path, output_path, n
+            )
 
         return self._generate_openai_with_reference(
             prompt, reference_image_path, output_path, n, max_retries, retry_delay
         )
+
+    def _generate_dashscope_with_reference(
+        self,
+        prompt: str,
+        reference_image_path: str,
+        output_path: Optional[str] = None,
+        n: int = 1
+    ) -> List[Image.Image]:
+        """使用 DashScope API 进行图生图（单张参考图）"""
+        from http import HTTPStatus
+        from dashscope import MultiModalConversation
+        import requests
+
+        print(f"    使用 {self.edit_model} 进行图生图（生成{n}张）...")
+
+        # 读取参考图像并转换为 base64
+        with open(reference_image_path, 'rb') as f:
+            image_data = f.read()
+        image_base64 = base64.b64encode(image_data).decode('utf-8')
+
+        # 获取图像格式
+        img = Image.open(reference_image_path)
+        img_format = img.format.lower() if img.format else 'jpeg'
+        mime_type = f"image/{img_format}"
+
+        # 构建 messages（官方格式）
+        messages = [
+            {
+                "role": "user",
+                "content": [
+                    {"image": f"data:{mime_type};base64,{image_base64}"},
+                    {"text": prompt}
+                ]
+            }
+        ]
+
+        try:
+            # 调用 MultiModalConversation API（官方方式）
+            response = MultiModalConversation.call(
+                model=self.edit_model,
+                messages=messages,
+                n=n,
+                watermark=self.edit_watermark,
+                negative_prompt=self.edit_negative_prompt,
+                prompt_extend=self.edit_prompt_extend
+            )
+
+            if response.status_code == HTTPStatus.OK:
+                images = []
+                # 官方响应格式：response.output.choices[0].message.content
+                for i, content in enumerate(response.output.choices[0].message.content):
+                    # 下载图像（content 是字典，包含 'image' 键）
+                    image_url = content['image']
+                    image_data = requests.get(image_url).content
+                    image = Image.open(BytesIO(image_data))
+                    images.append(image)
+
+                    # 保存图像
+                    if output_path:
+                        if n > 1:
+                            path = Path(output_path)
+                            save_path = path.parent / f"{path.stem}_{i+1}{path.suffix}"
+                        else:
+                            save_path = Path(output_path)
+                        save_path.parent.mkdir(parents=True, exist_ok=True)
+                        image.save(save_path)
+                        print(f"    [OK] 图生图结果已保存: {save_path}")
+
+                print(f"    [OK] 成功生成 {len(images)} 张图像")
+                return images
+            else:
+                error_msg = f"DashScope API 调用失败: status_code={response.status_code}, code={response.code}, message={response.message}"
+                print(f"    [FAILED] {error_msg}")
+                raise RuntimeError(error_msg)
+
+        except Exception as e:
+            print(f"    [FAILED] 图生图失败: {e}")
+            raise
 
     def _generate_openai_with_reference(
         self,
@@ -679,7 +864,7 @@ class ImageGenerator:
         prompt: str,
         reference_image_paths: List[str],
         output_path: Optional[str] = None,
-        strength: float = 0.7,
+        strength: float = 0.9,  # v7.5.2.1: 提高到 0.9，增强参考约束
         n: int = 1,
         max_retries: int = 5,
         retry_delay: float = 3.0
@@ -704,10 +889,104 @@ class ImageGenerator:
             return self._generate_gemini_with_multiple_references(
                 prompt, reference_image_paths, output_path, strength, n
             )
+        elif self.provider == 'dashscope':
+            return self._generate_dashscope_with_multiple_references(
+                prompt, reference_image_paths, output_path, n
+            )
 
         return self._generate_openai_with_multiple_references(
             prompt, reference_image_paths, output_path, n, max_retries, retry_delay
         )
+
+    def _generate_dashscope_with_multiple_references(
+        self,
+        prompt: str,
+        reference_image_paths: List[str],
+        output_path: Optional[str] = None,
+        n: int = 1
+    ) -> List[Image.Image]:
+        """使用 DashScope API 进行多图生图（1-3张参考图）"""
+        from http import HTTPStatus
+        from dashscope import MultiModalConversation
+        import requests
+
+        # 限制参考图数量为 1-3 张
+        if len(reference_image_paths) > 3:
+            print(f"    ⚠️ DashScope 最多支持 3 张参考图，将只使用前 3 张")
+            reference_image_paths = reference_image_paths[:3]
+
+        print(f"    使用 {self.edit_model} 进行多图生图（{len(reference_image_paths)}张参考图，生成{n}张）...")
+
+        # 构建 content 列表
+        content = []
+
+        # 添加参考图像
+        for i, ref_path in enumerate(reference_image_paths):
+            # 读取参考图像并转换为 base64
+            with open(ref_path, 'rb') as f:
+                image_data = f.read()
+            image_base64 = base64.b64encode(image_data).decode('utf-8')
+
+            # 获取图像格式
+            img = Image.open(ref_path)
+            img_format = img.format.lower() if img.format else 'jpeg'
+            mime_type = f"image/{img_format}"
+
+            content.append({"image": f"data:{mime_type};base64,{image_base64}"})
+
+        # 添加文本提示词
+        content.append({"text": prompt})
+
+        # 构建 messages（官方格式）
+        messages = [
+            {
+                "role": "user",
+                "content": content
+            }
+        ]
+
+        try:
+            # 调用 MultiModalConversation API（官方方式）
+            response = MultiModalConversation.call(
+                model=self.edit_model,
+                messages=messages,
+                n=n,
+                watermark=self.edit_watermark,
+                negative_prompt=self.edit_negative_prompt,
+                prompt_extend=self.edit_prompt_extend
+            )
+
+            if response.status_code == HTTPStatus.OK:
+                images = []
+                # 官方响应格式：response.output.choices[0].message.content
+                for i, content in enumerate(response.output.choices[0].message.content):
+                    # 下载图像（content 是字典，包含 'image' 键）
+                    image_url = content['image']
+                    image_data = requests.get(image_url).content
+                    image = Image.open(BytesIO(image_data))
+                    images.append(image)
+
+                    # 保存图像
+                    if output_path:
+                        if n > 1:
+                            path = Path(output_path)
+                            save_path = path.parent / f"{path.stem}_{i+1}{path.suffix}"
+                        else:
+                            save_path = Path(output_path)
+                        save_path.parent.mkdir(parents=True, exist_ok=True)
+                        image.save(save_path)
+                        print(f"    [OK] 多图生图结果已保存: {save_path}")
+
+                print(f"    [OK] 成功生成 {len(images)} 张图像")
+                return images
+            else:
+                error_msg = f"DashScope API 调用失败: status_code={response.status_code}, code={response.code}, message={response.message}"
+                print(f"    [FAILED] {error_msg}")
+                raise RuntimeError(error_msg)
+
+        except Exception as e:
+            print(f"    [FAILED] 多图生图失败: {e}")
+            raise
 
     def _generate_gemini_with_multiple_references(
         self,

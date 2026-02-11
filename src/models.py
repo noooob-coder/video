@@ -274,7 +274,7 @@ class CameraRigConfig(BaseModel):
 
 
 class ShotData(BaseModel):
-    """结构化镜头数据 - v7.3 智能首尾帧架构"""
+    """结构化镜头数据 - v7.3 智能首尾帧架构 + v7.5.2.2 多角色参考优化"""
     shot_number: int = Field(..., description="镜头编号")
     # v6.3 新增：场景ID（在节拍拆解阶段分配）
     scene_id: str = Field(default="", description="场景ID（对应 SceneDefinition.scene_id）")
@@ -304,6 +304,8 @@ class ShotData(BaseModel):
     shot_type: str = Field(default="dynamic", description="镜头类型：static（静态/对话/特写）或 dynamic（动作/移动/变化）")
     use_end_frame: bool = Field(default=False, description="是否使用尾帧约束（由LLM根据镜头类型和变化幅度决定）")
     transition_description: str = Field(default="", description="首尾帧过渡描述（8秒内可完成的变化，如 'Subject walks 3 steps forward and sits down'）")
+    # v7.5.2.2 新增字段 - 多角色参考优化
+    characters_in_shot: List[str] = Field(default_factory=list, description="该镜头中出现的角色ID列表（如 ['char_a', 'char_b']），用于智能选择参考图")
 
 
 class Script(BaseModel):

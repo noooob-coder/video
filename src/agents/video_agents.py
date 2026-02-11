@@ -276,11 +276,13 @@ class FourViewAgent(BaseAgent):
         """为单一主体生成正面图（兼容旧版）"""
         from ..four_view_generator import FourViewGenerator
 
-        # 检查是否需要生成正面图
-        if not self.ctx.subject_analysis or not getattr(self.ctx.subject_analysis, 'needs_consistency', True):
-            self.log_info("无需生成正面图（无主体或不需要一致性）")
+        # 检查是否有主体分析
+        if not self.ctx.subject_analysis:
+            self.log_info("无主体分析，跳过正面图生成")
             return None
 
+        # v7.5.2.1: 强制生成正面图（移除 needs_consistency 检查）
+        # 原因：即使主体分析判断不需要一致性，用户仍然希望有角色参考图
         generator = FourViewGenerator()
 
         # 生成正面图
@@ -309,13 +311,13 @@ class CompleteFrameAgent(BaseAgent):
     async def run(self) -> Any:
         from ..complete_frame_generator import CompleteFrameGenerator
         from ..complete_frame_generator.frame_selector import FrameSelector
-        from ..core.config_manager import ConfigManager
+        from ..core.llm_provider import LangChainLLMProvider
 
         generator = CompleteFrameGenerator()
 
         # 创建帧选择器（使用 GPT-5.2）
-        config = ConfigManager()
-        llm_provider = config.get_llm_provider('text_generation')
+        # 使用 script_generator 配置，因为它使用 GPT-5.2
+        llm_provider = LangChainLLMProvider('script_generator')
         frame_selector = FrameSelector(llm_provider)
 
         complete_frames = []

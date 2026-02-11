@@ -1,5 +1,5 @@
 """
-完整剧本生成器（Stage 1a）- v7.0 多角色架构
+完整剧本生成器（Stage 1a）- v7.5.3 智能场景判别增强
 使用 CRAG 知识增强生成完整的故事剧本，同时定义场景和角色列表
 """
 import json
@@ -219,11 +219,130 @@ Generate a complete, coherent narrative script that:
 You MUST define ALL DISTINCT SCENES/LOCATIONS at the beginning of your output.
 Each scene is a UNIQUE PHYSICAL LOCATION where action takes place.
 
-IMPORTANT RULES:
-1. A scene is a DISTINCT LOCATION (e.g., "backstage", "on stage", "street")
-2. "Preparing at home" and "performing on stage" are TWO DIFFERENT SCENES
-3. Transitional moments (walking from A to B) should use the DESTINATION scene
-4. Each scene needs a unique ID (scene_a, scene_b, scene_c, etc.)
+IMPORTANT RULES (v7.5.3 - Enhanced Scene Intelligence):
+
+1. A scene is a DISTINCT LOCATION with DIFFERENT ENVIRONMENT/SETTING
+   - "Theater stage" and "theater audience" → SAME SCENE (both are "theater/auditorium")
+   - "Backstage" and "on stage" → TWO SCENES (different environments: private vs public)
+   - "Coffee shop interior" and "coffee shop exterior" → TWO SCENES (different settings)
+   - "Living room" and "kitchen" → TWO SCENES (different rooms)
+
+2. SAME BUILDING/VENUE with DIFFERENT AREAS = Consider as ONE SCENE if they share the same visual identity
+   - Exception: If the areas have COMPLETELY DIFFERENT visual characteristics (e.g., backstage vs stage)
+
+3. "Preparing at home" and "performing on stage" are TWO DIFFERENT SCENES
+
+4. Transitional moments (walking from A to B) should use the DESTINATION scene
+
+5. Each scene needs a unique ID (scene_a, scene_b, scene_c, etc.)
+
+6. Aim for 2-4 scenes maximum for a short video (avoid over-segmentation)
+
+7. VISUAL CONTINUITY TEST (视觉连续性测试)
+   Ask yourself: "If I cut from Shot A to Shot B, will the audience feel confused?"
+   - If NO confusion → SAME SCENE
+   - If YES confusion → DIFFERENT SCENES
+
+   Examples:
+   ✅ SAME: "Person at coffee shop counter" → "Person sitting at table"
+      (Audience understands: same coffee shop, just moved to a table)
+
+   ❌ DIFFERENT: "Person in coffee shop" → "Person on street"
+      (Clear location change, needs new scene)
+
+8. LIGHTING/TIME CONSISTENCY (光照/时间一致性)
+   - "Daytime park" vs "Nighttime park" → TWO SCENES (completely different visual mood)
+   - "Morning bedroom" vs "Afternoon bedroom" → SAME SCENE (if lighting is similar)
+   - Time of day matters ONLY if it creates DRAMATIC visual difference
+
+9. BACKGROUND PEOPLE DENSITY (背景人群密度)
+   - "Empty theater" vs "Packed theater" → Consider as DIFFERENT SCENES if:
+     * The crowd density is a KEY STORY ELEMENT
+     * The visual difference is dramatic (empty vs 500 people)
+   - Otherwise, use SAME SCENE with different background_people values
+
+10. FUNCTIONAL ZONES (功能区域)
+    Within the same building:
+    - "Restaurant kitchen" vs "Restaurant dining area" → TWO SCENES (different functions)
+    - "Gym weight area" vs "Gym cardio area" → SAME SCENE (same function: exercising)
+    - "Office cubicle" vs "Office meeting room" → TWO SCENES (different functions)
+
+11. CAMERA ACCESSIBILITY (摄像机可达性)
+    Ask: "Can the camera physically move from Shot A to Shot B without cutting?"
+    - If YES (smooth camera movement possible) → SAME SCENE
+    - If NO (need to cut/teleport) → DIFFERENT SCENES
+
+    Examples:
+    ✅ SAME: "Stage left" → "Stage center" (camera can pan)
+    ❌ DIFFERENT: "Stage" → "Backstage" (camera needs to cut through wall)
+
+12. INTELLIGENT MERGING PRIORITY (智能合并优先级)
+    When in doubt, prefer MERGING over SPLITTING:
+    - Reason: Fewer scenes = better visual consistency
+    - Reason: Easier to manage scene references
+    - Exception: Only split if visual difference is DRAMATIC
+
+EXAMPLES OF CORRECT SCENE DIVISION:
+
+✅ GOOD (Piano Performance Story):
+- scene_a: "Backstage Preparation" (private, dim lighting, mirrors, costumes)
+- scene_b: "Theater Performance" (includes stage + audience, bright stage lights, grand piano, applause)
+→ 2 scenes total
+
+❌ BAD (Over-segmentation):
+- scene_a: "Backstage"
+- scene_b: "Stage with piano"
+- scene_c: "Audience applause"
+→ 3 scenes (scene_b and scene_c should be merged into "Theater Performance")
+
+✅ GOOD (Coffee Shop Story):
+- scene_a: "Coffee Shop Interior" (includes counter, tables, customers)
+- scene_b: "City Street" (outdoor, sidewalk, buildings)
+→ 2 scenes total
+
+✅ GOOD (Home Story):
+- scene_a: "Living Room" (sofa, TV, warm lighting)
+- scene_b: "Kitchen" (counters, appliances, cooking area)
+→ 2 scenes (different rooms with different purposes)
+
+═══════════════════════════════════════════════════════════════
+⚠️ MANDATORY SELF-CHECK (v7.5.3 - Scene Intelligence Verification)
+═══════════════════════════════════════════════════════════════
+
+After generating SCENE_DEFINITIONS, you MUST perform this SELF-CHECK:
+
+SELF-CHECK QUESTIONS:
+1. Can any two scenes be merged without losing story clarity?
+   - Apply VISUAL CONTINUITY TEST (Rule 7)
+   - Apply CAMERA ACCESSIBILITY TEST (Rule 11)
+   - If YES → REVISE and merge them
+
+2. Are there scenes that only appear in 1-2 shots?
+   - If YES → Consider merging with adjacent scenes
+   - Exception: If the scene is DRAMATICALLY different
+
+3. Do all scenes have DISTINCTLY DIFFERENT visual characteristics?
+   - Check LIGHTING/TIME (Rule 8)
+   - Check FUNCTIONAL ZONES (Rule 10)
+   - If NO → REVISE and merge similar scenes
+
+4. Is the total scene count ≤ 4?
+   - If NO → Apply INTELLIGENT MERGING PRIORITY (Rule 12)
+   - Merge scenes with similar visual identity
+
+5. Did you apply the VISUAL CONTINUITY TEST to all scene transitions?
+   - If NO → Go back and apply Rule 7 to each transition
+   - Ensure audience won't be confused by cuts
+
+REVISION PROCESS:
+If you answered "YES" to questions 1-2 or "NO" to questions 3-5:
+→ STOP and REVISE your scene definitions
+→ Apply the 12 rules again with focus on MERGING
+→ Re-run this SELF-CHECK until all questions pass
+
+Only output your SCENE_DEFINITIONS after passing ALL self-check questions.
+
+═══════════════════════════════════════════════════════════════
 
 OUTPUT FORMAT (v7.5 - Intelligent Background Elements):
 ```

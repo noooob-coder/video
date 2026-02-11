@@ -1,7 +1,17 @@
 """
-节拍拆解器（Stage 1b）- v7.5.2 物理约束验证 + v7.5 智能背景元素 + v7.3.4 强制首尾帧 + 动态分镜 + 内容密度节奏控制
+节拍拆解器（Stage 1b）- v7.5.3 智能场景判别 + v7.5.2.2 角色识别 + v7.3.4 强制首尾帧 + 动态分镜
 将完整剧本拆解成动态数量的分镜（5-12个，根据内容复杂度）
 每个镜头分配 scene_id，对应 Stage 1a 定义的场景
+
+v7.5.3 新增：智能场景判别增强（立即生效）
+- 12条智能场景判别规则（视觉连续性、光照一致性、功能区域等）
+- 强制自检机制（5个验证问题）
+- 优先合并策略，减少场景过度分割
+
+v7.5.2.2 新增：角色识别与智能参考图选择（立即生效）
+- 在提示词中提供角色定义信息
+- LLM识别每个镜头中出现的角色
+- 支持智能选择1-3张参考图
 
 v7.5.2 新增：物理约束验证（立即生效）
 - 集成 PhysicsCalculator 进行精确的物理合理性验证
@@ -627,6 +637,7 @@ class BeatBreakdownGenerator(IGenerator):
             visual_style=full_script.visual_style,
             content=script_content,
             scene_definitions=scene_definitions,  # v6.3: 传递场景定义
+            character_definitions=full_script.character_definitions,  # v7.5.2.2: 传递角色定义
             scenes=scenes,
             shots=shots,
             review_status=ReviewStatus.PENDING,
@@ -874,33 +885,56 @@ PRINCIPLES: Imperfect start, organic rhythm, subject leads camera, reactive disc
 TASK
 ═══════════════════════════════════════════════════════════════
 
-Break down script into {self._min_shots}-{self._max_shots} SHOTS in a Markdown table with 24 columns:
+Break down script into {self._min_shots}-{self._max_shots} SHOTS in a Markdown table with 25 columns:
 
-| No. | Scene ID | Subject | Environment | Subject-Environment Relationship | Duration | Optical Rig | Tri-Axis Movement | Narrative Intent | Visual Description | Start Frame Intention | End Frame Intention | Start Subject Action | End Subject Action | Reference Anchor | Sound Design | Director's Note | Has Subject | Camera Start Offset | Movement Rhythm | Subject Camera Sync | Shot Type | Use End Frame | Transition Description |
+| No. | Scene ID | Subject | Environment | Subject-Environment Relationship | Duration | Optical Rig | Tri-Axis Movement | Narrative Intent | Visual Description | Start Frame Intention | End Frame Intention | Start Subject Action | End Subject Action | Reference Anchor | Sound Design | Director's Note | Has Subject | Camera Start Offset | Movement Rhythm | Subject Camera Sync | Shot Type | Use End Frame | Transition Description | Characters in Shot |
 
 CRITICAL:
-- Generate {self._min_shots}-{self._max_shots} shots based on content complexity, EXACTLY 24 columns
+- Generate {self._min_shots}-{self._max_shots} shots based on content complexity, EXACTLY 25 columns
 - Scene ID: MUST be one of the pre-defined scene IDs (e.g., scene_a, scene_b)
 - Duration: Format "8s-fast", "8s-medium", or "8s-slow" (controls content density)
 - Visual Description: MUST match the pacing (fast=3-4 actions, medium=2 actions, slow=1 action)
 - Shot Type: "static" or "dynamic" based on shot content
 - Use End Frame: ALWAYS "Yes" for ALL shots (v7.3.4 mandatory)
 - Transition Description: MANDATORY for ALL shots, MUST pass Handshake Method verification (all 9 checks)
+- Characters in Shot: List character IDs appearing in this shot (comma-separated, e.g., "char_a,char_b" or "char_a" or leave empty for no characters)
 - ALL content in English
 - Subject Action: ONLY physical state, NO environment
 - Subject Camera Sync: "N/A" when Has Subject is "No"
+
+⚠️ CHARACTER IDENTIFICATION (v7.5.2.2):
+- Carefully read each shot's Subject and Visual Description
+- Identify ALL characters appearing in the shot
+- Fill in character IDs from CHARACTER_DEFINITIONS (e.g., char_a, char_b)
+- Use comma-separated format for multiple characters: "char_a,char_b"
+- Leave empty for shots with no characters (pure environment shots)
+- This enables intelligent reference image selection for better character consistency
 
 ⚠️ BEFORE OUTPUTTING EACH SHOT: Run Handshake Method verification (all 9 checks including object state, direction, background consistency).
 """
 
     def _build_breakdown_message(self, full_script: FullScript, scene_definitions: List[SceneDefinition] = None) -> str:
-        """构建拆解消息 - v7.3.4 强制首尾帧 + 动态分镜 + 内容密度节奏控制版"""
+        """构建拆解消息 - v7.5.2.2 角色识别 + v7.3.4 强制首尾帧 + 动态分镜 + 内容密度节奏控制版"""
 
         # 构建场景列表说明
         scene_info = ""
         if scene_definitions:
             scene_list = ", ".join([f"{s.scene_id} ({s.scene_name})" for s in scene_definitions])
             scene_info = f"\nAVAILABLE SCENE IDs: {scene_list}\n"
+
+        # v7.5.2.2: 构建角色定义说明
+        character_info = ""
+        if full_script.character_definitions:
+            char_list = "\n".join([
+                f"  - {c.character_id}: {c.name} ({c.role}) - {c.appearance}"
+                for c in full_script.character_definitions
+            ])
+            character_info = f"""
+CHARACTER DEFINITIONS (v7.5.2.2):
+{char_list}
+
+⚠️ IMPORTANT: When filling "Characters in Shot" column, use these character IDs (e.g., char_a, char_b).
+"""
 
         return f"""Break down the following script into {self._min_shots}-{self._max_shots} SHOTS based on content complexity.
 
@@ -911,7 +945,7 @@ SCRIPT:
 
 THEME: {full_script.theme}
 STYLE: {full_script.visual_style if full_script.visual_style else 'Professional cinematic'}
-{scene_info}
+{scene_info}{character_info}
 
 ⚠️ DYNAMIC SHOT COUNT (v7.1):
 - Choose shot count based on content complexity:
@@ -938,12 +972,12 @@ RECOMMENDED RHYTHM PATTERN (adjust based on shot count):
 - Maintain direction consistency (if person exits facing X, they enter next shot facing X)
 - Maintain background consistency (if scene has background people, show them in ALL shots)
 
-OUTPUT: Markdown table with 24 columns, {self._min_shots}-{self._max_shots} rows.
+OUTPUT: Markdown table with 25 columns, {self._min_shots}-{self._max_shots} rows.
 
-| No. | Scene ID | Subject | Environment | Subject-Environment Relationship | Duration | Optical Rig | Tri-Axis Movement | Narrative Intent | Visual Description | Start Frame Intention | End Frame Intention | Start Subject Action | End Subject Action | Reference Anchor | Sound Design | Director's Note | Has Subject | Camera Start Offset | Movement Rhythm | Subject Camera Sync | Shot Type | Use End Frame | Transition Description |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | scene_a | ... | ... | ... | 8s-slow | ... | ... | ... | [1 action/static observation] | ... | ... | ... | ... | ... | ... | ... | Yes/No | ... | ... | .../N/A | static/dynamic | Yes | [MANDATORY: describe 8s change with all details] |
-| 2 | scene_a | ... | ... | ... | 8s-medium | ... | ... | ... | [2 sequential actions] | ... | ... | ... | ... | ... | ... | ... | Yes/No | ... | ... | .../N/A | static/dynamic | Yes | [MANDATORY: describe 8s change with all details] |
+| No. | Scene ID | Subject | Environment | Subject-Environment Relationship | Duration | Optical Rig | Tri-Axis Movement | Narrative Intent | Visual Description | Start Frame Intention | End Frame Intention | Start Subject Action | End Subject Action | Reference Anchor | Sound Design | Director's Note | Has Subject | Camera Start Offset | Movement Rhythm | Subject Camera Sync | Shot Type | Use End Frame | Transition Description | Characters in Shot |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | scene_a | ... | ... | ... | 8s-slow | ... | ... | ... | [1 action/static observation] | ... | ... | ... | ... | ... | ... | ... | Yes/No | ... | ... | .../N/A | static/dynamic | Yes | [MANDATORY: describe 8s change with all details] | char_a |
+| 2 | scene_a | ... | ... | ... | 8s-medium | ... | ... | ... | [2 sequential actions] | ... | ... | ... | ... | ... | ... | ... | Yes/No | ... | ... | .../N/A | static/dynamic | Yes | [MANDATORY: describe 8s change with all details] | char_a,char_b |
 | ... |
 
 Begin now.

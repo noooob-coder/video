@@ -1,9 +1,14 @@
 """
-完整帧生成器 (v7.5.2)
+完整帧生成器 (v7.5.2.2)
 直接生成包含主体+背景的完整首帧
 根据 use_end_frame 字段智能决定是否生成尾帧
 使用四视图和多场景参考确保一致性
 每个镜头匹配对应的场景参考图
+
+v7.5.2.2 改进：
+- 智能参考图选择：根据 characters_in_shot 字段智能选择 1-3 张参考图
+- 多角色优化：单角色镜头使用单个角色四视图，多角色镜头使用多个角色四视图
+- 零成本提升：充分利用 qwen-image-edit-max 的多图参考能力（1-3 张）
 
 v7.5.2 改进：
 - 状态追踪系统：追踪角色、对象、场景状态，验证连续性
@@ -62,7 +67,7 @@ class CompleteFrameGenerator(IGenerator):
         # v7.5.2: 初始化状态追踪器
         self._state_tracker = StateTracker()
 
-        print("  [OK] CompleteFrameGenerator initialized (v7.5.2 状态追踪模式)")
+        print("  [OK] CompleteFrameGenerator initialized (v7.5.2.2 智能参考图选择)")
 
     def generate(
         self,
@@ -196,6 +201,55 @@ class CompleteFrameGenerator(IGenerator):
         print(f"  [OK] Frame generation done ({len(complete_frames)} shots, {sum(1 for _, e in complete_frames if e)} with end frames)")
         return complete_frames
 
+    def _select_reference_images_for_shot(
+        self,
+        shot: ShotData,
+        multi_character_four_view: Optional['MultiCharacterFourView'],
+        scene_reference: Optional[SceneReference]
+    ) -> List[str]:
+        """
+        根据镜头中的角色数量，智能选择参考图（v7.5.2.2）
+
+        逻辑：
+        1. 如果 shot.characters_in_shot 有值，按顺序添加角色四视图（最多3个）
+        2. 如果还有空位（<3张），添加场景参考图
+        3. 如果没有角色信息，回退到旧逻辑（使用合并图）
+
+        Args:
+            shot: 镜头数据
+            multi_character_four_view: 多角色四视图
+            scene_reference: 场景参考图
+
+        Returns:
+            参考图路径列表（最多3张）
+        """
+        import os
+        reference_images = []
+
+        # 1. 添加角色参考图（按 characters_in_shot 顺序）
+        characters_in_shot = getattr(shot, 'characters_in_shot', [])
+        if characters_in_shot and multi_character_four_view:
+            for char_id in characters_in_shot[:3]:  # 最多3个角色
+                char_four_view_path = multi_character_four_view.get_four_view_path(char_id)
+                if char_four_view_path and os.path.exists(char_four_view_path):
+                    reference_images.append(char_four_view_path)
+                    print(f"    添加角色 {char_id} 的四视图: {char_four_view_path}")
+
+        # 2. 如果还有空位，添加场景参考图
+        if len(reference_images) < 3 and scene_reference:
+            scene_path = scene_reference.image_path or getattr(scene_reference, 'scene_image_path', None)
+            if scene_path and os.path.exists(scene_path):
+                reference_images.append(scene_path)
+                print(f"    添加场景参考图: {scene_path}")
+
+        # 3. 如果没有角色信息，回退到旧逻辑（使用合并图）
+        if not reference_images and multi_character_four_view:
+            if hasattr(multi_character_four_view, 'combined_four_view_path') and multi_character_four_view.combined_four_view_path:
+                reference_images.append(multi_character_four_view.combined_four_view_path)
+                print(f"    回退：使用合并四视图")
+
+        return reference_images
+
     def _get_scene_definition(
         self,
         script: Script,
@@ -322,26 +376,34 @@ class CompleteFrameGenerator(IGenerator):
         image_path = self.output_dir / image_filename
 
         try:
-            # 收集参考图片
+            # v7.5.2.2: 智能选择参考图
             reference_images = []
 
-            # 添加四视图参考（主体一致性）
-            # v7.3: 支持 MultiCharacterFourView
-            if four_view:
-                four_view_path = None
-                if hasattr(four_view, 'combined_four_view_path'):
-                    # MultiCharacterFourView
-                    four_view_path = four_view.combined_four_view_path
-                elif hasattr(four_view, 'four_view_path'):
-                    # FourView
-                    four_view_path = four_view.four_view_path
+            # 判断是否为多角色四视图
+            if isinstance(four_view, MultiCharacterFourView):
+                # 使用智能选择逻辑
+                reference_images = self._select_reference_images_for_shot(
+                    shot=shot,
+                    multi_character_four_view=four_view,
+                    scene_reference=scene_reference
+                )
+            else:
+                # 单角色或旧逻辑
+                if four_view:
+                    four_view_path = None
+                    if hasattr(four_view, 'four_view_path'):
+                        # FourView
+                        four_view_path = four_view.four_view_path
+                    elif hasattr(four_view, 'combined_four_view_path'):
+                        # 回退到合并图
+                        four_view_path = four_view.combined_four_view_path
 
-                if four_view_path and Path(four_view_path).exists():
-                    reference_images.append(four_view_path)
+                    if four_view_path and Path(four_view_path).exists():
+                        reference_images.append(four_view_path)
 
-            # 添加场景参考（环境一致性）
-            if scene_reference and scene_reference.image_path and Path(scene_reference.image_path).exists():
-                reference_images.append(scene_reference.image_path)
+                # 添加场景参考（环境一致性）
+                if scene_reference and scene_reference.image_path and Path(scene_reference.image_path).exists():
+                    reference_images.append(scene_reference.image_path)
 
             # 根据参考图数量选择生成方式
             if len(reference_images) >= 2:
@@ -434,26 +496,34 @@ class CompleteFrameGenerator(IGenerator):
         image_path = self.output_dir / image_filename
 
         try:
-            # 收集参考图片
+            # v7.5.2.2: 智能选择参考图
             reference_images = []
 
-            # 添加四视图参考（主体一致性）
-            # v7.3: 支持 MultiCharacterFourView
-            if four_view:
-                four_view_path = None
-                if hasattr(four_view, 'combined_four_view_path'):
-                    # MultiCharacterFourView
-                    four_view_path = four_view.combined_four_view_path
-                elif hasattr(four_view, 'four_view_path'):
-                    # FourView
-                    four_view_path = four_view.four_view_path
+            # 判断是否为多角色四视图
+            if isinstance(four_view, MultiCharacterFourView):
+                # 使用智能选择逻辑
+                reference_images = self._select_reference_images_for_shot(
+                    shot=shot,
+                    multi_character_four_view=four_view,
+                    scene_reference=scene_reference
+                )
+            else:
+                # 单角色或旧逻辑
+                if four_view:
+                    four_view_path = None
+                    if hasattr(four_view, 'four_view_path'):
+                        # FourView
+                        four_view_path = four_view.four_view_path
+                    elif hasattr(four_view, 'combined_four_view_path'):
+                        # 回退到合并图
+                        four_view_path = four_view.combined_four_view_path
 
-                if four_view_path and Path(four_view_path).exists():
-                    reference_images.append(four_view_path)
+                    if four_view_path and Path(four_view_path).exists():
+                        reference_images.append(four_view_path)
 
-            # 添加场景参考（环境一致性）
-            if scene_reference and scene_reference.image_path and Path(scene_reference.image_path).exists():
-                reference_images.append(scene_reference.image_path)
+                # 添加场景参考（环境一致性）
+                if scene_reference and scene_reference.image_path and Path(scene_reference.image_path).exists():
+                    reference_images.append(scene_reference.image_path)
 
             # 根据参考图数量选择生成方式
             if len(reference_images) >= 2:
@@ -531,9 +601,25 @@ class CompleteFrameGenerator(IGenerator):
 """
             if four_view:
                 reference_section += """
-SUBJECT REFERENCE (HIGHEST PRIORITY):
-Match appearance, clothing, features, proportions exactly as shown.
-This reference overrides any conflicting text descriptions.
+SUBJECT REFERENCE (HIGHEST PRIORITY - MUST MATCH EXACTLY):
+⚠️ CRITICAL: The reference image shows the EXACT appearance you must replicate.
+
+MANDATORY MATCHING REQUIREMENTS:
+• FACE: Exact facial features, eye shape, nose, mouth, skin tone, facial structure
+• HAIR: Exact hairstyle, hair color, hair length, hair texture
+• CLOTHING: Exact outfit, colors, patterns, style, fit, accessories
+• BODY: Exact body proportions, height, build, posture
+• DETAILS: Exact jewelry, glasses, tattoos, scars, or other distinctive features
+
+⚠️ DO NOT:
+- Change facial features or expressions beyond what's specified
+- Alter clothing colors, patterns, or style
+- Modify hairstyle or hair color
+- Change body proportions or build
+- Add or remove accessories
+
+This reference image has ABSOLUTE PRIORITY over any text descriptions.
+If there's any conflict, the reference image wins.
 """
             if scene_reference:
                 # 提取场景的具体描述
@@ -693,9 +779,25 @@ OUTPUT: One high-quality photorealistic cinematic frame with subject naturally p
 """
             if four_view:
                 reference_section += """
-SUBJECT REFERENCE (HIGHEST PRIORITY):
-Match appearance, clothing, features, proportions exactly as shown.
-This reference overrides any conflicting text descriptions.
+SUBJECT REFERENCE (HIGHEST PRIORITY - MUST MATCH EXACTLY):
+⚠️ CRITICAL: The reference image shows the EXACT appearance you must replicate.
+
+MANDATORY MATCHING REQUIREMENTS:
+• FACE: Exact facial features, eye shape, nose, mouth, skin tone, facial structure
+• HAIR: Exact hairstyle, hair color, hair length, hair texture
+• CLOTHING: Exact outfit, colors, patterns, style, fit, accessories
+• BODY: Exact body proportions, height, build, posture
+• DETAILS: Exact jewelry, glasses, tattoos, scars, or other distinctive features
+
+⚠️ DO NOT:
+- Change facial features or expressions beyond what's specified
+- Alter clothing colors, patterns, or style
+- Modify hairstyle or hair color
+- Change body proportions or build
+- Add or remove accessories
+
+This reference image has ABSOLUTE PRIORITY over any text descriptions.
+If there's any conflict, the reference image wins.
 """
             if scene_reference:
                 scene_desc = scene_reference.environment_description if hasattr(scene_reference, 'environment_description') else ""
@@ -954,23 +1056,32 @@ OUTPUT: One high-quality photorealistic cinematic END frame showing the complete
             image_path = self.output_dir / image_filename
 
             try:
-                # 收集参考图片
+                # v7.5.2.2: 智能选择参考图
                 reference_images = []
 
-                # 添加四视图参考
-                if four_view:
-                    four_view_path = None
-                    if hasattr(four_view, 'combined_four_view_path'):
-                        four_view_path = four_view.combined_four_view_path
-                    elif hasattr(four_view, 'four_view_path'):
-                        four_view_path = four_view.four_view_path
+                # 判断是否为多角色四视图
+                if isinstance(four_view, MultiCharacterFourView):
+                    # 使用智能选择逻辑
+                    reference_images = self._select_reference_images_for_shot(
+                        shot=shot,
+                        multi_character_four_view=four_view,
+                        scene_reference=scene_reference
+                    )
+                else:
+                    # 单角色或旧逻辑
+                    if four_view:
+                        four_view_path = None
+                        if hasattr(four_view, 'four_view_path'):
+                            four_view_path = four_view.four_view_path
+                        elif hasattr(four_view, 'combined_four_view_path'):
+                            four_view_path = four_view.combined_four_view_path
 
-                    if four_view_path and Path(four_view_path).exists():
-                        reference_images.append(four_view_path)
+                        if four_view_path and Path(four_view_path).exists():
+                            reference_images.append(four_view_path)
 
-                # 添加场景参考
-                if scene_reference and scene_reference.image_path and Path(scene_reference.image_path).exists():
-                    reference_images.append(scene_reference.image_path)
+                    # 添加场景参考
+                    if scene_reference and scene_reference.image_path and Path(scene_reference.image_path).exists():
+                        reference_images.append(scene_reference.image_path)
 
                 # 根据参考图数量选择生成方式
                 if len(reference_images) >= 2:
@@ -1071,23 +1182,32 @@ OUTPUT: One high-quality photorealistic cinematic END frame showing the complete
             image_path = self.output_dir / image_filename
 
             try:
-                # 收集参考图片
+                # v7.5.2.2: 智能选择参考图
                 reference_images = []
 
-                # 添加四视图参考
-                if four_view:
-                    four_view_path = None
-                    if hasattr(four_view, 'combined_four_view_path'):
-                        four_view_path = four_view.combined_four_view_path
-                    elif hasattr(four_view, 'four_view_path'):
-                        four_view_path = four_view.four_view_path
+                # 判断是否为多角色四视图
+                if isinstance(four_view, MultiCharacterFourView):
+                    # 使用智能选择逻辑
+                    reference_images = self._select_reference_images_for_shot(
+                        shot=shot,
+                        multi_character_four_view=four_view,
+                        scene_reference=scene_reference
+                    )
+                else:
+                    # 单角色或旧逻辑
+                    if four_view:
+                        four_view_path = None
+                        if hasattr(four_view, 'four_view_path'):
+                            four_view_path = four_view.four_view_path
+                        elif hasattr(four_view, 'combined_four_view_path'):
+                            four_view_path = four_view.combined_four_view_path
 
-                    if four_view_path and Path(four_view_path).exists():
-                        reference_images.append(four_view_path)
+                        if four_view_path and Path(four_view_path).exists():
+                            reference_images.append(four_view_path)
 
-                # 添加场景参考
-                if scene_reference and scene_reference.image_path and Path(scene_reference.image_path).exists():
-                    reference_images.append(scene_reference.image_path)
+                    # 添加场景参考
+                    if scene_reference and scene_reference.image_path and Path(scene_reference.image_path).exists():
+                        reference_images.append(scene_reference.image_path)
 
                 # 根据参考图数量选择生成方式
                 if len(reference_images) >= 2:
