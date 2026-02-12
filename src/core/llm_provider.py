@@ -6,15 +6,20 @@ LLM提供者实现
 - 模块级配置
 - 多轮对话
 - 多图片输入（v7.5.2）
+- Fallback机制（v7.7）
 """
-from typing import List, Optional, Union
+from typing import List, Optional, Union, Dict, Any
 from pathlib import Path
 import base64
+import logging
+import time
 from langchain_core.messages import BaseMessage, AIMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
 from ..interfaces import ILLMProvider
 from .config_manager import ConfigManager
+
+logger = logging.getLogger(__name__)
 
 
 class LangChainLLMProvider(ILLMProvider):
@@ -27,18 +32,22 @@ class LangChainLLMProvider(ILLMProvider):
     - 动态切换API源
     """
 
-    def __init__(self, module_name: str):
+    def __init__(self, module_name: str, enable_fallback: bool = True):
         """
         初始化LLM提供者
 
         Args:
             module_name: 模块名称，如 'script_generator', 'script_reviewer'
+            enable_fallback: 是否启用fallback机制（v7.7）
         """
         self._module_name = module_name
         self._config_manager = ConfigManager()
         self._llm_config = self._config_manager.get_module_config(module_name)
         self._llm = self._create_llm()
         self._message_history: List[BaseMessage] = []
+        self._enable_fallback = enable_fallback
+        self._fallback_config = self._config_manager.get('fallback.llm', {})
+        self._retry_config = self._config_manager.get('fallback.retry', {})
 
     def _create_llm(self) -> ChatOpenAI:
         """创建ChatOpenAI实例"""
@@ -220,3 +229,128 @@ class LangChainLLMProvider(ILLMProvider):
                 )
             else:
                 raise
+
+    def _should_retry(self, error: Exception) -> bool:
+        """
+        判断是否应该重试（v7.7）
+
+        Args:
+            error: 异常对象
+
+        Returns:
+            bool: 是否应该重试
+        """
+        error_msg = str(error).lower()
+
+        # 不重试的错误类型
+        no_retry_errors = self._retry_config.get('no_retry_on_errors', [])
+        for err_type in no_retry_errors:
+            if err_type.lower() in error_msg:
+                return False
+
+        # 应该重试的错误类型
+        retry_errors = self._retry_config.get('retry_on_errors', [])
+        for err_type in retry_errors:
+            if err_type.lower() in error_msg:
+                return True
+
+        # 默认不重试
+        return False
+
+    def _invoke_with_fallback(self, messages: List[BaseMessage]) -> str:
+        """
+        带fallback的调用方法（v7.7）
+
+        Args:
+            messages: 消息列表
+
+        Returns:
+            str: LLM响应内容
+
+        Raises:
+            Exception: 所有fallback都失败时抛出最后一个异常
+        """
+        if not self._enable_fallback or not self._fallback_config:
+            # 未启用fallback，直接调用
+            return self.invoke(messages)
+
+        # 构建模型列表：primary + fallbacks
+        models = []
+
+        # 添加primary模型
+        primary = self._fallback_config.get('primary', {})
+        if primary:
+            models.append(primary)
+
+        # 添加fallback模型
+        fallbacks = self._fallback_config.get('fallbacks', [])
+        models.extend(fallbacks)
+
+        # 如果没有配置fallback，使用当前模型
+        if not models:
+            return self.invoke(messages)
+
+        # 重试配置
+        max_retries = self._retry_config.get('max_retries', 3)
+        retry_delay = self._retry_config.get('retry_delay', 2.0)
+        exponential_backoff = self._retry_config.get('exponential_backoff', True)
+
+        last_error = None
+
+        # 尝试每个模型
+        for i, model_config in enumerate(models):
+            model_name = model_config.get('model', 'unknown')
+            source = model_config.get('source', 'unknown')
+
+            logger.info(f"尝试模型 {i+1}/{len(models)}: {source}/{model_name}")
+
+            # 创建临时LLM
+            try:
+                llm_kwargs = {
+                    "model": model_name,
+                    "temperature": self._llm_config['temperature'],
+                    "max_tokens": self._llm_config['max_tokens'],
+                    "timeout": 300.0,
+                    "max_retries": max_retries
+                }
+
+                # 获取API源配置
+                api_source_config = self._config_manager.get(f'api_sources.{source}', {})
+                if api_source_config.get('base_url'):
+                    llm_kwargs["base_url"] = api_source_config['base_url']
+
+                # 获取API密钥
+                api_key_env = api_source_config.get('api_key_env')
+                if api_key_env:
+                    import os
+                    api_key = os.getenv(api_key_env)
+                    if api_key:
+                        llm_kwargs["api_key"] = api_key
+
+                llm = ChatOpenAI(**llm_kwargs)
+
+                # 尝试调用
+                response = llm.invoke(messages)
+
+                if i > 0:
+                    logger.warning(f"Fallback到 {source}/{model_name} 成功")
+
+                return response.content
+
+            except Exception as e:
+                last_error = e
+                logger.error(f"模型 {source}/{model_name} 失败: {e}")
+
+                # 如果不是最后一个模型，尝试下一个
+                if i < len(models) - 1:
+                    logger.info(f"尝试fallback模型 {models[i+1].get('source')}/{models[i+1].get('model')}")
+
+                    # 如果应该重试，等待一段时间
+                    if self._should_retry(e):
+                        delay = retry_delay * (2 ** i if exponential_backoff else 1)
+                        logger.info(f"等待 {delay} 秒后重试...")
+                        time.sleep(delay)
+
+        # 所有模型都失败
+        logger.error(f"所有fallback模型都失败，最后错误: {last_error}")
+        raise last_error

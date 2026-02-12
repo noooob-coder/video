@@ -545,9 +545,13 @@ class BeatBreakdownGenerator(IGenerator):
         self._min_shots = shot_config.get("min_shots", 5)
         self._max_shots = shot_config.get("max_shots", 12)
         self._default_shots = shot_config.get("default_shots", None)
+        # v7.6: 动态时长配置
+        self._min_duration = shot_config.get("min_duration", 4)
+        self._max_duration = shot_config.get("max_duration", 12)
+        self._default_duration = shot_config.get("default_duration", None)
 
         print(f"  {self._llm_provider.get_model_info()}")
-        print(f"  ✓ 节拍拆解器初始化完成（动态分镜: {self._min_shots}-{self._max_shots}个，物理验证: 已启用）")
+        print(f"  ✓ 节拍拆解器初始化完成（动态分镜: {self._min_shots}-{self._max_shots}个，动态时长: {self._min_duration}-{self._max_duration}秒，物理验证: 已启用）")
 
     def generate(self, full_script: FullScript) -> Script:
         """
@@ -679,6 +683,36 @@ RULES:
 You are a PROFESSIONAL SCREENWRITER and CINEMATOGRAPHER.
 
 ═══════════════════════════════════════════════════════════════
+DYNAMIC DURATION CONTROL (v7.6 - Doubao SeeDance 1.5 Pro)
+═══════════════════════════════════════════════════════════════
+
+⚠️ NEW: Each shot can now have a CUSTOM DURATION between {self._min_duration} and {self._max_duration} seconds.
+
+DURATION SELECTION GUIDELINES:
+- Fast-paced action: {self._min_duration}-6 seconds (quick cuts, rapid movement)
+- Medium-paced narrative: 6-8 seconds (standard storytelling)
+- Slow-paced atmosphere: 8-{self._max_duration} seconds (contemplative, establishing shots)
+
+Choose duration based on:
+1. Content complexity: More actions = longer duration needed
+2. Narrative rhythm: Fast moments = shorter, slow moments = longer
+3. Emotional weight: Important beats = longer to let them breathe
+4. Action completion: Ensure actions can complete naturally in the time
+
+CRITICAL RULES:
+1. Duration MUST be an integer between {self._min_duration} and {self._max_duration}
+2. Transition Description MUST be achievable in the chosen duration
+3. Consider movement speed: longer distances need longer durations
+4. Balance the overall rhythm: mix short, medium, and long shots
+
+EXAMPLES:
+- Quick action (door opening): 4-5 seconds
+- Character walking across room: 6-8 seconds
+- Emotional reaction shot: 5-7 seconds
+- Establishing wide shot: 8-10 seconds
+- Slow atmospheric moment: 10-12 seconds
+
+═══════════════════════════════════════════════════════════════
 DYNAMIC SHOT COUNT (v7.1)
 ═══════════════════════════════════════════════════════════════
 
@@ -725,7 +759,7 @@ MANDATORY START/END FRAME CONTROL (v7.3.4) - CRITICAL
 For EVERY shot, you MUST:
 1. Define a clear START FRAME state
 2. Define a clear END FRAME state
-3. Ensure the transition is achievable in 8 seconds
+3. Ensure the transition is achievable in the CHOSEN DURATION (not fixed 8 seconds anymore)
 
 THREE KEY FIELDS (all work together with Handshake Method):
 
@@ -737,9 +771,9 @@ THREE KEY FIELDS (all work together with Handshake Method):
    - This ensures precise control over every state change
    - Solves issues with door states, character directions, and object positions
 
-3. Transition Description: What happens in 8 seconds (MANDATORY for ALL shots)
+3. Transition Description: What happens in the CHOSEN DURATION (MANDATORY for ALL shots)
    - This is the HANDSHAKE METHOD verification field
-   - Must be achievable in 8 seconds
+   - Must be achievable in the duration you choose for this shot
    - Must form logical chain: Start Frame Intention → Transition → End Frame Intention
    - Must pass all 9 Handshake checks (including object state, direction, background consistency)
    - Format: "[Subject] [action sequence with all steps] [result]"
@@ -747,34 +781,37 @@ THREE KEY FIELDS (all work together with Handshake Method):
 
 EXAMPLES:
 
-Shot 1 (Person approaching door):
+Shot 1 (Person approaching door - 5 seconds):
+- Duration: 5
 - Start: Person standing 3 meters from closed door (0°), facing it
 - End: Person standing at door, hand on handle, door still closed (0°)
 - Transition: Person walks forward 3 meters (4 steps, ~3s), reaches out right hand to door handle (~1s)
 - Use End Frame: Yes
 - Shot Type: dynamic
 
-Shot 2 (Opening door):
+Shot 2 (Opening door - 4 seconds):
+- Duration: 4
 - Start: Person at closed door (0°), right hand on handle, facing door
 - End: Person stepping through half-open door (45°), right hand still on handle
 - Transition: Person pushes door open with right hand (2s), door swings to 45°, person steps forward through doorway (2s)
 - Use End Frame: Yes
 - Shot Type: dynamic
 
-Shot 3 (Inside room):
+Shot 3 (Inside room - 6 seconds):
+- Duration: 6
 - Start: Person entering through half-open door (45°) from hallway, facing into room
 - End: Person fully inside room, door closing behind them (10° from closed), facing into room
 - Transition: Person completes entry step (1s), releases door handle, door swings closed naturally to 10° (3s)
 - Use End Frame: Yes
 - Shot Type: dynamic
 
-Shot 4 (Camera angle change example - Backstage to Stage):
-- Start: Person exits backstage door, walking forward toward stage (back view from camera), door at 0° behind them
-- End: CUT to frontal stage view, person entering stage from backstage, still walking forward toward stage (frontal view from camera)
-- Transition: Person continues walking forward 3 steps (~2s), crosses threshold from backstage to stage
+Shot 4 (Emotional reaction - 8 seconds):
+- Duration: 8
+- Start: Person standing still, neutral expression
+- End: Person's face showing gradual emotional change, slight head tilt
+- Transition: Person's expression slowly shifts from neutral to contemplative, eyes narrow slightly, head tilts 5° to the right
 - Use End Frame: Yes
-- Shot Type: dynamic
-- Note: Character's facing direction consistent (walking toward stage), camera angle changed (back view → frontal view)
+- Shot Type: static
 
 ⚠️ OBJECT STATE CONSISTENCY (v7.3.4):
 - Doors: Track exact angle (closed=0°, half-open=45°, open=90°)
@@ -816,32 +853,6 @@ Examples:
 - If scene has background people (from scene definition), ALL shots in that scene MUST show them
 - Background elements should NOT suddenly appear or disappear
 - Maintain consistent background density across shots in same scene
-
-═══════════════════════════════════════════════════════════════
-CONTENT DENSITY RHYTHM CONTROL (v6.5)
-═══════════════════════════════════════════════════════════════
-
-⚠️ Since Veo 3.1 generates FIXED 8-second videos, rhythm is controlled by CONTENT DENSITY, not duration.
-
-DURATION FORMAT: "8s-[pacing]" where pacing is: fast, medium, or slow
-
-| Pacing | Actions/Events | Visual Description Style | Example |
-|--------|----------------|-------------------------|---------|
-| fast   | 3-4 actions    | Multiple state changes, rapid progression | "Cat leaps onto table → knocks over cup → liquid spills → cat jumps down and runs" |
-| medium | 2 actions      | Two clear state changes | "Cat slowly approaches → gracefully leaps onto table" |
-| slow   | 1 action/static| Single continuous action or contemplative | "Cat curled on windowsill, sunlight slowly shifting across fur" |
-
-RHYTHM DISTRIBUTION (recommended ratio):
-- 20-30% fast shots (action peaks, climax moments)
-- 50-60% medium shots (narrative progression)
-- 10-20% slow shots (emotional beats, establishing shots)
-
-CRITICAL RULES:
-1. Visual Description MUST match the pacing density
-2. fast = describe 3-4 sequential actions/changes
-3. medium = describe 2 sequential actions/changes
-4. slow = describe 1 continuous action or static observation
-5. Movement Rhythm should complement the pacing (fast pacing = dynamic camera, slow pacing = gentle drift)
 
 ═══════════════════════════════════════════════════════════════
 SUBJECT ACTION FIELDS (v6.0)
@@ -892,11 +903,11 @@ Break down script into {self._min_shots}-{self._max_shots} SHOTS in a Markdown t
 CRITICAL:
 - Generate {self._min_shots}-{self._max_shots} shots based on content complexity, EXACTLY 25 columns
 - Scene ID: MUST be one of the pre-defined scene IDs (e.g., scene_a, scene_b)
-- Duration: Format "8s-fast", "8s-medium", or "8s-slow" (controls content density)
-- Visual Description: MUST match the pacing (fast=3-4 actions, medium=2 actions, slow=1 action)
+- Duration: Integer between {self._min_duration} and {self._max_duration} seconds (choose based on content rhythm and action complexity)
+- Visual Description: Should match the chosen duration (longer duration = more detailed actions)
 - Shot Type: "static" or "dynamic" based on shot content
 - Use End Frame: ALWAYS "Yes" for ALL shots (v7.3.4 mandatory)
-- Transition Description: MANDATORY for ALL shots, MUST pass Handshake Method verification (all 9 checks)
+- Transition Description: MANDATORY for ALL shots, MUST pass Handshake Method verification (all 9 checks), MUST be achievable in the chosen duration
 - Characters in Shot: List character IDs appearing in this shot (comma-separated, e.g., "char_a,char_b" or "char_a" or leave empty for no characters)
 - ALL content in English
 - Subject Action: ONLY physical state, NO environment
@@ -953,20 +964,19 @@ STYLE: {full_script.visual_style if full_script.visual_style else 'Professional 
   - Medium complexity: 7-9 shots
   - Complex narratives: 9-{self._max_shots} shots
 
-⚠️ RHYTHM CONTROL (v6.5):
-- All videos are 8 seconds (Veo 3.1 fixed duration)
-- Control rhythm through CONTENT DENSITY in Visual Description
-- Duration format: "8s-fast", "8s-medium", or "8s-slow"
-
-RECOMMENDED RHYTHM PATTERN (adjust based on shot count):
-- First ~20%: slow/medium (Establishing, set the mood)
-- Middle ~60%: medium/fast (Development, climax)
-- Final ~20%: medium/slow (Resolution, emotional landing)
+⚠️ DYNAMIC DURATION (v7.6):
+- Each shot can have a custom duration between {self._min_duration} and {self._max_duration} seconds
+- Choose duration based on:
+  - Content complexity: More actions = longer duration
+  - Narrative rhythm: Fast moments = shorter, slow moments = longer
+  - Emotional weight: Important beats = longer
+  - Action completion: Ensure actions fit naturally
+- Duration MUST be an integer (e.g., 4, 5, 6, 7, 8, 9, 10, 11, 12)
 
 ⚠️ MANDATORY END FRAME CONTROL (v7.3.4):
 - ALL shots MUST use Use End Frame = Yes (no exceptions)
 - For each shot, decide Shot Type (static/dynamic)
-- Write Transition Description for ALL shots (8s achievable, must pass all 9 Handshake checks)
+- Write Transition Description for ALL shots (must be achievable in the chosen duration, must pass all 9 Handshake checks)
 - Ensure logical consistency: actions must complete properly
 - Track object states (door angles, facing directions, prop positions)
 - Maintain direction consistency (if person exits facing X, they enter next shot facing X)
@@ -976,8 +986,8 @@ OUTPUT: Markdown table with 25 columns, {self._min_shots}-{self._max_shots} rows
 
 | No. | Scene ID | Subject | Environment | Subject-Environment Relationship | Duration | Optical Rig | Tri-Axis Movement | Narrative Intent | Visual Description | Start Frame Intention | End Frame Intention | Start Subject Action | End Subject Action | Reference Anchor | Sound Design | Director's Note | Has Subject | Camera Start Offset | Movement Rhythm | Subject Camera Sync | Shot Type | Use End Frame | Transition Description | Characters in Shot |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1 | scene_a | ... | ... | ... | 8s-slow | ... | ... | ... | [1 action/static observation] | ... | ... | ... | ... | ... | ... | ... | Yes/No | ... | ... | .../N/A | static/dynamic | Yes | [MANDATORY: describe 8s change with all details] | char_a |
-| 2 | scene_a | ... | ... | ... | 8s-medium | ... | ... | ... | [2 sequential actions] | ... | ... | ... | ... | ... | ... | ... | Yes/No | ... | ... | .../N/A | static/dynamic | Yes | [MANDATORY: describe 8s change with all details] | char_a,char_b |
+| 1 | scene_a | ... | ... | ... | 5 | ... | ... | ... | [actions matching 5s duration] | ... | ... | ... | ... | ... | ... | ... | Yes/No | ... | ... | .../N/A | static/dynamic | Yes | [MANDATORY: describe change achievable in 5s] | char_a |
+| 2 | scene_a | ... | ... | ... | 8 | ... | ... | ... | [actions matching 8s duration] | ... | ... | ... | ... | ... | ... | ... | Yes/No | ... | ... | .../N/A | static/dynamic | Yes | [MANDATORY: describe change achievable in 8s] | char_a,char_b |
 | ... |
 
 Begin now.

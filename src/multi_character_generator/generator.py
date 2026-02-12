@@ -1,6 +1,6 @@
 """
-多角色正面图生成器 (v7.5.1 简化版)
-为每个角色生成正面参考图，并合成到一张参考图中
+多角色四视图生成器 (v7.7.1 恢复完整四视图)
+为每个角色生成四视图参考（front, left, right, back），并合成到一张参考图中
 """
 from typing import List, Optional, Dict, TYPE_CHECKING
 import yaml
@@ -19,12 +19,12 @@ from ..core.image_generator import ImageGenerator
 
 class MultiCharacterFourViewGenerator(IGenerator):
     """
-    多角色正面图生成器（v7.5.1 简化版）
+    多角色四视图生成器（v7.7.1 恢复完整四视图）
 
-    为剧本中的每个角色生成正面参考图，
-    然后将所有角色的正面图合成到一张参考图中。
+    为剧本中的每个角色生成四视图参考（front, left, right, back），
+    然后将所有角色的四视图合成到一张参考图中。
 
-    注意：v7.5.1 版本简化为只生成正面图，不再生成四视图。
+    注意：v7.7.1 版本恢复完整四视图功能，提升角色一致性。
     """
 
     def __init__(self, config_path: Optional[str] = None):
@@ -45,7 +45,7 @@ class MultiCharacterFourViewGenerator(IGenerator):
         # 初始化图像生成器 (nanobanana)
         self._image_generator = ImageGenerator(self._config_path)
 
-        print("  [OK] MultiCharacterFourViewGenerator initialized (v7.5.1 - Front view only)")
+        print("  [OK] MultiCharacterFourViewGenerator initialized (v7.7.1 - Full four views)")
 
     def generate(
         self,
@@ -54,7 +54,7 @@ class MultiCharacterFourViewGenerator(IGenerator):
         session_id: Optional[str] = None
     ) -> MultiCharacterFourView:
         """
-        为所有角色生成正面参考图（v7.5.1 简化为只生成正面图）
+        为所有角色生成四视图参考（v7.7.1 恢复完整四视图）
 
         Args:
             character_definitions: 角色定义列表
@@ -62,7 +62,7 @@ class MultiCharacterFourViewGenerator(IGenerator):
             session_id: 会话ID
 
         Returns:
-            MultiCharacterFourView: 包含所有角色正面图的对象
+            MultiCharacterFourView: 包含所有角色四视图的对象
         """
         timestamp = session_id or datetime.now().strftime("%Y%m%d_%H%M%S")
 
@@ -70,14 +70,14 @@ class MultiCharacterFourViewGenerator(IGenerator):
             print("    [WARN] No characters defined, skipping character reference generation")
             return MultiCharacterFourView(characters=[])
 
-        print(f"    [INFO] Generating front-view references for {len(character_definitions)} characters")
+        print(f"    [INFO] Generating four-view references for {len(character_definitions)} characters")
 
         individual_four_views: Dict[str, str] = {}
         updated_characters: List[CharacterDefinition] = []
 
-        # 为每个角色生成正面图
+        # 为每个角色生成四视图
         for i, char in enumerate(character_definitions):
-            print(f"    [{i+1}/{len(character_definitions)}] Generating front view for: {char.name}")
+            print(f"    [{i+1}/{len(character_definitions)}] Generating four views for: {char.name}")
 
             four_view_path = self._generate_character_four_view(
                 character=char,
@@ -93,7 +93,7 @@ class MultiCharacterFourViewGenerator(IGenerator):
             updated_char.four_view_path = four_view_path
             updated_characters.append(updated_char)
 
-        # 合成所有角色的正面图到一张图
+        # 合成所有角色的四视图到一张图
         combined_path = self._compose_all_four_views(
             individual_four_views=individual_four_views,
             characters=updated_characters,
@@ -106,7 +106,7 @@ class MultiCharacterFourViewGenerator(IGenerator):
             individual_four_views=individual_four_views
         )
 
-        print(f"    [OK] Multi-character front-view generation complete")
+        print(f"    [OK] Multi-character four-view generation complete")
         print(f"    [OK] Combined reference: {combined_path}")
 
         return result
@@ -119,7 +119,9 @@ class MultiCharacterFourViewGenerator(IGenerator):
         index: int
     ) -> str:
         """
-        为单个角色生成正面参考图（v7.5.1 简化为只生成正面图）
+        为单个角色生成四视图参考（v7.7.1 恢复完整四视图）
+
+        生成四个视图：front, left, right, back，并合成到一张图中
 
         Args:
             character: 角色定义
@@ -128,26 +130,41 @@ class MultiCharacterFourViewGenerator(IGenerator):
             index: 角色索引
 
         Returns:
-            正面参考图路径
+            四视图合成图路径
         """
-        image_filename = f"{timestamp}_char_{character.character_id}_front_view.png"
-        image_path = self.four_views_dir / image_filename
-
         # 构建角色描述
         char_description = self._build_character_description(character)
 
-        # 构建正面图提示词
-        prompt = self._build_four_view_prompt(char_description, style_enforcement)
+        # 生成四个视图
+        views = {}
+        view_names = ['front', 'left', 'right', 'back']
 
-        try:
-            self._image_generator.generate(prompt, str(image_path))
-            print(f"      [OK] Generated front view: {image_filename}")
-        except Exception as e:
-            print(f"      [FAILED] Generation failed for {character.name}: {e}")
-            # 创建占位文件
-            image_path.touch()
+        for view_name in view_names:
+            print(f"      Generating {view_name} view...")
 
-        return str(image_path)
+            image_filename = f"{timestamp}_char_{character.character_id}_{view_name}.png"
+            image_path = self.four_views_dir / image_filename
+
+            # 构建该视图的提示词
+            prompt = self._build_single_view_prompt(char_description, view_name, style_enforcement)
+
+            try:
+                self._image_generator.generate(prompt, str(image_path))
+                views[view_name] = str(image_path)
+                print(f"        [OK] Generated {view_name} view")
+            except Exception as e:
+                print(f"        [FAILED] {view_name} view generation failed: {e}")
+                # 创建占位文件
+                image_path.touch()
+                views[view_name] = str(image_path)
+
+        # 合成四个视图到一张图
+        combined_filename = f"{timestamp}_char_{character.character_id}_four_views.png"
+        combined_path = self.four_views_dir / combined_filename
+
+        self._compose_four_views(views, combined_path, character.name)
+
+        return str(combined_path)
 
     def _build_character_description(self, character: CharacterDefinition) -> str:
         """
@@ -181,6 +198,163 @@ class MultiCharacterFourViewGenerator(IGenerator):
 
         return ", ".join(parts)
 
+    def _build_single_view_prompt(self, character_description: str, view_name: str, style_enforcement: str) -> str:
+        """
+        构建单个视图的生成提示词（v7.7.1 新增）
+
+        Args:
+            character_description: 角色描述
+            view_name: 视图名称 (front, left, right, back)
+            style_enforcement: 风格强制文本
+
+        Returns:
+            提示词
+        """
+        view_descriptions = {
+            'front': 'Character facing directly forward toward camera, full frontal view',
+            'left': 'Character facing left (90° left profile), showing left side of body and face',
+            'right': 'Character facing right (90° right profile), showing right side of body and face',
+            'back': 'Character facing away from camera, showing back view'
+        }
+
+        view_desc = view_descriptions.get(view_name, view_descriptions['front'])
+
+        prompt = f"""
+⚠️⚠️⚠️ CRITICAL LANGUAGE REQUIREMENT ⚠️⚠️⚠️
+
+YOU MUST RESPOND IN ENGLISH ONLY.
+- ALL content MUST be in English
+- ALL descriptions MUST be in English
+
+═══════════════════════════════════════════════════════════════
+⚠️⚠️⚠️ MANDATORY STYLE: ULTRA-REALISTIC PHOTOGRAPHY ONLY ⚠️⚠️⚠️
+═══════════════════════════════════════════════════════════════
+
+CRITICAL: This is a PHOTOGRAPHIC REFERENCE for real human actors.
+Generate ONLY photorealistic, cinema-quality imagery.
+
+✓ REQUIRED STYLE:
+- Real human photography (like professional headshots or casting photos)
+- Natural skin texture with pores, fine lines, realistic complexion
+- Photographic lighting (studio lighting, natural light, or cinematic lighting)
+- Realistic human proportions and anatomy
+- Natural hair texture and realistic hair colors
+- Cinema-quality rendering (like movie production stills)
+- Professional photography aesthetic (like fashion photography or portrait photography)
+
+❌ ABSOLUTELY FORBIDDEN - DO NOT GENERATE:
+- Anime, manga, or Japanese animation style
+- Cartoon, illustrated, or drawn appearance
+- 2D animation, cel-shaded, or flat rendering
+- Stylized, artistic, or non-photographic rendering
+- Large eyes, small nose, pointed chin (anime features)
+- Colorful or unnatural hair colors (pink, blue, green hair)
+- Smooth, plastic-like skin (anime skin)
+- Outlined edges or comic book style
+- Digital art, concept art, or illustration style
+- Semi-realistic or stylized rendering
+
+This MUST look like a photograph of a REAL PERSON taken with a professional camera.
+Think: casting photo, actor headshot, fashion photography, portrait photography.
+
+{style_enforcement}
+
+═══════════════════════════════════════════════════════════════
+
+Generate a CHARACTER REFERENCE IMAGE - {view_name.upper()} VIEW.
+
+[Character Description]: {character_description}
+
+═══════════════════════════════════════════════════════════════
+VIEW SPECIFICATION: {view_name.upper()}
+═══════════════════════════════════════════════════════════════
+
+{view_desc}
+
+═══════════════════════════════════════════════════════════════
+MANDATORY REQUIREMENTS
+═══════════════════════════════════════════════════════════════
+
+✓ EXACT VIEW: {view_desc}
+✓ NEUTRAL POSE: Standing straight, arms slightly away from body or naturally at sides
+✓ NEUTRAL EXPRESSION: Calm, natural face
+✓ PURE WHITE/LIGHT GRAY BACKGROUND: No environment, no props
+✓ FULL BODY: Head to toe visible
+✓ CONSISTENT LIGHTING: Soft, even studio lighting
+✓ HIGH DETAIL: Clear facial features, clothing details, accessories
+✓ CENTERED: Character centered in frame
+
+═══════════════════════════════════════════════════════════════
+FORBIDDEN ELEMENTS
+═══════════════════════════════════════════════════════════════
+
+✗ NO other angles or multiple views in one image
+✗ NO background elements or environments
+✗ NO dramatic poses or expressions
+✗ NO props or additional objects
+✗ NO text, labels, or annotations
+✗ NO shadows on background
+✗ NO anime/cartoon style
+
+This is a CHARACTER REFERENCE IMAGE for visual consistency in video production.
+Generate ONLY the {view_name} view of the character.
+"""
+        return prompt
+
+    def _compose_four_views(self, views: Dict[str, str], output_path: Path, character_name: str) -> None:
+        """
+        将四个视图合成到一张图中（v7.7.1 新增）
+
+        布局：水平排列 [Front] [Left] [Right] [Back]
+
+        Args:
+            views: 视图路径字典 {view_name: path}
+            output_path: 输出路径
+            character_name: 角色名称
+        """
+        try:
+            # 加载四个视图
+            view_images = []
+            view_order = ['front', 'left', 'right', 'back']
+
+            for view_name in view_order:
+                path = views.get(view_name)
+                if path and Path(path).exists() and Path(path).stat().st_size > 0:
+                    img = Image.open(path)
+                    view_images.append((view_name, img))
+                else:
+                    print(f"        [WARN] {view_name} view missing or empty")
+
+            if not view_images:
+                print(f"        [WARN] No valid views to compose for {character_name}")
+                return
+
+            # 计算合成图尺寸（水平排列）
+            max_height = max(img.height for _, img in view_images)
+            total_width = sum(img.width for _, img in view_images)
+
+            # 添加标签空间
+            label_height = 40
+            total_height = max_height + label_height
+
+            # 创建合成图
+            combined = Image.new('RGB', (total_width, total_height), color=(255, 255, 255))
+
+            # 水平排列
+            x_offset = 0
+            for view_name, img in view_images:
+                # 垂直居中
+                y_offset = (max_height - img.height) // 2 + label_height
+                combined.paste(img, (x_offset, y_offset))
+                x_offset += img.width
+
+            # 保存合成图
+            combined.save(str(output_path), quality=95)
+            print(f"        [OK] Composed four views: {output_path.name}")
+
+        except Exception as e:
+            print(f"        [FAILED] Four-view composition failed: {e}")
+
     def _build_four_view_prompt(self, character_description: str, style_enforcement: str) -> str:
         """
         构建正面图生成提示词（v7.5.1 简化为只生成正面图）
@@ -200,15 +374,35 @@ YOU MUST RESPOND IN ENGLISH ONLY.
 - ALL descriptions MUST be in English
 
 ═══════════════════════════════════════════════════════════════
-⚠️ MANDATORY STYLE: PHOTOREALISTIC ONLY
+⚠️⚠️⚠️ MANDATORY STYLE: ULTRA-REALISTIC PHOTOGRAPHY ONLY ⚠️⚠️⚠️
 ═══════════════════════════════════════════════════════════════
 
-This workflow REQUIRES photorealistic style. DO NOT use:
-❌ Anime, manga, cartoon, or illustrated styles
-❌ Stylized, cel-shaded, or 2D animation aesthetics
+CRITICAL: This is a PHOTOGRAPHIC REFERENCE for real human actors.
+Generate ONLY photorealistic, cinema-quality imagery.
 
-REQUIRED: Realistic human proportions, natural skin textures,
-photographic lighting, cinema-quality rendering.
+✓ REQUIRED STYLE:
+- Real human photography (like professional headshots or casting photos)
+- Natural skin texture with pores, fine lines, realistic complexion
+- Photographic lighting (studio lighting, natural light, or cinematic lighting)
+- Realistic human proportions and anatomy
+- Natural hair texture and realistic hair colors
+- Cinema-quality rendering (like movie production stills)
+- Professional photography aesthetic (like fashion photography or portrait photography)
+
+❌ ABSOLUTELY FORBIDDEN - DO NOT GENERATE:
+- Anime, manga, or Japanese animation style
+- Cartoon, illustrated, or drawn appearance
+- 2D animation, cel-shaded, or flat rendering
+- Stylized, artistic, or non-photographic rendering
+- Large eyes, small nose, pointed chin (anime features)
+- Colorful or unnatural hair colors (pink, blue, green hair)
+- Smooth, plastic-like skin (anime skin)
+- Outlined edges or comic book style
+- Digital art, concept art, or illustration style
+- Semi-realistic or stylized rendering
+
+This MUST look like a photograph of a REAL PERSON taken with a professional camera.
+Think: casting photo, actor headshot, fashion photography, portrait photography.
 
 {style_enforcement}
 
@@ -264,12 +458,12 @@ Generate ONLY the front-facing view of the character.
         timestamp: str
     ) -> str:
         """
-        将所有角色的正面图合成到一张图中（v7.5.1 简化为正面图）
+        将所有角色的四视图合成到一张图中（v7.7.1 垂直排列）
 
-        布局：垂直排列，每行一个角色的正面图
+        布局：垂直排列，每行一个角色的四视图（水平排列的 front-left-right-back）
 
         Args:
-            individual_four_views: 各角色正面图路径
+            individual_four_views: 各角色四视图路径
             characters: 角色列表
             timestamp: 时间戳
 
@@ -279,11 +473,11 @@ Generate ONLY the front-facing view of the character.
         if not individual_four_views:
             return ""
 
-        output_filename = f"{timestamp}_all_characters_front_views.png"
+        output_filename = f"{timestamp}_all_characters_four_views.png"
         output_path = self.four_views_dir / output_filename
 
         try:
-            # 加载所有正面图
+            # 加载所有四视图
             images = []
             for char in characters:
                 path = individual_four_views.get(char.character_id)
@@ -295,7 +489,7 @@ Generate ONLY the front-facing view of the character.
                 print("      [WARN] No valid images to compose")
                 return ""
 
-            # 计算合成图尺寸
+            # 计算合成图尺寸（垂直排列）
             max_width = max(img.width for _, img in images)
             total_height = sum(img.height for _, img in images)
 
@@ -316,7 +510,7 @@ Generate ONLY the front-facing view of the character.
 
             # 保存合成图
             combined.save(str(output_path), quality=95)
-            print(f"      [OK] Composed all front views: {output_filename}")
+            print(f"      [OK] Composed all four views: {output_filename}")
 
         except Exception as e:
             print(f"      [FAILED] Composition failed: {e}")

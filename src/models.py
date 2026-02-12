@@ -274,38 +274,48 @@ class CameraRigConfig(BaseModel):
 
 
 class ShotData(BaseModel):
-    """结构化镜头数据 - v7.3 智能首尾帧架构 + v7.5.2.2 多角色参考优化"""
+    """结构化镜头数据 - v7.7 简化优化版
+
+    移除字段：
+    - sound_design: 完全未使用，音频由Doubao自动生成
+    - camera_start_offset: 反摆拍系统，实际效果未验证
+    - movement_rhythm: 反摆拍系统，实际效果未验证
+    - subject_camera_sync: 反摆拍系统，实际效果未验证
+    - shot_type: 原用途已被v7.3.4废弃（强制所有镜头使用end frame）
+    """
+    # 核心字段
     shot_number: int = Field(..., description="镜头编号")
-    # v6.3 新增：场景ID（在节拍拆解阶段分配）
     scene_id: str = Field(default="", description="场景ID（对应 SceneDefinition.scene_id）")
     subject: str = Field(..., description="主体定义（类型、状态、位置、外观）")
     environment: str = Field(..., description="环境定义（位置类型、名称、氛围、细节、演变）")
     subject_environment_relationship: str = Field(..., description="主体-环境关系（空间、尺度、交互、连贯性）")
-    duration: int = Field(..., description="镜头时长（秒）：4、6 或 8")
+    duration: int = Field(..., description="镜头时长（秒）：4-12 秒范围内的整数，由LLM根据内容节奏决定")
+
+    # 摄影参数
     optical_rig: str = Field(..., description="虚拟器材配置（Camera Body, Lens Class, Focal Length, Aperture）")
     tri_axis_movement: str = Field(..., description="三轴运动（Z轴+X轴+Y轴）")
     narrative_intent: str = Field(..., description="叙事意图（Character Follow, Emotional Intensify 等）")
+
+    # 视觉描述
     visual_description: str = Field(..., description="视觉描述（三层景深结构：Foreground/Middle Ground/Background）")
     start_frame_intention: str = Field(..., description="起始帧意图（整体画面状态）")
     end_frame_intention: str = Field(..., description="结束帧意图（整体画面状态）")
-    # v6.0 新增字段 - 主体动作
+
+    # 主体动作
     start_subject_action: str = Field(default="", description="起始帧主体动作（主体姿态+动作状态）")
     end_subject_action: str = Field(default="", description="结束帧主体动作（主体姿态+动作状态）")
+
+    # 一致性控制
     reference_anchor: str = Field(..., description="一致性锚点（仅用于视频生成，如 'Lock Target: Subject face using SoulID'）")
-    sound_design: str = Field(..., description="音效设计")
-    director_note: str = Field(..., description="导演备注")
-    # v6.0 新增字段 - 反摆拍系统
-    has_subject_in_shot: bool = Field(default=True, description="该镜头是否有明确主体（用于判断是否应用主体-镜头延迟）")
-    camera_start_offset: str = Field(default="", description="镜头起始偏移（相对完美构图的偏移，如 '15% left, 5° tilt down'）")
-    movement_rhythm: str = Field(default="", description="运镜节奏变化（如 'Slow start → accelerate → brief pause at 70%'）")
-    # v6.1 新增字段 - 主体-镜头同步
-    subject_camera_sync: str = Field(default="", description="主体动作与镜头同步关系（如 'Subject turns head 0.3s → Camera pans to follow'）")
-    # v7.3 新增字段 - 智能首尾帧控制
-    shot_type: str = Field(default="dynamic", description="镜头类型：static（静态/对话/特写）或 dynamic（动作/移动/变化）")
-    use_end_frame: bool = Field(default=False, description="是否使用尾帧约束（由LLM根据镜头类型和变化幅度决定）")
-    transition_description: str = Field(default="", description="首尾帧过渡描述（8秒内可完成的变化，如 'Subject walks 3 steps forward and sits down'）")
-    # v7.5.2.2 新增字段 - 多角色参考优化
+    use_end_frame: bool = Field(default=True, description="是否使用尾帧约束（v7.3.4强制为True）")
+    transition_description: str = Field(default="", description="首尾帧过渡描述（4-12秒内可完成的变化）")
+
+    # 多角色支持
     characters_in_shot: List[str] = Field(default_factory=list, description="该镜头中出现的角色ID列表（如 ['char_a', 'char_b']），用于智能选择参考图")
+    has_subject_in_shot: bool = Field(default=True, description="该镜头是否有明确主体")
+
+    # 导演备注
+    director_note: str = Field(default="", description="导演备注")
 
 
 class Script(BaseModel):

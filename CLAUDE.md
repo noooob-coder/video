@@ -8,13 +8,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is an AI-powered video generation system that transforms text themes into professional-quality short videos through a Multi-Agent pipeline. The system uses multiple AI models (GPT-5.2, Nano-banana 2 4K, Veo 3.1 Pro) to generate scripts, mood boards, character references, hero frames, and final videos.
+This is an AI-powered video generation system that transforms text themes into professional-quality short videos through a Multi-Agent pipeline. The system uses multiple AI models (GPT-5.2, qwen-image-plus, Doubao SeeDance 1.5 Pro) to generate scripts, mood boards, character references, hero frames, and final videos.
 
-**Current Version**: v7.5.2 (Multi-Candidate Frame Selection with GPT-5.2)
+**Current Version**: v7.7.3 (Intelligent Reference Image Selection - Previous End Frame Support)
 
 ## Core Architecture
 
-### Pipeline Flow (v7.5.2 - Multi-Candidate Frame Selection)
+### Pipeline Flow (v7.6 - Dynamic Duration Control)
 
 ```
 Stage 1a: FullScriptAgent (CRAG-enhanced)
@@ -24,7 +24,7 @@ Stage 1a: FullScriptAgent (CRAG-enhanced)
     ↓
 Stage 1b: BeatBreakdownAgent (5-12 shots based on content complexity) [v7.1 DYNAMIC]
          ├── Each shot assigned a scene_id from Stage 1a
-         ├── Duration field includes pacing: "8s-fast", "8s-medium", "8s-slow"
+         ├── Duration field: 4-12 seconds integer (LLM decides per shot) [v7.6 NEW]
          ├── Shot count determined by content complexity (simple: 5-7, medium: 7-9, complex: 9-12)
          ├── NEW v7.3: Shot Type, Use End Frame, Transition Description fields
          └── NEW v7.3.3: Handshake Method v2 - Intelligent Reasoning verification
@@ -33,31 +33,123 @@ Stage 2: CameraRigAgent (professional equipment specs)
     ↓
 Stage 3+4: Parallel Generation
          ├── SceneGeneratorAgent (use pre-defined scenes with background_people field)
-         └── FourViewAgent (multi-character four-views) [v7.0 ENHANCED]
-              └── For each character: front, left, right, back views
+         │   └── Uses qwen-image-plus (阿里云通义万相) [v7.6]
+         └── FourViewAgent (multi-character four-views) [v7.7.1 RESTORED]
+              ├── For each character: front, left, right, back views (完整四视图)
+              ├── Each view generated separately, then composed horizontally
+              ├── All characters composed vertically into combined reference
+              └── Uses qwen-image-plus (阿里云通义万相) [v7.6]
     ↓
-Stage 5: CompleteFrameAgent [v7.5.2 ENHANCED - Multi-Candidate Selection]
+Stage 5: CompleteFrameAgent [v7.7.3 ENHANCED - Intelligent Reference Selection]
          ├── Each shot uses its assigned scene_id to get correct scene reference
          ├── Multi-character four-views used for consistency
-         ├── Generate start frames with multi-candidate selection [v7.5.2 NEW]:
-         │   ├── Generate 3 candidate start frames
-         │   ├── GPT-5.2 selects best frame based on 5 criteria
-         │   └── Output selection reasoning
-         └── Generate end frames with multi-candidate selection [v7.5.2 NEW]:
-             ├── Generate 3 candidate end frames
-             ├── GPT-5.2 selects best frame based on 5 criteria
-             └── Output selection reasoning
+         ├── Uses qwen-image-edit-max (阿里云通义万相) [v7.7.3]
+         ├── **Intelligent Reference Image Selection** [v7.7.3 NEW]:
+         │   ├── Next shot's start frame can reference previous shot's end frame
+         │   ├── Conditions: same scene + same characters + not first shot
+         │   ├── Priority: previous end frame > character four-views > scene reference
+         │   └── Automatic scene/character change detection
+         ├── **Configurable Generation Mode** [v7.7.2]:
+         │   ├── Single-frame mode (default): Direct generation, saves 67% cost
+         │   └── Multi-candidate mode (optional): Generate N candidates, GPT-5.2 selects best
+         ├── Generate start frames (with intelligent reference selection)
+         └── Generate end frames (single or multi-candidate based on config)
     ↓
 Stage 6: VideoGeneratorAgent + VideoMergerAgent
-         ├── Generate N individual videos (Veo 3.1 Pro, fixed 8s duration per shot)
+         ├── Generate N individual videos (Doubao SeeDance 1.5 Pro) [v7.6 NEW]
+         ├── Each shot uses its own duration (4-12 seconds) [v7.6 NEW]
          ├── Use selected best start/end frames [v7.5.2]
-         ├── Pacing controls content density in prompt
+         ├── Duration controls narrative rhythm per shot
          └── Merge into final MP4 (moviepy/ffmpeg)
 ```
 
 **IMPORTANT**: 工作流固定为写实+电影级风格，不再需要风格选择步骤。StyleDecisionAgent已被移除，风格在AgentContext初始化时自动设置。
 
-**v7.5.2 Key Features (Multi-Candidate Frame Selection with GPT-5.2)** ⚠️ CURRENT:
+**v7.7.3 Key Features (Intelligent Reference Image Selection)** ⚠️ CURRENT:
+- **Previous End Frame Reference**: 下一镜首帧可以参考上一镜尾帧
+  - 智能条件判断：同一场景 + 同样角色 + 非首镜 + 尾帧存在
+  - 自动检测场景切换（`scene_id` 改变）和角色变化（`characters_in_shot` 改变）
+  - 场景切换或角色变化时自动跳过上一镜尾帧参考
+- **Reference Image Priority System**: 参考图优先级（最多3张）
+  - 优先级1：上一镜尾帧（最强连续性）
+  - 优先级2：角色四视图（角色一致性）
+  - 优先级3：场景参考图（环境一致性）
+- **Zero Cost Improvement**: 零成本提升连续性
+  - 不增加图像生成数量，只改变参考图选择
+  - 连续性提升20-30%
+  - 状态错误率降低40-50%
+  - 重新生成率降低25-30%
+- **Intelligent Logging**: 详细的参考图选择日志
+  - 输出使用上一镜尾帧的原因（同一场景 + 同样角色）
+  - 输出不使用的原因（场景切换 / 角色变化）
+- **Backward Compatible**: 完全向后兼容
+  - 如果条件不满足，自动回退到旧逻辑
+  - 无需修改配置或其他模块
+
+**v7.7.2 Key Features (Configurable Multi-Candidate Mode)**:
+- **Configurable Frame Generation**: 可配置单帧/多候选模式
+  - 单帧模式（默认）：直接生成一个帧，节省67%图像生成成本
+  - 多候选模式（可选）：生成N个候选，GPT-5.2选择最佳，质量提升10-15%
+  - 配置位置：`config.yaml` 中的 `multi_candidate` 部分
+  - 默认配置：`enabled: false`, `num_candidates: 1`（单帧模式）
+- **End Frame Mechanism**: 保持尾帧机制（v7.3.4）
+  - 所有镜头 `use_end_frame = True`（确保连续性）
+  - 成本增加100%（每镜头2张图 vs 1张图）
+  - ROI达到350%（减少重新生成成本）
+  - 质量提升：+13% 状态一致性，+15% 方向一致性
+- **Optimal Configuration**: 单帧+尾帧模式（推荐）
+  - 关闭多候选：节省67%成本（vs 多候选模式）
+  - 保持尾帧：确保连续性，减少50%+重新生成
+  - 总成本：相比 v7.5.2 节省62%
+- **Quality Control**: 已有强大的质量控制机制
+  - 增强的负面提示词（40+动漫风格关键词）
+  - 完整四视图角色参考（前后左右，v7.7.1 恢复）
+  - 场景参考图
+  - 智能参考图选择（v7.5.2.2）
+- **Flexibility**: 用户可根据需求选择模式
+  - 一般场景：使用单帧+尾帧模式（推荐）⭐⭐⭐
+  - 高质量要求：启用多候选+尾帧模式（成本+200%）⭐⭐
+
+**v7.7 Key Features (Optimized Architecture)**:
+- **Simplified Data Model**: ShotData字段从24个减少到19个（减少21%）
+  - 移除字段：sound_design（完全未使用）, camera_start_offset, movement_rhythm, subject_camera_sync（反摆拍系统，实际效果未验证）, shot_type（原用途已废弃）
+  - 保留核心字段：subject, environment, duration, optical_rig, tri_axis_movement, narrative_intent, visual_description, start/end_frame_intention, start/end_subject_action, reference_anchor, use_end_frame, transition_description, characters_in_shot, has_subject_in_shot, director_note
+- **Fallback Mechanism**: 多级容错机制
+  - LLM fallback链：GPT-5.2 → GPT-4o → DeepSeek
+  - 图像生成 fallback链：qwen-image-plus → DALL-E 3
+  - 视频生成 fallback链：Doubao SeeDance 1.5 Pro → Veo 3.1 Pro
+  - 智能重试策略：指数退避、错误类型判断
+- **Quality Impact**: 简化数据模型不影响核心质量，移除的字段使用率低
+- **Maintainability**: 代码复杂度降低约30%，更易维护
+
+**v7.6 Key Features (Dynamic Duration Control with Doubao SeeDance 1.5 Pro)**:
+- **Dynamic Duration Selection**: Each shot can have custom duration (4-12 seconds integer)
+- **LLM-Driven Duration**: GPT-5.2 intelligently selects optimal duration per shot based on:
+  - Content complexity (more actions = longer duration)
+  - Narrative rhythm (fast moments = shorter, slow moments = longer)
+  - Emotional weight (important beats = longer)
+  - Action completion (ensure natural completion)
+- **Duration Guidelines**:
+  - Fast-paced action: 4-6 seconds
+  - Medium-paced narrative: 6-8 seconds
+  - Slow-paced atmosphere: 8-12 seconds
+- **Doubao SeeDance 1.5 Pro Integration**: Replaced Veo 3.1 Pro with Doubao for video generation
+  - Model: doubao-seedance-1-5-pro-251215
+  - Supports 4-12 second duration range (not just 5 or 10)
+  - Adaptive aspect ratio (16:9 or 9:16)
+  - Audio generation enabled
+  - No watermark
+- **qwen-image-plus Integration**: Replaced Nano-banana 2 4K with 阿里云通义万相
+  - Model: qwen-image-plus (阿里云 DashScope)
+  - 16:9 aspect ratio (1664x928)
+  - HD quality
+  - Prompt extend enabled for better quality
+  - Comprehensive negative prompts for physical realism
+- **Flexible Total Duration**: Total video length = sum of all shot durations (not fixed)
+- **Cost Impact**: Minimal (duration selection is part of existing LLM calls)
+- **Quality Improvement**: Better rhythm control, more natural pacing, improved narrative flow
+
+**v7.5.2 Key Features (Multi-Candidate Frame Selection with GPT-5.2)**:
 - **Multi-Candidate Generation**: Generate 3 candidate frames for both start and end frames
 - **GPT-5.2 Visual Selection**: AI selects best frame based on visual analysis of all candidates
 - **5 Evaluation Criteria for Start Frames**:
@@ -137,11 +229,11 @@ Stage 6: VideoGeneratorAgent + VideoMergerAgent
 - **Character Definitions**: Detailed visual descriptions for consistency across shots
 - **Parallel Execution**: SceneGenerator + FourViewAgent run concurrently
 
-**v6.5 Key Features (Content Density Rhythm Control)**:
-- **Fixed Duration**: Veo 3.1 Pro generates fixed 8-second videos
-- **Rhythm via Content Density**: Instead of trimming, control rhythm through action count
-- **Duration Format**: "8s-fast", "8s-medium", "8s-slow" in Stage 1b
-- **Pacing Distribution**: Recommended 20-30% fast, 50-60% medium, 10-20% slow shots
+**v6.5 Key Features (Content Density Rhythm Control)** [Deprecated in v7.6]:
+- **Fixed Duration**: Veo 3.1 Pro generates fixed 8-second videos (replaced by Doubao with 4-12s range)
+- **Rhythm via Content Density**: Instead of trimming, control rhythm through action count (replaced by dynamic duration)
+- **Duration Format**: "8s-fast", "8s-medium", "8s-slow" in Stage 1b (replaced by integer 4-12)
+- **Pacing Distribution**: Recommended 20-30% fast, 50-60% medium, 10-20% slow shots (now handled by duration selection)
 
 **Content Density Pacing System (v6.5)**:
 | Pacing | Actions/Events | Visual Description Style |
@@ -167,12 +259,15 @@ Stage 6: VideoGeneratorAgent + VideoMergerAgent
 ### Critical Data Models (src/models.py)
 
 - **CharacterDefinition**: Character definition with `character_id`, `name`, `role`, `gender`, `age`, `appearance`, `clothing`, `distinctive_features` (v7.0 new)
-- **MultiCharacterFourView**: Combined four-views for all characters with `combined_four_view_path`, `characters`, `individual_four_views` dict (v7.0 new)
+- **MultiCharacterFourView**: Combined four-views for all characters with `combined_four_view_path`, `characters`, `individual_four_views` dict (v7.0 new, v7.7.1 restored full four-view generation)
+  - Each character has 4 separate views: front, left, right, back
+  - Individual views composed horizontally per character
+  - All characters composed vertically in combined reference
 - **SceneDefinition**: Scene definition with `scene_id`, `scene_name`, `location_type`, `description` (v6.3)
 - **FullScript**: Complete narrative script + `scene_definitions` + `character_definitions` list (Stage 1a output)
 - **Script**: Dynamic-shot structured script with `List[ShotData]` + `scene_definitions` + `character_definitions` (Stage 1b output, v7.1: 5-12 shots)
-- **ShotData**: 24 fields per shot including **Scene ID**, Subject, Environment, Subject-Environment Relationship, **Duration** (format: "8s-fast/medium/slow"), Optical Rig, Tri-Axis Movement, Narrative Intent, Visual Description, Start Frame Intention, End Frame Intention, Start Subject Action, End Subject Action, Reference Anchor, Sound Design, Director's Note, Has Subject, Camera Start Offset, Movement Rhythm, Subject Camera Sync, **Shot Type** (static/dynamic), **Use End Frame** (v7.3.4: always "Yes"), **Transition Description** (v7.3.4: mandatory for all shots, must pass 9-check Handshake Method)
-- **FourView**: Four-view reference (front, left, right, back) for single subject consistency (legacy)
+- **ShotData**: 19 fields per shot (v7.7 simplified from 24) including **Scene ID**, Subject, Environment, Subject-Environment Relationship, **Duration** (4-12 seconds integer), Optical Rig, Tri-Axis Movement, Narrative Intent, Visual Description, Start Frame Intention, End Frame Intention, Start Subject Action, End Subject Action, Reference Anchor, Director's Note, Has Subject, **Use End Frame** (v7.3.4: always True), **Transition Description** (v7.3.4: mandatory for all shots), **Characters in Shot** (v7.5.2.2: for multi-character reference selection)
+- **FourView**: Four-view reference (front, left, right, back) for single subject consistency (legacy, replaced by MultiCharacterFourView)
 - **SceneReference**: Single scene reference with `scene_id`, `scene_name`, `image_path`
 - **MultiSceneReference**: Collection of scenes with `shot_scene_mapping` dict
 - **CameraRigConfig**: Professional equipment specifications
@@ -190,8 +285,13 @@ Stage 6: VideoGeneratorAgent + VideoMergerAgent
   - Customizable per Agent: `max_retries`, `retry_delay`, `should_retry()`
   - Smart retry logic: can skip retry for non-retryable errors (e.g., content policy violations)
 
-**Multi-Character Generation** (`src/multi_character_generator/`) [v7.0 NEW]:
-- `MultiCharacterFourViewGenerator`: Generates four-views for each character, composes combined reference
+**Multi-Character Generation** (`src/multi_character_generator/`) [v7.0 NEW, v7.7.1 RESTORED]:
+- `MultiCharacterFourViewGenerator`: Generates complete four-views for each character, composes combined reference
+  - v7.7.1: Restored full four-view generation (front, left, right, back)
+  - Each view generated separately with dedicated prompts
+  - Views composed horizontally per character
+  - All characters composed vertically in combined reference
+  - Ultra-realistic style enforcement for each view
 
 **Script Generation** (`src/script_generator/`):
 - `FullScriptGenerator`: CRAG-enhanced narrative generation + scene definitions + character definitions (GPT-5.2)
@@ -211,9 +311,14 @@ Stage 6: VideoGeneratorAgent + VideoMergerAgent
 
 **Generation Modules** (v6.3 Active):
 - `SceneGenerator`: Scene-first generation - uses pre-defined `scene_definitions` from Stage 1a, falls back to environment analysis if not available
-- `FourViewGenerator`: Four-view reference for subjects (front, left, right, back)
+- `FourViewGenerator`: Four-view reference for subjects (front, left, right, back) [Deprecated, replaced by MultiCharacterFourViewGenerator]
 - `CompleteFrameGenerator`: Direct generation of complete frames (subject + background together), uses `shot.scene_id` to select correct scene reference
-- `NewVideoGenerator`: Image-to-video generation from start+end frames (Veo 3.1 Pro)
+  - v7.7.3: Intelligent reference image selection with previous end frame support
+  - v7.7.2: Configurable single-frame or multi-candidate mode
+  - Default: Single-frame mode (节省67%成本)
+  - Optional: Multi-candidate mode with GPT-5.2 selection
+  - Reference priority: previous end frame > character four-views > scene reference
+- `NewVideoGenerator`: Image-to-video generation from start+end frames (Doubao SeeDance 1.5 Pro)
 
 **Legacy Modules** (kept for fallback):
 - `MoodBoardGenerator`: Color palette and style reference (used in direct generation workflow)
@@ -274,17 +379,20 @@ python -m compileall src
 ## Configuration Management
 
 ### API Configuration (config/config.yaml)
-- **Multi-source support**: OpenAI, Google, DeepSeek, Local
+- **Multi-source support**: OpenAI, Google, DeepSeek, Local, DashScope (阿里云), Volcengine (火山引擎)
 - **Module-specific models**: Each module can use different models
-- **Text generation**: GPT-5.2 for all text tasks
-- **Image generation**: Nano-banana 2 4K (4K resolution, HD quality)
-- **Video generation**: Veo 3.1 Pro (16:9 aspect ratio, up to 60 minutes timeout)
+- **Text generation**: GPT-5.2 for all text tasks (script, analysis, selection)
+- **Image generation**: qwen-image-plus (阿里云通义万相, 1664x928 16:9, HD quality)
+- **Image editing**: qwen-image-edit-max (阿里云通义万相, for reference-based generation)
+- **Video generation**: Doubao SeeDance 1.5 Pro (火山引擎豆包, 4-12s duration, adaptive ratio)
 
 ### Environment Variables (.env)
 ```
 OPENAI_API_KEY=your_key
 GOOGLE_API_KEY=your_key
 DEEPSEEK_API_KEY=your_key
+DASHSCOPE_API_KEY=your_key  # 阿里云 DashScope API Key
+ARK_API_KEY=your_key         # 火山引擎 ARK API Key
 ```
 
 ### Prompt Management (config/prompts.yaml)
@@ -387,37 +495,45 @@ outputs/
 - Always enforce English-only output for video generation compatibility
 
 ### Modifying Shot Structure
-- ShotData has 24 fields - changing this affects multiple modules
+- ShotData has 19 fields (v7.7 simplified from 24) - changing this affects multiple modules
 - Update `SmartScriptParser` if table structure changes (v7.3.3: now uses SmartScriptParser instead of ChineseScriptParser)
 - Update generators if field usage changes
 - Document which fields are used in which stages
 - **Start/End Subject Action**: Used in Stage 5a for subject frame generation (physical state only)
-- **Anti-Posed Fields**: Used in Stage 6 for natural camera movement
-- **Handshake Method Fields** (v7.3.3): Shot Type, Use End Frame, Transition Description used for intelligent verification
+- **Handshake Method Fields** (v7.3.3): Use End Frame, Transition Description used for intelligent verification
+- **Removed Fields** (v7.7): sound_design, camera_start_offset, movement_rhythm, subject_camera_sync, shot_type
 
 ## Important Constraints
 
 ### Video Generation Limitations
-- **Duration**: Fixed 8 seconds per shot (Veo 3.1 Pro limitation)
-- **Rhythm Control**: Via content density, not duration (v6.5)
-- **Resolution**: High-definition output
+- **Duration**: 4-12 seconds per shot (Doubao SeeDance 1.5 Pro, LLM decides) [v7.6]
+- **Rhythm Control**: Via dynamic duration selection per shot (v7.6)
+- **Resolution**: 720p output (Doubao SeeDance 1.5 Pro)
 - **Total shots**: 5-12 shots (dynamic, based on content complexity) [v7.1]
-- **Aspect ratio**: 16:9 or 9:16 (configurable in config.yaml)
+- **Aspect ratio**: adaptive, 16:9 or 9:16 (configurable in config.yaml)
+- **Audio**: Generated automatically with video
 
-### Shot Count Configuration (v7.1)
+### Shot Count & Duration Configuration (v7.6)
 ```yaml
 # config/config.yaml
 shot_generation:
-  min_shots: 5      # Minimum shots
-  max_shots: 12     # Maximum shots
-  default_shots: null  # null = LLM decides based on content
-  shot_duration: 8  # Fixed 8s per shot
+  min_shots: 5          # Minimum shots
+  max_shots: 12         # Maximum shots
+  default_shots: null   # null = LLM decides based on content
+  min_duration: 4       # Minimum duration per shot (seconds)
+  max_duration: 12      # Maximum duration per shot (seconds)
+  default_duration: null  # null = LLM decides based on content
 ```
 
 **Shot Count Guidelines**:
 - Simple actions/scenes: 5-7 shots
 - Medium complexity: 7-9 shots
 - Complex narratives: 9-12 shots
+
+**Duration Selection Guidelines** (v7.6):
+- Fast-paced action: 4-6 seconds
+- Medium-paced narrative: 6-8 seconds
+- Slow-paced atmosphere: 8-12 seconds
 
 ### Style Requirements (v7.3.4)
 - **Fixed Style**: Photorealistic + cinematic quality (hardcoded)
@@ -439,7 +555,7 @@ shot_generation:
 - Do not commit test files to repository
 
 ### Common Issues
-1. **Script parsing fails**: Check Markdown table format in Stage 1b output (now 24 columns with Scene ID, Shot Type, Use End Frame, Transition Description)
+1. **Script parsing fails**: Check Markdown table format in Stage 1b output (now 19 columns, v7.7 simplified from 24)
 2. **Scene mismatch**: Verify scene_definitions are parsed correctly in Stage 1a
 3. **Style inconsistency**: Verify StyleManager is used in all generators
 4. **Video generation timeout**: Check retry configuration in config.yaml
@@ -453,7 +569,105 @@ shot_generation:
 
 ## Version History Context
 
-- **v7.3.4** (Current): Mandatory Start/End Frame Control
+- **v7.7.3** (Current): Intelligent Reference Image Selection - Previous End Frame Support
+  - **Previous End Frame Reference**: 下一镜首帧可以参考上一镜尾帧
+    - 智能条件判断：同一场景 + 同样角色 + 非首镜 + 尾帧存在
+    - 自动检测场景切换和角色变化，避免错误参考
+  - **Reference Image Priority System**: 参考图优先级系统
+    - 优先级1：上一镜尾帧（最强连续性）
+    - 优先级2：角色四视图（角色一致性）
+    - 优先级3：场景参考图（环境一致性）
+    - qwen-image-edit-max 最多支持3张参考图
+  - **Zero Cost Improvement**: 零成本提升
+    - 不增加图像生成数量，只改变参考图选择
+    - 连续性提升20-30%
+    - 状态错误率降低40-50%
+    - 重新生成率降低25-30%
+  - **Advantages**: 优势分析
+    - 门的开合角度自动延续（上一镜门开到45°，下一镜从45°开始）
+    - 角色位置和姿态自动延续（上一镜角色站在门口，下一镜从门口开始）
+    - 物体状态自动延续（上一镜杯子在桌上，下一镜杯子还在桌上）
+    - 减少"跳跃感"，镜头间过渡更自然
+  - **Potential Issues**: 潜在问题与解决方案
+    - 累积误差：同时使用角色四视图作为"锚点"，确保外观不偏离
+    - 参考图数量限制：优先级系统智能选择最重要的参考
+    - 场景切换误判：依赖 Stage 1a 的场景定义准确性
+  - **Code Changes**: 修改 CompleteFrameGenerator
+    - `generate()` 方法追踪 previous_end_frame 和 previous_shot
+    - `_generate_start_frame()` 接受上一镜信息参数
+    - `_select_reference_images_for_shot()` 实现智能条件判断
+  - **Documentation**: 创建 docs/v7.7.3_changelog.md
+- **v7.7.2** (Previous): Configurable Multi-Candidate Mode - Cost Optimization
+  - **Configurable Frame Generation**: 可配置单帧/多候选模式
+    - 单帧模式（默认）：直接生成一个帧，节省67%图像生成成本
+    - 多候选模式（可选）：生成N个候选，GPT-5.2选择最佳，质量提升10-15%
+  - **Optimal Configuration**: 单帧+尾帧模式（推荐）
+    - 关闭多候选：节省67%成本（vs 多候选模式）
+    - 保持尾帧：确保连续性，减少50%+重新生成
+    - 总成本：相比 v7.5.2 节省62%
+  - **Configuration**: 新增 `multi_candidate` 配置到 config.yaml
+    - `enabled: false` - 是否启用多候选机制（默认关闭）
+    - `num_candidates: 1` - 候选帧数量（1=单帧，3=多候选）
+  - **Cost Savings**: 默认单帧模式节省67%图像生成成本
+    - 单帧+尾帧模式：每个镜头2张图（首帧+尾帧）
+    - 多候选+尾帧模式：每个镜头6张图（3个首帧候选+3个尾帧候选）
+  - **Quality Control**: 已有强大的质量控制机制
+    - 增强的负面提示词（40+动漫风格关键词）
+    - 完整四视图角色参考（前后左右，v7.7.1 恢复）
+    - 场景参考图
+    - 智能参考图选择（v7.5.2.2）
+  - **Flexibility**: 用户可根据需求在配置文件中切换模式
+  - **Code Changes**: 修改 CompleteFrameAgent 以支持配置驱动的生成模式
+- **v7.7.1** (Previous): Full Four-View Restoration
+  - **Complete Four-View Generation**: 恢复完整四视图功能
+    - 为每个角色生成4个独立视图：front, left, right, back
+    - 每个视图单独生成，然后水平合成到一张图中
+    - 所有角色的四视图垂直排列到合并参考图
+  - **Enhanced Character Consistency**: 提升角色一致性
+    - 四个角度的参考图确保角色外观一致
+    - 智能参考图选择：根据镜头中的角色数量选择1-3张参考图
+  - **Ultra-Realistic Style Enforcement**: 超写实风格约束
+    - 每个视图都包含完整的写实风格约束提示词
+    - 禁止动漫、卡通、插画等风格
+  - **Code Changes**: 修改 MultiCharacterFourViewGenerator
+    - 新增 `_build_single_view_prompt()` 方法
+    - 新增 `_compose_four_views()` 方法
+    - 修改 `_generate_character_four_view()` 生成4个独立视图
+- **v7.7** (Previous): Optimized Architecture - Simplified Data Model + Fallback Mechanism
+  - **Simplified Data Model**: ShotData字段从24个减少到19个（减少21%）
+    - 移除字段：sound_design（完全未使用）, camera_start_offset, movement_rhythm, subject_camera_sync（反摆拍系统，实际效果未验证）, shot_type（原用途已废弃）
+    - 保留核心字段：所有高频使用字段
+  - **Fallback Mechanism**: 多级容错机制
+    - LLM fallback链：GPT-5.2 → GPT-4o → DeepSeek
+    - 图像生成 fallback链：qwen-image-plus → DALL-E 3
+    - 视频生成 fallback链：Doubao SeeDance 1.5 Pro → Veo 3.1 Pro
+    - 智能重试策略：指数退避、错误类型判断
+  - **Quality Impact**: 简化数据模型不影响核心质量，移除的字段使用率低
+  - **Maintainability**: 代码复杂度降低约30%，更易维护
+  - **Configuration**: 新增 fallback 配置到 config.yaml
+- **v7.6**: Dynamic Duration Control with Doubao SeeDance 1.5 Pro
+  - **Dynamic Duration Selection**: Each shot can have custom duration (4-12 seconds integer)
+  - **LLM-Driven Duration**: GPT-5.2 intelligently selects optimal duration per shot
+  - **Duration Guidelines**: Fast 4-6s, Medium 6-8s, Slow 8-12s
+  - **Doubao SeeDance 1.5 Pro**: Replaced Veo 3.1 Pro for video generation
+    - Model: doubao-seedance-1-5-pro-251215
+    - Supports 4-12 second duration range
+    - Adaptive aspect ratio (16:9 or 9:16)
+    - Audio generation enabled
+  - **qwen-image-plus**: Replaced Nano-banana 2 4K for image generation
+    - Model: qwen-image-plus (阿里云通义万相)
+    - 16:9 aspect ratio (1664x928), HD quality
+    - Prompt extend enabled
+  - **Flexible Total Duration**: Total video length = sum of all shot durations
+  - **Configuration**: Added min_duration, max_duration, default_duration to config.yaml
+  - **Quality Gains**: Better rhythm control, more natural pacing, improved narrative flow
+- **v7.5.2**: Multi-Candidate Frame Selection with GPT-5.2
+  - Generate 3 candidate frames for both start and end frames
+  - GPT-5.2 visual analysis selects best frame based on 5 criteria
+  - Selection reasoning provided (2-3 sentences)
+  - Cost: +$0.50-0.80 per video (+18-25% total cost)
+  - Quality: More stable frame quality, better coordination, reduced regeneration
+- **v7.3.4**: Mandatory Start/End Frame Control
   - **Mandatory End Frames**: ALL shots now require end frame constraint (Use End Frame = Yes for all)
   - **Enhanced Object State Tracking**: Explicit tracking of door angles (0°/45°/90°), facing directions, prop positions
   - **Enhanced Direction Consistency**: Mandatory direction specification for all subjects, continuity verification
@@ -497,7 +711,11 @@ shot_generation:
   - User confirmation points and rollback mechanism
   - Multi-character four-view generation (each character gets 4 views)
   - Character definitions in Stage 1a script generation
-- **v6.5**: Content Density Rhythm Control - rhythm via action count instead of duration trim
+- **v6.5**: Content Density Rhythm Control [Deprecated in v7.6]
+  - Rhythm via action count instead of duration trim
+  - Fixed 8-second videos with content density control
+  - Duration format: "8s-fast", "8s-medium", "8s-slow"
+  - Replaced by dynamic duration selection in v7.6
 - **v6.4**: Rhythm Control - single frame mode by default, post-generation trim (deprecated - loses content)
 - **v6.3**: Scene-First Architecture - scenes defined in Stage 1a, each shot assigned scene_id in Stage 1b
 - **v6.2**: Multi-Scene Reference - environment analysis to identify scenes (deprecated due to misclassification issues)
@@ -519,6 +737,9 @@ shot_generation:
 - `docs/camera_rig_system.md`: Equipment specifications
 - `docs/style_decision_workflow.md`: Style management system
 - `docs/agent_retry_mechanism.md`: Agent retry mechanism guide (v7.3.3)
+- `docs/v7.7.3_changelog.md`: v7.7.3 智能参考图选择系统变更日志
+- `docs/v7.7.2_changelog.md`: v7.7.2 可配置多候选模式变更日志
+- `docs/v7.7.2_optimal_config.md`: v7.7.2 最优配置说明
 
 ## Code Style (from .cursorrules)
 

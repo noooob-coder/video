@@ -1,6 +1,14 @@
 """
-完整剧本生成器（Stage 1a）- v7.5.3 智能场景判别增强
+完整剧本生成器（Stage 1a）- v7.7.3 时间段场景定义增强
 使用 CRAG 知识增强生成完整的故事剧本，同时定义场景和角色列表
+
+v7.7.3 变更：
+- 增强 Rule 8：强制要求不同时间段 = 不同场景
+- 新增时间段分类：morning, midday, afternoon, evening, night
+- 场景ID命名规范：[location]_[timeofday]_[optional_descriptor]
+- 新增 SELF-CHECK 问题6：检查scene_id是否包含时间段
+- 更新所有示例以使用正确的scene_id格式
+- 目的：解决v7.7.3智能参考图选择系统的时间/光照漏洞
 """
 import json
 import re
@@ -250,10 +258,31 @@ IMPORTANT RULES (v7.5.3 - Enhanced Scene Intelligence):
    ❌ DIFFERENT: "Person in coffee shop" → "Person on street"
       (Clear location change, needs new scene)
 
-8. LIGHTING/TIME CONSISTENCY (光照/时间一致性)
-   - "Daytime park" vs "Nighttime park" → TWO SCENES (completely different visual mood)
-   - "Morning bedroom" vs "Afternoon bedroom" → SAME SCENE (if lighting is similar)
-   - Time of day matters ONLY if it creates DRAMATIC visual difference
+8. LIGHTING/TIME CONSISTENCY (光照/时间一致性) - ENHANCED v7.7.3
+
+   ⚠️ MANDATORY RULE: Different TIME OF DAY = Different SCENE
+
+   TIME OF DAY CATEGORIES (must use these exact categories):
+   - morning (6am-10am): soft, cool light, low angle sun
+   - midday (10am-3pm): harsh, bright light, overhead sun
+   - afternoon (3pm-6pm): warm, golden light, low angle sun
+   - evening (6pm-9pm): dim, orange/purple light, sunset glow
+   - night (9pm-6am): dark, artificial light, moonlight
+
+   SCENE ID NAMING FORMAT: [location]_[timeofday]_[optional_descriptor]
+
+   Examples:
+   ✅ CORRECT: "living_room_morning" vs "living_room_evening" → TWO SCENES
+   ✅ CORRECT: "park_midday" vs "park_night" → TWO SCENES
+   ✅ CORRECT: "office_morning" vs "office_afternoon" → TWO SCENES
+   ❌ WRONG: "living_room" (used for both morning and evening) → Must split into two scenes
+   ❌ WRONG: "park" (used for day and night) → Must split into two scenes
+
+   WHY THIS MATTERS:
+   - Different time of day = different lighting = different visual reference needed
+   - v7.7.3 uses previous shot's end frame as reference if same scene_id
+   - If scene_id doesn't include time, system will incorrectly use morning frame for evening shot
+   - This causes lighting inconsistency and breaks visual continuity
 
 9. BACKGROUND PEOPLE DENSITY (背景人群密度)
    - "Empty theater" vs "Packed theater" → Consider as DIFFERENT SCENES if:
@@ -282,28 +311,31 @@ IMPORTANT RULES (v7.5.3 - Enhanced Scene Intelligence):
     - Reason: Easier to manage scene references
     - Exception: Only split if visual difference is DRAMATIC
 
-EXAMPLES OF CORRECT SCENE DIVISION:
+EXAMPLES OF CORRECT SCENE DIVISION (v7.7.3 - with TIME OF DAY):
 
 ✅ GOOD (Piano Performance Story):
-- scene_a: "Backstage Preparation" (private, dim lighting, mirrors, costumes)
-- scene_b: "Theater Performance" (includes stage + audience, bright stage lights, grand piano, applause)
+- scene_a: "backstage_evening" (private, dim lighting, mirrors, costumes)
+- scene_b: "theater_evening" (includes stage + audience, bright stage lights, grand piano, applause)
 → 2 scenes total
 
 ❌ BAD (Over-segmentation):
-- scene_a: "Backstage"
-- scene_b: "Stage with piano"
-- scene_c: "Audience applause"
-→ 3 scenes (scene_b and scene_c should be merged into "Theater Performance")
+- scene_a: "backstage_evening"
+- scene_b: "stage_evening"
+- scene_c: "audience_evening"
+→ 3 scenes (scene_b and scene_c should be merged into "theater_evening")
 
-✅ GOOD (Coffee Shop Story):
-- scene_a: "Coffee Shop Interior" (includes counter, tables, customers)
-- scene_b: "City Street" (outdoor, sidewalk, buildings)
-→ 2 scenes total
+✅ GOOD (Coffee Shop Story - spans morning to afternoon):
+- scene_a: "coffee_shop_morning" (includes counter, tables, customers, soft morning light)
+- scene_b: "city_street_morning" (outdoor, sidewalk, buildings, morning light)
+- scene_c: "coffee_shop_afternoon" (same location, but warm afternoon light)
+→ 3 scenes total (scene_a and scene_c are different due to time change)
 
-✅ GOOD (Home Story):
-- scene_a: "Living Room" (sofa, TV, warm lighting)
-- scene_b: "Kitchen" (counters, appliances, cooking area)
-→ 2 scenes (different rooms with different purposes)
+✅ GOOD (Home Story - single time period):
+- scene_a: "living_room_evening" (sofa, TV, warm lighting)
+- scene_b: "kitchen_evening" (counters, appliances, cooking area)
+→ 2 scenes (different rooms, same time period)
+
+⚠️ IMPORTANT: If your story spans multiple time periods, you MUST create separate scenes for each time period, even if the location is the same.
 
 ═══════════════════════════════════════════════════════════════
 ⚠️ MANDATORY SELF-CHECK (v7.5.3 - Scene Intelligence Verification)
@@ -334,22 +366,33 @@ SELF-CHECK QUESTIONS:
    - If NO → Go back and apply Rule 7 to each transition
    - Ensure audience won't be confused by cuts
 
+6. ⚠️ NEW v7.7.3: Do all scene_id values include TIME OF DAY? (Rule 8 Enhanced)
+   - Check format: [location]_[timeofday]_[optional_descriptor]
+   - Valid timeofday: morning, midday, afternoon, evening, night
+   - Examples: "living_room_morning", "park_midday", "office_evening"
+   - If NO → REVISE and add time of day to scene_id
+   - Exception: If the entire story happens in the same time period, you may omit it
+
 REVISION PROCESS:
-If you answered "YES" to questions 1-2 or "NO" to questions 3-5:
+If you answered "YES" to questions 1-2 or "NO" to questions 3-6:
 → STOP and REVISE your scene definitions
-→ Apply the 12 rules again with focus on MERGING
+→ Apply the 12 rules again with focus on MERGING and TIME OF DAY
 → Re-run this SELF-CHECK until all questions pass
 
 Only output your SCENE_DEFINITIONS after passing ALL self-check questions.
 
 ═══════════════════════════════════════════════════════════════
 
-OUTPUT FORMAT (v7.5 - Intelligent Background Elements):
+OUTPUT FORMAT (v7.7.3 - Enhanced with TIME OF DAY):
 ```
 ===SCENE_DEFINITIONS===
-SCENE_A: [Scene Name] | [Location Type] | [Environment Description]
+SCENE_A: [scene_id_with_timeofday] | [Location Type] | [Environment Description]
 SCENE_IDENTITY: [What makes this scene unique]
 NARRATIVE_ROLE: [Why this scene exists in the story]
+
+⚠️ SCENE_ID FORMAT: [location]_[timeofday]_[optional_descriptor]
+   Valid timeofday: morning, midday, afternoon, evening, night
+   Examples: "living_room_morning", "park_midday", "office_evening"
 
 BACKGROUND_ELEMENTS:
 [
@@ -366,7 +409,7 @@ BACKGROUND_ELEMENTS:
   }
 ]
 
-SCENE_B: [Scene Name] | [Location Type] | [Environment Description]
+SCENE_B: [scene_id_with_timeofday] | [Location Type] | [Environment Description]
 ...
 ===END_SCENES===
 ```
@@ -440,10 +483,10 @@ REASONING EXAMPLES:
 COMPLETE EXAMPLES
 ═══════════════════════════════════════════════════════════════
 
-EXAMPLE 1: Theater Scene
+EXAMPLE 1: Theater Scene (v7.7.3 - with TIME OF DAY)
 ```
-SCENE_A: Theater Stage | stage | Professional theater stage with red curtains and spotlights
-SCENE_IDENTITY: Theater performance venue
+SCENE_A: theater_stage_evening | stage | Professional theater stage with red curtains and spotlights, evening performance lighting
+SCENE_IDENTITY: Theater performance venue during evening show
 NARRATIVE_ROLE: Showcase the performer's moment in the spotlight
 
 BACKGROUND_ELEMENTS:
@@ -469,11 +512,11 @@ BACKGROUND_ELEMENTS:
 ]
 ```
 
-EXAMPLE 2: Sci-Fi Lab
+EXAMPLE 2: Sci-Fi Lab (v7.7.3 - with TIME OF DAY)
 ```
-SCENE_A: Futuristic Laboratory | lab | High-tech research facility with advanced technology
-SCENE_IDENTITY: Sci-fi research facility
-NARRATIVE_ROLE: Establish futuristic setting
+SCENE_A: futuristic_lab_night | lab | High-tech research facility with advanced technology, nighttime work session with artificial lighting
+SCENE_IDENTITY: Sci-fi research facility during night shift
+NARRATIVE_ROLE: Establish futuristic setting and late-night research atmosphere
 
 BACKGROUND_ELEMENTS:
 [
@@ -571,9 +614,12 @@ YOU MUST FOLLOW THIS EXACT OUTPUT STRUCTURE:
 STEP 1: Output SCENE_DEFINITIONS block with === markers:
 
 ===SCENE_DEFINITIONS===
-SCENE_A: [Scene Name] | [interior/exterior] | [Environment Description]
-SCENE_B: [Scene Name] | [interior/exterior] | [Environment Description]
+SCENE_A: [scene_id_with_timeofday] | [interior/exterior] | [Environment Description]
+SCENE_B: [scene_id_with_timeofday] | [interior/exterior] | [Environment Description]
 ===END_SCENES===
+
+⚠️ SCENE_ID FORMAT: [location]_[timeofday]_[optional_descriptor]
+   Valid timeofday: morning, midday, afternoon, evening, night
 
 STEP 2: Output CHARACTER_DEFINITIONS block with === markers:
 
@@ -589,11 +635,12 @@ STEP 3: Output the narrative script (200-300 words).
 - DO NOT merge blocks together
 - USE the pipe symbol | as separator
 - FOLLOW THE EXACT FORMAT SHOWN ABOVE
+- INCLUDE TIME OF DAY in scene_id (v7.7.3)
 
-EXAMPLE OF CORRECT FORMAT:
+EXAMPLE OF CORRECT FORMAT (v7.7.3):
 ===SCENE_DEFINITIONS===
-SCENE_A: Theater Entrance | exterior | A grand theater facade with art deco details, warm sunset lighting
-SCENE_B: Backstage Corridor | interior | Narrow hallway with exposed brick, dim overhead lights
+SCENE_A: theater_entrance_evening | exterior | A grand theater facade with art deco details, warm sunset lighting
+SCENE_B: backstage_corridor_evening | interior | Narrow hallway with exposed brick, dim overhead lights
 ===END_SCENES===
 
 ===CHARACTER_DEFINITIONS===
@@ -672,18 +719,23 @@ First output the SCENE_DEFINITIONS block, then CHARACTER_DEFINITIONS block, then
             print(f"  [DEBUG] 场景定义块长度: {len(scene_block)} 字符")
             print(f"  [DEBUG] 场景定义块内容: {scene_block[:200]}...")
 
-            # v7.5: 按场景分割（每个场景以 SCENE_ 开头）
+            # v7.7.3: 按场景分割（每个场景以 SCENE_ 开头）
+            # 格式：SCENE_A: [scene_id_with_timeofday] | [location_type] | [description]
             scene_pattern = r'SCENE_([A-Z]+):\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+?)(?=\nSCENE_|$)'
             scene_matches = list(re.finditer(scene_pattern, scene_block, re.DOTALL | re.IGNORECASE))
             print(f"  [DEBUG] 找到 {len(scene_matches)} 个场景定义")
 
             for scene_match in scene_matches:
-                scene_id = f"scene_{scene_match.group(1).lower()}"
-                scene_name = scene_match.group(2).strip()
-                location_type = scene_match.group(3).strip().lower()
-                rest_content = scene_match.group(4).strip()
+                # v7.7.3: 使用第一个字段作为实际的 scene_id（如 "theater_evening"）
+                # 而不是使用 SCENE_A 转换为 "scene_a"
+                scene_id = scene_match.group(2).strip()  # 第一个字段：scene_id_with_timeofday
+                location_type = scene_match.group(3).strip().lower()  # 第二个字段：location_type
+                rest_content = scene_match.group(4).strip()  # 第三个字段及之后：description + 其他内容
 
-                print(f"  [DEBUG] 解析场景: {scene_id} - {scene_name}")
+                # scene_name 默认使用 scene_id，后面可能会被 description 覆盖
+                scene_name = scene_id
+
+                print(f"  [DEBUG] 解析场景: {scene_id} (location_type: {location_type})")
 
                 # 解析描述
                 description_lines = []
@@ -811,6 +863,15 @@ First output the SCENE_DEFINITIONS block, then CHARACTER_DEFINITIONS block, then
                             description_lines.append(line_stripped)
 
                 description = ' '.join(description_lines) if description_lines else rest_content.split('\n')[0]
+
+                # v7.7.3: 如果没有明确的 scene_identity，使用 scene_id 作为 scene_name
+                # 如果有 scene_identity，使用它作为 scene_name
+                if not scene_name or scene_name == scene_id:
+                    if scene_identity:
+                        scene_name = scene_identity
+                    else:
+                        # 将 scene_id 转换为更友好的名称（如 "theater_evening" -> "Theater Evening"）
+                        scene_name = scene_id.replace('_', ' ').title()
 
                 # 创建场景定义
                 scene_def = SceneDefinition(

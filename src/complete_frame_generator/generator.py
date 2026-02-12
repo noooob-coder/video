@@ -1,9 +1,16 @@
 """
-完整帧生成器 (v7.5.2.2)
+完整帧生成器 (v7.7.3)
 直接生成包含主体+背景的完整首帧
 根据 use_end_frame 字段智能决定是否生成尾帧
 使用四视图和多场景参考确保一致性
 每个镜头匹配对应的场景参考图
+
+v7.7.3 改进（智能参考图选择 - 上一镜尾帧支持）：
+- 上一镜尾帧参考：下一镜首帧可参考上一镜尾帧（满足条件时）
+- 智能条件判断：同一场景 + 同样角色 + 上一镜有尾帧
+- 优先级系统：上一镜尾帧（最高）> 角色四视图 > 场景参考
+- 连续性增强：自动衔接镜头间的状态变化
+- 详细日志：输出参考图选择原因和条件判断结果
 
 v7.5.2.2 改进：
 - 智能参考图选择：根据 characters_in_shot 字段智能选择 1-3 张参考图
@@ -67,7 +74,7 @@ class CompleteFrameGenerator(IGenerator):
         # v7.5.2: 初始化状态追踪器
         self._state_tracker = StateTracker()
 
-        print("  [OK] CompleteFrameGenerator initialized (v7.5.2.2 智能参考图选择)")
+        print("  [OK] CompleteFrameGenerator initialized (v7.7.3 上一镜尾帧参考)")
 
     def generate(
         self,
@@ -107,6 +114,10 @@ class CompleteFrameGenerator(IGenerator):
         # 统计需要尾帧的镜头数量
         end_frame_count = sum(1 for shot in shots if getattr(shot, 'use_end_frame', False))
         print(f"    Shots requiring end frames: {end_frame_count}/{total_shots}")
+
+        # v7.7.3: 用于存储上一镜的尾帧路径（智能参考图选择）
+        previous_end_frame = None
+        previous_shot = None
 
         for i, shot in enumerate(shots):
             # 获取该镜头对应的场景参考
@@ -156,7 +167,9 @@ class CompleteFrameGenerator(IGenerator):
                 scene_reference=current_scene,
                 scene_definition=scene_def,
                 visual_style=visual_style,
-                session_id=session_id
+                session_id=session_id,
+                previous_end_frame=previous_end_frame,  # v7.7.3: 传递上一镜尾帧
+                previous_shot=previous_shot  # v7.7.3: 传递上一镜数据
             )
 
             if start_frame is None:
@@ -195,6 +208,10 @@ class CompleteFrameGenerator(IGenerator):
 
             complete_frames.append((start_frame, end_frame))
 
+            # v7.7.3: 更新上一镜信息（用于下一镜的智能参考图选择）
+            previous_end_frame = end_frame
+            previous_shot = shot
+
         if not complete_frames:
             raise RuntimeError("All frame generations failed, cannot proceed")
 
@@ -204,21 +221,33 @@ class CompleteFrameGenerator(IGenerator):
     def _select_reference_images_for_shot(
         self,
         shot: ShotData,
+        shot_index: int,  # v7.7.3: 新增
         multi_character_four_view: Optional['MultiCharacterFourView'],
-        scene_reference: Optional[SceneReference]
+        scene_reference: Optional[SceneReference],
+        previous_end_frame: Optional[str] = None,  # v7.7.3: 新增
+        previous_shot: Optional[ShotData] = None  # v7.7.3: 新增
     ) -> List[str]:
         """
-        根据镜头中的角色数量，智能选择参考图（v7.5.2.2）
+        根据镜头中的角色数量，智能选择参考图（v7.7.3 增强版）
 
-        逻辑：
-        1. 如果 shot.characters_in_shot 有值，按顺序添加角色四视图（最多3个）
-        2. 如果还有空位（<3张），添加场景参考图
-        3. 如果没有角色信息，回退到旧逻辑（使用合并图）
+        逻辑（v7.7.3 更新）：
+        1. 优先级1：如果满足条件，使用上一镜尾帧（最强连续性）
+        2. 优先级2：按 characters_in_shot 顺序添加角色四视图（最多3个）
+        3. 优先级3：如果还有空位（<3张），添加场景参考图
+
+        使用上一镜尾帧的条件：
+        - 不是第一个镜头
+        - 上一镜有尾帧
+        - 同一场景（scene_id 相同）
+        - 同样的角色（characters_in_shot 相同）
 
         Args:
             shot: 镜头数据
+            shot_index: 镜头索引（v7.7.3 新增）
             multi_character_four_view: 多角色四视图
             scene_reference: 场景参考图
+            previous_end_frame: 上一镜尾帧路径（v7.7.3 新增）
+            previous_shot: 上一镜数据（v7.7.3 新增）
 
         Returns:
             参考图路径列表（最多3张）
@@ -226,23 +255,57 @@ class CompleteFrameGenerator(IGenerator):
         import os
         reference_images = []
 
-        # 1. 添加角色参考图（按 characters_in_shot 顺序）
+        # v7.7.3: 优先级1 - 检查是否可以使用上一镜尾帧
+        can_use_previous_frame = False
+        if shot_index > 0 and previous_end_frame and previous_shot:
+            # 检查条件
+            current_scene_id = getattr(shot, 'scene_id', None)
+            previous_scene_id = getattr(previous_shot, 'scene_id', None)
+            current_characters = getattr(shot, 'characters_in_shot', [])
+            previous_characters = getattr(previous_shot, 'characters_in_shot', [])
+
+            # 判断是否满足使用上一镜尾帧的条件
+            same_scene = current_scene_id and previous_scene_id and current_scene_id == previous_scene_id
+            same_characters = current_characters == previous_characters
+            end_frame_exists = os.path.exists(previous_end_frame) if previous_end_frame else False
+
+            can_use_previous_frame = same_scene and same_characters and end_frame_exists
+
+            if can_use_previous_frame:
+                reference_images.append(previous_end_frame)
+                print(f"    ✨ 使用上一镜尾帧作为参考（连续性优先）: {os.path.basename(previous_end_frame)}")
+                print(f"       原因：同一场景 ({current_scene_id}) + 同样角色 ({current_characters})")
+            elif shot_index > 0:
+                # 输出为什么不能使用上一镜尾帧
+                reasons = []
+                if not same_scene:
+                    reasons.append(f"场景切换 ({previous_scene_id} → {current_scene_id})")
+                if not same_characters:
+                    reasons.append(f"角色变化 ({previous_characters} → {current_characters})")
+                if not end_frame_exists:
+                    reasons.append("上一镜无尾帧")
+                if reasons:
+                    print(f"    ℹ️  不使用上一镜尾帧：{', '.join(reasons)}")
+
+        # 优先级2：添加角色参考图（按 characters_in_shot 顺序）
         characters_in_shot = getattr(shot, 'characters_in_shot', [])
         if characters_in_shot and multi_character_four_view:
-            for char_id in characters_in_shot[:3]:  # 最多3个角色
+            # 如果已经使用了上一镜尾帧，最多再添加2个角色四视图
+            max_char_refs = 3 - len(reference_images)
+            for char_id in characters_in_shot[:max_char_refs]:
                 char_four_view_path = multi_character_four_view.get_four_view_path(char_id)
                 if char_four_view_path and os.path.exists(char_four_view_path):
                     reference_images.append(char_four_view_path)
-                    print(f"    添加角色 {char_id} 的四视图: {char_four_view_path}")
+                    print(f"    添加角色 {char_id} 的四视图: {os.path.basename(char_four_view_path)}")
 
-        # 2. 如果还有空位，添加场景参考图
+        # 优先级3：如果还有空位，添加场景参考图
         if len(reference_images) < 3 and scene_reference:
             scene_path = scene_reference.image_path or getattr(scene_reference, 'scene_image_path', None)
             if scene_path and os.path.exists(scene_path):
                 reference_images.append(scene_path)
-                print(f"    添加场景参考图: {scene_path}")
+                print(f"    添加场景参考图: {os.path.basename(scene_path)}")
 
-        # 3. 如果没有角色信息，回退到旧逻辑（使用合并图）
+        # 回退逻辑：如果没有角色信息，使用合并图
         if not reference_images and multi_character_four_view:
             if hasattr(multi_character_four_view, 'combined_four_view_path') and multi_character_four_view.combined_four_view_path:
                 reference_images.append(multi_character_four_view.combined_four_view_path)
@@ -320,10 +383,12 @@ class CompleteFrameGenerator(IGenerator):
         scene_reference: Optional[SceneReference] = None,
         scene_definition: Optional['SceneDefinition'] = None,
         visual_style: Optional[str] = None,
-        session_id: Optional[str] = None
+        session_id: Optional[str] = None,
+        previous_end_frame: Optional[str] = None,  # v7.7.3: 上一镜尾帧
+        previous_shot: Optional[ShotData] = None  # v7.7.3: 上一镜数据
     ) -> Optional[str]:
         """
-        生成首帧（主体+背景）
+        生成首帧（主体+背景）（v7.7.3 智能参考图选择）
 
         Args:
             shot: 镜头数据
@@ -333,6 +398,8 @@ class CompleteFrameGenerator(IGenerator):
             scene_definition: 场景定义（v7.5 新增，用于智能背景元素）
             visual_style: 视觉风格
             session_id: 会话ID
+            previous_end_frame: 上一镜尾帧路径（v7.7.3 新增）
+            previous_shot: 上一镜数据（v7.7.3 新增）
 
         Returns:
             str: 图片路径，失败返回 None
@@ -376,16 +443,19 @@ class CompleteFrameGenerator(IGenerator):
         image_path = self.output_dir / image_filename
 
         try:
-            # v7.5.2.2: 智能选择参考图
+            # v7.7.3: 智能选择参考图（支持上一镜尾帧）
             reference_images = []
 
             # 判断是否为多角色四视图
             if isinstance(four_view, MultiCharacterFourView):
-                # 使用智能选择逻辑
+                # 使用智能选择逻辑（v7.7.3 增强版）
                 reference_images = self._select_reference_images_for_shot(
                     shot=shot,
+                    shot_index=shot_index,
                     multi_character_four_view=four_view,
-                    scene_reference=scene_reference
+                    scene_reference=scene_reference,
+                    previous_end_frame=previous_end_frame,
+                    previous_shot=previous_shot
                 )
             else:
                 # 单角色或旧逻辑
@@ -716,7 +786,30 @@ FRAME INTENTION:
 ⚠️ REQUIREMENTS
 ═══════════════════════════════════════════════════════════════
 
-STYLE: Photorealistic only. NO anime/manga/cartoon/illustrated styles.
+⚠️⚠️⚠️ STYLE: ULTRA-REALISTIC PHOTOGRAPHY ONLY (MANDATORY) ⚠️⚠️⚠️
+
+CRITICAL: Generate ONLY photorealistic, cinema-quality imagery.
+This MUST look like a professional film production still or high-end photography.
+
+✓ REQUIRED:
+- Real human photography aesthetic (like movie stills or professional photography)
+- Natural skin texture with pores, fine lines, realistic complexion
+- Photographic lighting (natural light, studio lighting, or cinematic lighting)
+- Realistic human proportions and anatomy
+- Natural hair texture and realistic hair colors
+- Cinema-quality rendering (like Hollywood film production)
+- Professional photography aesthetic
+
+❌ ABSOLUTELY FORBIDDEN:
+- Anime, manga, Japanese animation style
+- Cartoon, illustrated, drawn appearance
+- 2D animation, cel-shaded, flat rendering
+- Stylized, artistic, non-photographic rendering
+- Large eyes, small nose, pointed chin (anime features)
+- Colorful/unnatural hair colors (pink, blue, green)
+- Smooth plastic-like skin (anime skin)
+- Outlined edges, comic book style
+- Digital art, concept art, illustration style
 
 COMPOSITION: Subject naturally integrated, correct scale/perspective, 16:9 ratio.
 

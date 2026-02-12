@@ -300,7 +300,7 @@ class FourViewAgent(BaseAgent):
 
 
 class CompleteFrameAgent(BaseAgent):
-    """Stage 5: 完整帧生成 Agent（v7.5.2 多候选帧选择）"""
+    """Stage 5: 完整帧生成 Agent（v7.7.2 可配置多候选/单帧模式）"""
 
     name = "CompleteFrameAgent"
     description = "为每个镜头生成完整的起始帧（根据需要生成尾帧）"
@@ -312,13 +312,25 @@ class CompleteFrameAgent(BaseAgent):
         from ..complete_frame_generator import CompleteFrameGenerator
         from ..complete_frame_generator.frame_selector import FrameSelector
         from ..core.llm_provider import LangChainLLMProvider
+        import yaml
+        from pathlib import Path
 
         generator = CompleteFrameGenerator()
 
-        # 创建帧选择器（使用 GPT-5.2）
-        # 使用 script_generator 配置，因为它使用 GPT-5.2
-        llm_provider = LangChainLLMProvider('script_generator')
-        frame_selector = FrameSelector(llm_provider)
+        # v7.7.2: 读取多候选配置
+        config_path = Path(__file__).parent.parent.parent / "config" / "config.yaml"
+        with open(config_path, 'r', encoding='utf-8') as f:
+            config = yaml.safe_load(f)
+
+        multi_candidate_config = config.get('multi_candidate', {})
+        use_multi_candidate = multi_candidate_config.get('enabled', False)
+        num_candidates = multi_candidate_config.get('num_candidates', 1)
+
+        # 创建帧选择器（仅在多候选模式下需要）
+        frame_selector = None
+        if use_multi_candidate and num_candidates > 1:
+            llm_provider = LangChainLLMProvider('script_generator')
+            frame_selector = FrameSelector(llm_provider)
 
         complete_frames = []
         shots = self.ctx.script.shots if hasattr(self.ctx.script, 'shots') else []
@@ -327,7 +339,12 @@ class CompleteFrameAgent(BaseAgent):
         # 统计需要尾帧的镜头
         end_frame_count = sum(1 for shot in shots if getattr(shot, 'use_end_frame', False))
         self.log_info(f"镜头总数: {total}, 需要尾帧: {end_frame_count}")
-        self.log_info("v7.5.2: 使用多候选帧生成 + GPT-5.2 智能选择")
+
+        # v7.7.2: 根据配置显示不同的模式信息
+        if use_multi_candidate and num_candidates > 1:
+            self.log_info(f"v7.7.2: 使用多候选帧生成模式 (候选数: {num_candidates})")
+        else:
+            self.log_info("v7.7.2: 使用单帧直接生成模式（节省成本）")
 
         for i, shot in enumerate(shots):
             use_end_frame = getattr(shot, 'use_end_frame', False)
@@ -340,62 +357,23 @@ class CompleteFrameAgent(BaseAgent):
             # v7.3: 优先使用多角色四视图，回退到单角色四视图
             four_view_ref = getattr(self.ctx, 'multi_character_four_view', None) or self.ctx.four_view
 
-            # v7.5.2: 生成3个候选首帧
-            print(f"    镜头 {i+1}: 生成首帧候选...")
-            start_frame_candidates = generator._generate_start_frame_candidates(
-                shot=shot,
-                shot_index=i,
-                num_candidates=3,
-                four_view=four_view_ref,
-                scene_reference=scene_ref,
-                visual_style=self.ctx.style_enforcement
-            )
-
-            # 如果生成失败，回退到单帧生成
-            if not start_frame_candidates:
-                self.log_warning(f"镜头 {i+1} 候选帧生成失败，回退到单帧生成")
-                start_frame = generator._generate_start_frame(
+            # v7.7.2: 根据配置选择生成模式
+            if use_multi_candidate and num_candidates > 1:
+                # 多候选模式：生成多个候选，GPT-5.2 选择最佳
+                print(f"    镜头 {i+1}: 生成 {num_candidates} 个首帧候选...")
+                start_frame_candidates = generator._generate_start_frame_candidates(
                     shot=shot,
                     shot_index=i,
-                    four_view=four_view_ref,
-                    scene_reference=scene_ref,
-                    visual_style=self.ctx.style_enforcement
-                )
-            else:
-                # v7.5.2: 使用 GPT-5.2 选择最佳首帧
-                print(f"    镜头 {i+1}: 选择最佳首帧...")
-                reference_info = {
-                    'has_four_view': four_view_ref is not None,
-                    'has_scene_reference': scene_ref is not None,
-                    'scene_name': getattr(scene_ref, 'scene_name', 'Unknown') if scene_ref else None
-                }
-                start_frame, reasoning = frame_selector.select_best_start_frame(
-                    candidate_paths=start_frame_candidates,
-                    shot=shot,
-                    shot_index=i,
-                    reference_info=reference_info
-                )
-                print(f"      ✓ 选中: {Path(start_frame).name}")
-                print(f"      理由: {reasoning}")
-
-            # v7.3: 根据 use_end_frame 决定是否生成尾帧
-            end_frame = None
-            if use_end_frame:
-                # v7.5.2: 生成3个候选尾帧
-                print(f"    镜头 {i+1}: 生成尾帧候选...")
-                end_frame_candidates = generator._generate_end_frame_candidates(
-                    shot=shot,
-                    shot_index=i,
-                    num_candidates=3,
+                    num_candidates=num_candidates,
                     four_view=four_view_ref,
                     scene_reference=scene_ref,
                     visual_style=self.ctx.style_enforcement
                 )
 
                 # 如果生成失败，回退到单帧生成
-                if not end_frame_candidates:
-                    self.log_warning(f"镜头 {i+1} 尾帧候选生成失败，回退到单帧生成")
-                    end_frame = generator._generate_end_frame(
+                if not start_frame_candidates:
+                    self.log_warning(f"镜头 {i+1} 候选帧生成失败，回退到单帧生成")
+                    start_frame = generator._generate_start_frame(
                         shot=shot,
                         shot_index=i,
                         four_view=four_view_ref,
@@ -403,17 +381,80 @@ class CompleteFrameAgent(BaseAgent):
                         visual_style=self.ctx.style_enforcement
                     )
                 else:
-                    # v7.5.2: 使用 GPT-5.2 选择最佳尾帧
-                    print(f"    镜头 {i+1}: 选择最佳尾帧...")
-                    end_frame, reasoning = frame_selector.select_best_end_frame(
-                        candidate_paths=end_frame_candidates,
+                    # 使用 GPT-5.2 选择最佳首帧
+                    print(f"    镜头 {i+1}: 选择最佳首帧...")
+                    reference_info = {
+                        'has_four_view': four_view_ref is not None,
+                        'has_scene_reference': scene_ref is not None,
+                        'scene_name': getattr(scene_ref, 'scene_name', 'Unknown') if scene_ref else None
+                    }
+                    start_frame, reasoning = frame_selector.select_best_start_frame(
+                        candidate_paths=start_frame_candidates,
                         shot=shot,
                         shot_index=i,
-                        start_frame_path=start_frame,
                         reference_info=reference_info
                     )
-                    print(f"      ✓ 选中: {Path(end_frame).name}")
+                    print(f"      ✓ 选中: {Path(start_frame).name}")
                     print(f"      理由: {reasoning}")
+            else:
+                # 单帧模式：直接生成一个帧（节省成本）
+                print(f"    镜头 {i+1}: 生成首帧...")
+                start_frame = generator._generate_start_frame(
+                    shot=shot,
+                    shot_index=i,
+                    four_view=four_view_ref,
+                    scene_reference=scene_ref,
+                    visual_style=self.ctx.style_enforcement
+                )
+
+            # v7.3: 根据 use_end_frame 决定是否生成尾帧
+            end_frame = None
+            if use_end_frame:
+                # v7.7.2: 根据配置选择生成模式
+                if use_multi_candidate and num_candidates > 1:
+                    # 多候选模式：生成多个候选，GPT-5.2 选择最佳
+                    print(f"    镜头 {i+1}: 生成 {num_candidates} 个尾帧候选...")
+                    end_frame_candidates = generator._generate_end_frame_candidates(
+                        shot=shot,
+                        shot_index=i,
+                        num_candidates=num_candidates,
+                        four_view=four_view_ref,
+                        scene_reference=scene_ref,
+                        visual_style=self.ctx.style_enforcement
+                    )
+
+                    # 如果生成失败，回退到单帧生成
+                    if not end_frame_candidates:
+                        self.log_warning(f"镜头 {i+1} 尾帧候选生成失败，回退到单帧生成")
+                        end_frame = generator._generate_end_frame(
+                            shot=shot,
+                            shot_index=i,
+                            four_view=four_view_ref,
+                            scene_reference=scene_ref,
+                            visual_style=self.ctx.style_enforcement
+                        )
+                    else:
+                        # 使用 GPT-5.2 选择最佳尾帧
+                        print(f"    镜头 {i+1}: 选择最佳尾帧...")
+                        end_frame, reasoning = frame_selector.select_best_end_frame(
+                            candidate_paths=end_frame_candidates,
+                            shot=shot,
+                            shot_index=i,
+                            start_frame_path=start_frame,
+                            reference_info=reference_info
+                        )
+                        print(f"      ✓ 选中: {Path(end_frame).name}")
+                        print(f"      理由: {reasoning}")
+                else:
+                    # 单帧模式：直接生成一个帧（节省成本）
+                    print(f"    镜头 {i+1}: 生成尾帧...")
+                    end_frame = generator._generate_end_frame(
+                        shot=shot,
+                        shot_index=i,
+                        four_view=four_view_ref,
+                        scene_reference=scene_ref,
+                        visual_style=self.ctx.style_enforcement
+                    )
 
             complete_frames.append((start_frame, end_frame))
 

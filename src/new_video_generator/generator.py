@@ -641,13 +641,13 @@ QUALITY REQUIREMENTS:
 
     def _get_shot_duration(self, shot: dict) -> int:
         """
-        获取镜头时长
-        
+        获取镜头时长（v7.6 动态时长支持）
+
         Args:
             shot: 镜头信息
-            
+
         Returns:
-            int: 时长（秒）
+            int: 时长（秒），范围 4-12
         """
         # 从镜头信息中获取时长
         if hasattr(shot, 'duration'):
@@ -655,8 +655,8 @@ QUALITY REQUIREMENTS:
         elif isinstance(shot, dict) and 'duration' in shot:
             return int(shot['duration'])
         else:
-            # 默认时长
-            return 6
+            # 默认时长（中等节奏）
+            return 8
 
     def _build_video_prompt(self, shot: dict, shot_number: int, script: Script, is_transition: bool = False) -> str:
         """

@@ -1,6 +1,6 @@
 """
 视频生成API客户端
-支持 MiniMax-Hailuo-2.3 和 Google Veo 3.1 模型进行图生视频
+支持 MiniMax-Hailuo-2.3、Google Veo 3.1 和火山引擎豆包 SeeDance 1.5 Pro 模型进行图生视频
 """
 import os
 import base64
@@ -11,46 +11,57 @@ from typing import Optional, Tuple
 import yaml
 from dotenv import load_dotenv
 
+# 导入火山引擎视频生成器
+from .doubao_video_generator import DoubaoVideoGenerator
+
 
 class VideoGeneratorAPI:
     """视频生成器 - 支持多种视频生成模型"""
-    
+
     def __init__(self, config_path: Optional[str] = None):
         load_dotenv()
-        
+
         if config_path is None:
             config_path = Path(__file__).parent.parent.parent / "config" / "config.yaml"
-        
+
         with open(config_path, 'r', encoding='utf-8') as f:
             self.config = yaml.safe_load(f)
-        
+
         self.video_config = self.config['video_generation']
         self.provider = self.video_config.get('provider', 'minimax')
-        self.base_url = self.video_config.get('base_url', 'https://ai.t8star.cn/minimax/v1/video_generation')
-        self.api_key = os.getenv(self.video_config.get('api_key_env', 'VEO_API_KEY'))
-        self.model = self.video_config.get('model', 'hailuo-2.3')
-        self.duration = self.video_config.get('duration', 6)
-        self.timeout = self.video_config.get('timeout', 3600)
-        
-        # 重试配置
-        retry_config = self.video_config.get('retry', {})
-        self.max_retries = retry_config.get('max_retries', 3)
-        self.retry_delay = retry_config.get('retry_delay', 10)
-        self.backoff_multiplier = retry_config.get('backoff_multiplier', 1.5)
-        
-        # 轮询配置
-        polling_config = self.video_config.get('polling', {})
-        self.poll_interval = polling_config.get('interval', 20)
-        self.max_wait = polling_config.get('max_wait', 3600)
-        
-        # 连接和读取超时
-        self.connect_timeout = 60.0
-        self.read_timeout = 300.0
-        
-        if not self.api_key:
-            raise ValueError(f"API key not found. Please set {self.video_config.get('api_key_env')} environment variable.")
 
-        print(f"  [OK] Video generator initialized (model: {self.model}, provider: {self.provider})")
+        # 根据 provider 初始化不同的生成器
+        if self.provider == 'doubao':
+            # 使用火山引擎豆包
+            self.doubao_generator = DoubaoVideoGenerator(self.video_config)
+            print(f"  [OK] Video generator initialized (provider: doubao, model: {self.video_config.get('model')})")
+        else:
+            # 使用原有的 MiniMax 或 Veo
+            self.base_url = self.video_config.get('base_url', 'https://ai.t8star.cn/minimax/v1/video_generation')
+            self.api_key = os.getenv(self.video_config.get('api_key_env', 'VEO_API_KEY'))
+            self.model = self.video_config.get('model', 'hailuo-2.3')
+            self.duration = self.video_config.get('duration', 6)
+            self.timeout = self.video_config.get('timeout', 3600)
+
+            # 重试配置
+            retry_config = self.video_config.get('retry', {})
+            self.max_retries = retry_config.get('max_retries', 3)
+            self.retry_delay = retry_config.get('retry_delay', 10)
+            self.backoff_multiplier = retry_config.get('backoff_multiplier', 1.5)
+
+            # 轮询配置
+            polling_config = self.video_config.get('polling', {})
+            self.poll_interval = polling_config.get('interval', 20)
+            self.max_wait = polling_config.get('max_wait', 3600)
+
+            # 连接和读取超时
+            self.connect_timeout = 60.0
+            self.read_timeout = 300.0
+
+            if not self.api_key:
+                raise ValueError(f"API key not found. Please set {self.video_config.get('api_key_env')} environment variable.")
+
+            print(f"  [OK] Video generator initialized (model: {self.model}, provider: {self.provider})")
     
     def generate_transition(
         self,
@@ -219,16 +230,26 @@ class VideoGeneratorAPI:
     ) -> str:
         """
         从单张图像生成视频
-        
+
         Args:
             image_path: 输入图像路径
             prompt: 动作/运镜描述
             output_path: 输出视频路径
             duration: 视频时长(秒)
-            
+
         Returns:
             生成的视频文件路径
         """
+        # 如果是火山引擎豆包，直接调用豆包生成器
+        if self.provider == 'doubao':
+            return self.doubao_generator.generate_from_image(
+                image_path=image_path,
+                prompt=prompt,
+                output_path=output_path,
+                duration=duration
+            )
+
+        # 原有的 MiniMax 和 Veo 逻辑
         if duration is None:
             duration = self.duration
         

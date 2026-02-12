@@ -25,9 +25,61 @@ api_sources:
     base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
     api_key_env: "DASHSCOPE_API_KEY"
 
+  volcengine:
+    base_url: "https://ark.cn-beijing.volces.com/api/v3"
+    api_key_env: "ARK_API_KEY"
+
+# ===========================================
+# Fallback配置 (v7.7 新增)
+# ===========================================
+fallback:
+  # LLM fallback链
+  llm:
+    primary:
+      source: "openai"
+      model: "gpt-5.2"
+    fallbacks:
+      - source: "openai"
+        model: "gpt-4o"
+      - source: "deepseek"
+        model: "deepseek-chat"
+
+  # 图像生成 fallback链
+  image:
+    primary:
+      provider: "dashscope"
+      model: "qwen-image-plus"
+    fallbacks:
+      - provider: "openai"
+        model: "dall-e-3"
+
+  # 视频生成 fallback链
+  video:
+    primary:
+      provider: "volcengine"
+      model: "doubao-seedance-1-5-pro-251215"
+    fallbacks:
+      - provider: "google"
+        model: "veo-3.1-pro"
+
+  # 重试策略
+  retry:
+    max_retries: 3
+    retry_delay: 2.0
+    exponential_backoff: true
+    retry_on_errors:
+      - "rate_limit"
+      - "timeout"
+      - "server_error"
+      - "connection_error"
+    no_retry_on_errors:
+      - "content_policy"
+      - "invalid_request"
+      - "authentication_error"
+
 # ===========================================
 # 模块LLM配置 (文生文)
-# 使用 gpt-5.2 进行文本生成和分析
+# 使用 gpt-5.2 进行所有文本生成和分析
 # ===========================================
 modules:
   # 内容分段器
@@ -200,7 +252,7 @@ image_generation:
   # qwen-image-plus 特有参数
   prompt_extend: true  # 是否开启prompt智能改写功能
   watermark: false  # 是否添加水印
-  negative_prompt: "blurry, low quality, distorted, deformed, ugly, bad anatomy, extra fingers, missing fingers, extra limbs, missing limbs, twisted limbs, malformed hands, fused fingers, too many fingers, long neck, mutated hands, poorly drawn hands, poorly drawn face, mutation, bad proportions, gross proportions, floating objects, levitating, defying gravity, impossible physics, wrong shadows, inconsistent lighting, unnatural pose, broken joints, dislocated limbs, extra body parts, missing body parts, asymmetric face, crooked eyes, double image, ghosting, blurry edges, cutout appearance, pasted look, amateur, unprofessional, cartoon, anime, 3d render, illustration, painting, drawing, sketch, text, watermark, signature, logo, brand name, copyright"  # 反向提示词 - 限制不符合物理和常理的内容
+  negative_prompt: "anime, manga, cartoon, animated, illustration, drawing, sketch, comic, cel shaded, 2d animation, japanese animation style, stylized, non-photorealistic, painted, artistic rendering, flat colors, outlined, comic book style, graphic novel, hand drawn, digital art, concept art, fantasy art, semi-realistic, unrealistic proportions, exaggerated features, large eyes, small nose, pointed chin, colorful hair, unnatural hair colors, anime face, manga style, chibi, kawaii, otaku aesthetic, blurry, low quality, distorted, deformed, ugly, bad anatomy, extra fingers, missing fingers, extra limbs, missing limbs, twisted limbs, malformed hands, fused fingers, too many fingers, long neck, mutated hands, poorly drawn hands, poorly drawn face, mutation, bad proportions, gross proportions, floating objects, levitating, defying gravity, impossible physics, wrong shadows, inconsistent lighting, unnatural pose, broken joints, dislocated limbs, extra body parts, missing body parts, asymmetric face, crooked eyes, double image, ghosting, blurry edges, cutout appearance, pasted look, amateur, unprofessional, 3d render, text, watermark, signature, logo, brand name, copyright"  # 反向提示词 - 强力限制动漫风格和物理错误
 
 # ===========================================
 # 图生图配置 - 阿里云 qwen-image-edit-max
@@ -216,20 +268,22 @@ image_edit:
   # qwen-image-edit-max 特有参数
   prompt_extend: true  # 是否开启prompt智能改写功能
   watermark: false  # 是否添加水印
-  negative_prompt: "blurry, low quality, distorted, deformed, ugly, bad anatomy, extra fingers, missing fingers, extra limbs, missing limbs, twisted limbs, malformed hands, fused fingers, too many fingers, mutation, bad proportions, floating objects, defying gravity, impossible physics, wrong shadows, inconsistent lighting, unnatural pose, broken joints, extra body parts, missing body parts, asymmetric face, different style, inconsistent appearance, different clothing, different hair, different face, changed features, ghosting, double image, blurry edges, cutout appearance, amateur, cartoon, anime, 3d render, text, watermark, signature"  # 反向提示词 - 限制不符合物理和常理的内容，并确保与参考图一致
+  negative_prompt: "anime, manga, cartoon, animated, illustration, drawing, sketch, comic, cel shaded, 2d animation, japanese animation style, stylized, non-photorealistic, painted, artistic rendering, flat colors, outlined, comic book style, graphic novel, hand drawn, digital art, concept art, fantasy art, semi-realistic, unrealistic proportions, exaggerated features, large eyes, small nose, pointed chin, colorful hair, unnatural hair colors, anime face, manga style, chibi, kawaii, otaku aesthetic, blurry, low quality, distorted, deformed, ugly, bad anatomy, extra fingers, missing fingers, extra limbs, missing limbs, twisted limbs, malformed hands, fused fingers, too many fingers, mutation, bad proportions, floating objects, defying gravity, impossible physics, wrong shadows, inconsistent lighting, unnatural pose, broken joints, extra body parts, missing body parts, asymmetric face, different style, inconsistent appearance, different clothing, different hair, different face, changed features, ghosting, double image, blurry edges, cutout appearance, amateur, 3d render, text, watermark, signature"  # 反向提示词 - 强力限制动漫风格，并确保与参考图一致
   n: 1  # 输出图像数量（1-6）
 
 # ===========================================
-# 视频生成配置 (图生视频) - Google Veo 3.1 Pro
+# 视频生成配置 (图生视频) - 火山引擎豆包 SeeDance 1.5 Pro
 # 用于: 基于首帧图片生成视频
 # ===========================================
 video_generation:
-  provider: "veo"
-  base_url: "https://ai.t8star.cn/v2"
-  api_key_env: "OPENAI_API_KEY"  # 统一使用 OPENAI_API_KEY
-  model: "veo3.1-pro"
-  aspect_ratio: "16:9"  # 视频宽高比: "16:9" 或 "9:16"
-  enhance_prompt: false  # 是否优化提示词（中文自动转英文）
+  provider: "doubao"  # 使用火山引擎豆包
+  base_url: "https://ark.cn-beijing.volces.com/api/v3"
+  api_key_env: "ARK_API_KEY"  # 使用火山引擎 API Key
+  model: "doubao-seedance-1-5-pro-251215"
+  ratio: "adaptive"  # 视频宽高比: "adaptive", "16:9", "9:16", "1:1"
+  duration: 5  # 视频时长（秒），支持 5 或 10
+  generate_audio: false  # 是否生成音频（暂时关闭）
+  watermark: false  # 是否添加水印
   output_format: "mp4"
   timeout: 3600  # 60分钟超时
 
@@ -253,17 +307,35 @@ script_generation:
   segment_duration: 15          # 每段时长（秒）
 
 # ===========================================
+# 多候选帧选择配置 (v7.7.2)
+# ===========================================
+multi_candidate:
+  enabled: false                # 是否启用多候选机制（默认关闭以节省成本）
+  num_candidates: 1             # 候选帧数量（1=单帧直接生成，3=生成3个候选后选择）
+  # 说明：
+  # - enabled: false + num_candidates: 1 = 单帧直接生成（推荐，节省67%图像生成成本）
+  # - enabled: true + num_candidates: 3 = 多候选选择（成本+200%，质量提升10-15%）
+  # 建议：除非对质量要求极高，否则使用单帧模式即可
+
+# ===========================================
 # 分镜数量配置 (v7.1 动态分镜)
 # ===========================================
 shot_generation:
   min_shots: 5                  # 最小分镜数量
   max_shots: 12                 # 最大分镜数量
   default_shots: null           # 默认分镜数量，null表示由LLM根据内容决定
-  shot_duration: 8              # 每个分镜的视频时长（秒）
+  # v7.6 动态时长配置（Doubao SeeDance 1.5 Pro）
+  min_duration: 4               # 最小时长（秒）
+  max_duration: 12              # 最大时长（秒）
+  default_duration: null        # 默认时长，null表示由LLM根据内容决定
   # 分镜数量建议：
   # - 简单动作/场景: 5-7 个分镜
   # - 中等复杂度: 7-9 个分镜
   # - 复杂叙事: 9-12 个分镜
+  # 时长选择建议：
+  # - 快节奏动作: 4-6 秒
+  # - 中等节奏: 6-8 秒
+  # - 慢节奏/氛围: 8-12 秒
 
 # ===========================================
 # 输出路径配置

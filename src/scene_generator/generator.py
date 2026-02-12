@@ -288,13 +288,31 @@ KEY ELEMENTS TO INCLUDE:
 {elements_section}
 
 ═══════════════════════════════════════════════════════════════
-⚠️ MANDATORY STYLE: PHOTOREALISTIC ONLY
+⚠️⚠️⚠️ MANDATORY STYLE: ULTRA-REALISTIC PHOTOGRAPHY ONLY ⚠️⚠️⚠️
 ═══════════════════════════════════════════════════════════════
 
-REQUIRED: Realistic textures, natural lighting,
-photographic quality, cinema-grade rendering.
+CRITICAL: Generate ONLY photorealistic, cinema-quality imagery.
+This MUST look like a professional film production still or location photography.
 
-❌ NO anime, cartoon, illustrated, or stylized aesthetics.
+✓ REQUIRED:
+- Real-world photography aesthetic (like location scouting photos or film production stills)
+- Natural textures (wood grain, fabric weave, metal surfaces, concrete texture)
+- Photographic lighting (natural light, practical lights, or cinematic lighting)
+- Realistic materials and surfaces
+- Cinema-quality rendering (like Hollywood film sets)
+- Professional photography aesthetic
+
+❌ ABSOLUTELY FORBIDDEN:
+- Anime, manga, Japanese animation style
+- Cartoon, illustrated, drawn appearance
+- 2D animation, cel-shaded, flat rendering
+- Stylized, artistic, non-photographic rendering
+- Painted or digital art look
+- Concept art or illustration style
+- Semi-realistic or stylized rendering
+
+This MUST look like a photograph of a REAL LOCATION taken with a professional camera.
+Think: film production still, location photography, architectural photography.
 {elements_section}
 ═══════════════════════════════════════════════════════════════
 COMPOSITION & QUALITY
