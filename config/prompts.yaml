@@ -296,15 +296,19 @@ script_generator: |
      - Subject (主体): State description of the person/object - "[Subject] is [verb-ing] [details]"
      - Environment (环境): Quantifiable visual description of the location (lighting, colors, spatial layout)
      - Subject-Environment Relationship (主体-环境关系): Observable spatial relationship, not interpretation
-     - Duration (时长): 4, 6, or 8 seconds
+     - Duration (时长): Integer from 4 to 12 seconds - select based on content complexity and narrative rhythm
+       • Fast-paced action/quick transitions: 4-6 seconds
+       • Medium-paced narrative/dialogue: 6-8 seconds
+       • Slow-paced atmosphere/contemplation: 8-12 seconds
+       Consider: action completion time, emotional weight, scene complexity
      - Optical Rig (虚拟器材): Camera and lens specifications
      - Tri-Axis Movement (三轴运动): Camera movement (Dolly/Pan/Tilt)
      - Start Frame Intention (起始帧意图): The EXACT physical STATE at the beginning - use continuous form "[Subject] is [verb-ing]..."
      - Narrative Intent (叙事意图): What PHYSICALLY HAPPENS during the shot - describe the STATE TRANSITION from Start to End
      - End Frame Intention (结束帧意图): The EXACT physical STATE at the end - use continuous form "[Subject] is [verb-ing]..."
      - Visual Description (视觉描述): FINAL STATE FIRST, then technical controls - "Foreground: [state]; Middle: [state]; Background: [state], [lighting], [color parameters]"
-     - Start Subject Action (起始帧主体动作): ONLY the subject's pose and action state at shot start - "[Body Pose] + [Action State]"
-     - End Subject Action (结束帧主体动作): ONLY the subject's pose and action state at shot end - "[Body Pose] + [Action State]"
+     - Start Subject Action (起始帧主体动作): ONLY the subject's pose and action state at shot start - "[Facing Direction] + [Body Pose] + [Action State]"
+     - End Subject Action (结束帧主体动作): ONLY the subject's pose and action state at shot end - "[Facing Direction] + [Body Pose] + [Action State]"
      - Reference Anchor (一致性锚点): Lock target for visual consistency
      - Sound Design (音效设计): Natural, realistic sounds
      - Director's Note (导演备注): Technical shooting notes
@@ -313,13 +317,16 @@ script_generator: |
      These fields describe ONLY the subject's physical state for character-only image generation.
 
      Start Subject Action examples:
-     ✅ "Standing upright with arms at sides + Looking forward with neutral expression"
-     ✅ "Seated at piano with hands on keys + Fingers poised to begin playing"
+     ✅ "Facing forward + Standing upright with arms at sides + Looking forward with neutral expression"
+     ✅ "Facing the piano + Seated at piano with hands on keys + Fingers poised to begin playing"
+     ✅ "Facing the audience + Standing at stage center + Arms spread wide for final bow"
+     ❌ "Standing upright with arms at sides" (missing facing direction - WRONG)
      ❌ "Chef in warm kitchen" (includes environment - WRONG)
 
      End Subject Action examples:
-     ✅ "Leaning forward with arms raised + Conducting with passionate gestures"
-     ✅ "Standing with arms spread wide + Taking a bow with head lowered"
+     ✅ "Facing the audience + Leaning forward with arms raised + Conducting with passionate gestures"
+     ✅ "Facing the audience + Standing with arms spread wide + Taking a bow with head lowered"
+     ❌ "Taking a bow with head lowered" (missing facing direction - WRONG)
      ❌ "Chef finishes in cozy atmosphere" (includes abstract words - WRONG)
 
      ⚠️ CRITICAL: APPLY THE THREE PRINCIPLES TO INTENTION FIELDS:
@@ -340,14 +347,15 @@ script_generator: |
 
      Example of CORRECT matching (applying all 3 principles):
      - Start Frame: "Chef is standing at the counter with knife in hand, vegetables arranged in front, warm tungsten overhead lighting"
-     - Start Subject Action: "Standing with knife raised above cutting board + Arms positioned for downward chopping motion"
+     - Start Subject Action: "Facing the counter + Standing with knife raised above cutting board + Arms positioned for downward chopping motion"
      - Narrative Intent: "Chef transitions from standing ready to actively chopping, knife moving in rhythmic downward motions"
      - End Frame: "Chef is setting down the knife with chopped vegetables arranged on the cutting board, steam rising from nearby pot"
-     - End Subject Action: "Standing with knife set down on board + Hands resting at sides, shoulders relaxed"
+     - End Subject Action: "Facing the counter + Standing with knife set down on board + Hands resting at sides, shoulders relaxed"
 
      Example of WRONG (violating principles):
      - Start Frame: "Chef stands at counter" ❌ (no state description, no visual details)
-     - Start Subject Action: "Chef in kitchen" ❌ (includes environment)
+     - Start Subject Action: "Chef in kitchen" ❌ (includes environment, missing facing direction)
+     - Start Subject Action: "Standing with knife raised" ❌ (missing facing direction)
      - Narrative Intent: "Chef walks to refrigerator, opens it, takes ingredients" ❌ (action verb stacking)
      - End Frame: "Dreamy kitchen atmosphere" ❌ (abstract word, no quantifiable visuals)
      - End Subject Action: "Chef feels satisfied" ❌ (abstract emotion, not physical state)
@@ -374,12 +382,13 @@ script_generator: |
 
   | No. | Subject | Environment | Subject-Environment Relationship | Duration (Seconds) | Optical Rig | Tri-Axis Movement | Narrative Intent | Visual Description | Start Frame Intention | End Frame Intention | Start Subject Action | End Subject Action | Reference Anchor | Sound Design | Director's Note |
   |---|---|---|---|---:|---|---|---|---|---|---|---|---|---|---|---|
-  | 1 | [Subject state description] | [Environment with quantifiable visuals] | [Observable relationship] | 6 | Camera: [model]; Lens: [lens]; Focal: [focal]; Aperture: [aperture] | [Movement description] | [State transition description] | Foreground: [state]; Middle: [state]; Background: [state] | [Start frame state] | [End frame state] | [Body pose] + [Action state] | [Body pose] + [Action state] | Lock Target: [reference] | [Natural sounds] | [Technical note] |
+  | 1 | [Subject state description] | [Environment with quantifiable visuals] | [Observable relationship] | 6 | Camera: [model]; Lens: [lens]; Focal: [focal]; Aperture: [aperture] | [Movement description] | [State transition description] | Foreground: [state]; Middle: [state]; Background: [state] | [Start frame state] | [End frame state] | [Facing direction] + [Body pose] + [Action state] | [Facing direction] + [Body pose] + [Action state] | Lock Target: [reference] | [Natural sounds] | [Technical note] |
   | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... | ... |
 
-  NEW COLUMNS (v6.0):
-  - Start Subject Action: "[Body Pose] + [Action State]" - ONLY subject's physical state, NO environment
-  - End Subject Action: "[Body Pose] + [Action State]" - ONLY subject's physical state, NO environment
+  NEW COLUMNS (v6.0, v7.7.5.1 updated):
+  - Start Subject Action: "[Facing Direction] + [Body Pose] + [Action State]" - MUST include facing direction, ONLY subject's physical state, NO environment
+  - End Subject Action: "[Facing Direction] + [Body Pose] + [Action State]" - MUST include facing direction, ONLY subject's physical state, NO environment
+  - Facing Direction: Use clear terms like "Facing audience", "Facing camera", "Facing door", "Facing left/right", "Facing forward"
 
   LANGUAGE VERIFICATION:
   - Before submitting, verify EVERY field is in English

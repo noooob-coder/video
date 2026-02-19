@@ -8,43 +8,41 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is an AI-powered video generation system that transforms text themes into professional-quality short videos through a Multi-Agent pipeline. The system uses multiple AI models (GPT-5.2, qwen-image-plus, Doubao SeeDance 1.5 Pro) to generate scripts, mood boards, character references, hero frames, and final videos.
+This is an AI-powered video generation system that transforms text themes into professional-quality short videos through a Multi-Agent pipeline. The system uses multiple AI models (GPT-5.2, Gemini 3 Pro Image Preview 4K, Doubao SeeDance 1.5 Pro) to generate scripts, mood boards, character references, hero frames, and final videos.
 
-**Current Version**: v7.7.3 (Intelligent Reference Image Selection - Previous End Frame Support)
+**Current Version**: v7.8 (Single-Stage Direct Storyboard Generation)
 
 ## Core Architecture
 
-### Pipeline Flow (v7.6 - Dynamic Duration Control)
+### Pipeline Flow (v7.8 - Single-Stage Direct Storyboard)
 
 ```
-Stage 1a: FullScriptAgent (CRAG-enhanced)
-         ├── Generate 200-300 word narrative
-         ├── Define SCENE_DEFINITIONS (scene_a, scene_b, scene_c...) with BACKGROUND field [v7.3]
-         └── Define CHARACTER_DEFINITIONS (char_a, char_b...) [v7.0 NEW]
-    ↓
-Stage 1b: BeatBreakdownAgent (5-12 shots based on content complexity) [v7.1 DYNAMIC]
-         ├── Each shot assigned a scene_id from Stage 1a
-         ├── Duration field: 4-12 seconds integer (LLM decides per shot) [v7.6 NEW]
+Stage 1: DirectStoryboardAgent (CRAG-enhanced, single-stage) [v7.8 NEW]
+         ├── <PLANNING> block for structured thinking (replaces prose narrative)
+         ├── Define SCENE_DEFINITIONS (scene_a, scene_b...) with BACKGROUND_ELEMENTS
+         ├── Define CHARACTER_DEFINITIONS (char_a, char_b...)
+         ├── Generate 5-12 shot storyboard table (20 columns) directly
+         ├── Duration field: 4-12 seconds integer (LLM decides per shot)
          ├── Shot count determined by content complexity (simple: 5-7, medium: 7-9, complex: 9-12)
-         ├── NEW v7.3: Shot Type, Use End Frame, Transition Description fields
-         └── NEW v7.3.3: Handshake Method v2 - Intelligent Reasoning verification
+         ├── Handshake Method compact verification (9 checks)
+         └── Pacing Distribution: MAX 20% prep, MIN 60% core action
     ↓
 Stage 2: CameraRigAgent (professional equipment specs)
     ↓
 Stage 3+4: Parallel Generation
          ├── SceneGeneratorAgent (use pre-defined scenes with background_people field)
-         │   └── Uses qwen-image-plus (阿里云通义万相) [v7.6]
-         └── FourViewAgent (multi-character four-views) [v7.7.1 RESTORED]
-              ├── For each character: front, left, right, back views (完整四视图)
-              ├── Each view generated separately, then composed horizontally
-              ├── All characters composed vertically into combined reference
-              └── Uses qwen-image-plus (阿里云通义万相) [v7.6]
+         │   └── Uses Gemini 3 Pro Image Preview 4K [v7.7.4]
+         └── FourViewAgent (multi-character four-views) [v7.7.5.1 ONE-SHOT]
+              ├── For each character: one-shot four-view sheet (front/left/right/back)
+              ├── Single API call per character (75% cost reduction vs v7.7.4)
+              ├── Better consistency (all views generated together)
+              └── Uses Gemini 3 Pro Image Preview 4K [v7.7.5.1]
     ↓
-Stage 5: CompleteFrameAgent [v7.7.3 ENHANCED - Intelligent Reference Selection]
+Stage 5: CompleteFrameAgent [v7.7.5.1 ENHANCED - Optimized Prompts]
          ├── Each shot uses its assigned scene_id to get correct scene reference
-         ├── Multi-character four-views used for consistency
-         ├── Uses qwen-image-edit-max (阿里云通义万相) [v7.7.3]
-         ├── **Intelligent Reference Image Selection** [v7.7.3 NEW]:
+         ├── Multi-character independent four-views for consistency
+         ├── Uses Gemini 3 Pro Image Preview 4K [v7.7.5.1]
+         ├── **Intelligent Reference Image Selection** [v7.7.3]:
          │   ├── Next shot's start frame can reference previous shot's end frame
          │   ├── Conditions: same scene + same characters + not first shot
          │   ├── Priority: previous end frame > character four-views > scene reference
@@ -65,7 +63,57 @@ Stage 6: VideoGeneratorAgent + VideoMergerAgent
 
 **IMPORTANT**: 工作流固定为写实+电影级风格，不再需要风格选择步骤。StyleDecisionAgent已被移除，风格在AgentContext初始化时自动设置。
 
-**v7.7.3 Key Features (Intelligent Reference Image Selection)** ⚠️ CURRENT:
+**v7.8 Key Features (Single-Stage Direct Storyboard Generation)** ⚠️ CURRENT:
+- **Single-Stage Architecture**: 合并 Stage 1a (FullScriptGenerator) + Stage 1b (BeatBreakdownGenerator) 为单阶段 DirectStoryboardGenerator
+  - 消除散文叙事导致的镜头分配偏置
+  - 单次 LLM 调用直接从主题生成场景定义 + 角色定义 + 分镜表格
+  - 使用 `<PLANNING>` block 替代散文叙事的思维链功能
+- **Compact Handshake Method**: 精简版 Handshake Method (~100 行，从 514 行精简)
+  - 保留所有 9 项检查（v7.3.4）
+  - 保留物理约束验证
+- **20-Column Shot Table**: 从 25 列精简到 20 列（移除 5 个废弃字段）
+  - 移除：Sound Design, Camera Start Offset, Movement Rhythm, Subject Camera Sync, Shot Type
+- **Shared Parser Module**: `script_parsers.py` 共享解析模块
+  - `parse_scene_definitions()` 和 `parse_character_definitions()` 供多个生成器共用
+- **Pacing Distribution Enforcement**: 强制镜头分配规则
+  - 准备/过渡: MAX 20% (1-2 shots)
+  - 核心动作: MIN 60%
+  - 开场+收尾: ~20%
+- **Backward Compatible**: 保留旧的 FullScriptAgent 和 BeatBreakdownAgent 代码，不删除
+
+**v7.7.5.1 Key Features (One-Shot Four-View + Prompt Optimization)**:
+- **One-Shot Four-View Generation**: 一次性生成四视图
+  - 单次 API 调用生成 front/left/right/back 四个角度
+  - 模型在一张图中同时生成所有视角，一致性更好
+  - 成本降低 75%（1次 API 调用 vs 4次）
+  - 提示词精简至 ~80 词（vs 旧版每视图 ~300 词）
+- **Prompt Optimization (Three-Layer Defense)**: 提示词三层防御
+  - 第一层：DirectStoryboardGenerator 数据源 — 确保 `characters_in_shot` 和 `environment` 包含完整信息
+  - 第二层：图像提示词结构 — `MUST INCLUDE` 强制元素 + `SCENE CONTEXT` 环境描述
+  - 第三层：安全网 — 从 scene_definition 自动补充关键元素
+- **Reference Image Guidance Softened**: 参考图指导柔化
+  - "MATCH exactly" → "Use as guidance"
+  - 防止 Gemini 过度拟合空场景参考图
+  - 文字指令优先级高于参考图
+
+**v7.7.4 Key Features (Independent Four-View Architecture)**:
+- **Independent Four-Views**: 每个角色的四视图保持独立，不再合并
+  - 充分利用多图传输能力（最多3张参考图）
+  - 更高的图像质量，保持原始分辨率
+  - 更灵活的参考图选择（按需传输角色四视图）
+- **Multi-Image Transmission**: 智能选择需要的参考图
+  - 根据 `characters_in_shot` 动态选择角色四视图
+  - 优先级系统：上一镜尾帧 > 角色四视图 > 场景参考
+  - 最多传输3张参考图（Gemini 3 Pro 限制）
+- **Storage Optimization**: 节省存储空间
+  - 不再生成合并的大图（节省2-4MB per video）
+  - 每个角色一张独立四视图
+- **Quality Improvement**: 图像质量提升
+  - 每个角色的四视图保持原始分辨率
+  - 不会因合并而压缩或损失细节
+  - 角色参考图独立，不会相互干扰
+
+**v7.7.3 Key Features (Intelligent Reference Image Selection)**:
 - **Previous End Frame Reference**: 下一镜首帧可以参考上一镜尾帧
   - 智能条件判断：同一场景 + 同样角色 + 非首镜 + 尾帧存在
   - 自动检测场景切换（`scene_id` 改变）和角色变化（`characters_in_shot` 改变）
@@ -116,7 +164,7 @@ Stage 6: VideoGeneratorAgent + VideoMergerAgent
   - 保留核心字段：subject, environment, duration, optical_rig, tri_axis_movement, narrative_intent, visual_description, start/end_frame_intention, start/end_subject_action, reference_anchor, use_end_frame, transition_description, characters_in_shot, has_subject_in_shot, director_note
 - **Fallback Mechanism**: 多级容错机制
   - LLM fallback链：GPT-5.2 → GPT-4o → DeepSeek
-  - 图像生成 fallback链：qwen-image-plus → DALL-E 3
+  - 图像生成 fallback链：Gemini 3 Pro Image Preview 4K → DALL-E 3
   - 视频生成 fallback链：Doubao SeeDance 1.5 Pro → Veo 3.1 Pro
   - 智能重试策略：指数退避、错误类型判断
 - **Quality Impact**: 简化数据模型不影响核心质量，移除的字段使用率低
@@ -139,11 +187,11 @@ Stage 6: VideoGeneratorAgent + VideoMergerAgent
   - Adaptive aspect ratio (16:9 or 9:16)
   - Audio generation enabled
   - No watermark
-- **qwen-image-plus Integration**: Replaced Nano-banana 2 4K with 阿里云通义万相
-  - Model: qwen-image-plus (阿里云 DashScope)
-  - 16:9 aspect ratio (1664x928)
-  - HD quality
-  - Prompt extend enabled for better quality
+- **Gemini 3 Pro Image Preview 4K Integration**: High-quality image generation
+  - Model: [A]gemini-3-pro-image-preview-4k
+  - 4K resolution (3840x2160 or adaptive based on aspect ratio)
+  - 16:9 aspect ratio for cinematic quality
+  - Prompt optimization modes: detailed, balanced, minimal
   - Comprehensive negative prompts for physical realism
 - **Flexible Total Duration**: Total video length = sum of all shot durations (not fixed)
 - **Cost Impact**: Minimal (duration selection is part of existing LLM calls)
@@ -252,9 +300,9 @@ Stage 6: VideoGeneratorAgent + VideoMergerAgent
 
 4. **CRAG Integration**: Corrective Retrieval-Augmented Generation enhances script quality through knowledge retrieval from `data/knowledge_base/`
 
-5. **Three-Phase Script Generation (v7.1)**:
-   - Phase 1a: Generate full narrative script + define scenes + define characters
-   - Phase 1b: Break down into 5-12 shots (dynamic), each assigned a scene_id
+5. **Single-Stage Direct Storyboard (v7.8)**:
+   - Single LLM call: `<PLANNING>` block → SCENE_DEFINITIONS → CHARACTER_DEFINITIONS → 20-column shot table
+   - Replaces two-phase approach (v7.1 Phase 1a + 1b) to eliminate narrative-driven shot allocation bias
 
 ### Critical Data Models (src/models.py)
 
@@ -264,8 +312,8 @@ Stage 6: VideoGeneratorAgent + VideoMergerAgent
   - Individual views composed horizontally per character
   - All characters composed vertically in combined reference
 - **SceneDefinition**: Scene definition with `scene_id`, `scene_name`, `location_type`, `description` (v6.3)
-- **FullScript**: Complete narrative script + `scene_definitions` + `character_definitions` list (Stage 1a output)
-- **Script**: Dynamic-shot structured script with `List[ShotData]` + `scene_definitions` + `character_definitions` (Stage 1b output, v7.1: 5-12 shots)
+- **FullScript**: Complete raw LLM output + `scene_definitions` + `character_definitions` list (DirectStoryboardGenerator output)
+- **Script**: Dynamic-shot structured script with `List[ShotData]` + `scene_definitions` + `character_definitions` (DirectStoryboardGenerator output, v7.1: 5-12 shots)
 - **ShotData**: 19 fields per shot (v7.7 simplified from 24) including **Scene ID**, Subject, Environment, Subject-Environment Relationship, **Duration** (4-12 seconds integer), Optical Rig, Tri-Axis Movement, Narrative Intent, Visual Description, Start Frame Intention, End Frame Intention, Start Subject Action, End Subject Action, Reference Anchor, Director's Note, Has Subject, **Use End Frame** (v7.3.4: always True), **Transition Description** (v7.3.4: mandatory for all shots), **Characters in Shot** (v7.5.2.2: for multi-character reference selection)
 - **FourView**: Four-view reference (front, left, right, back) for single subject consistency (legacy, replaced by MultiCharacterFourView)
 - **SceneReference**: Single scene reference with `scene_id`, `scene_name`, `image_path`
@@ -279,23 +327,25 @@ Stage 6: VideoGeneratorAgent + VideoMergerAgent
 - `BaseAgent`: Abstract base class for all Agents with automatic retry mechanism (v7.3.3)
 - `AgentContext`: Shared context for data and communication
 - `Orchestrator`: Coordinates Agent execution, handles confirmations and rollback
-- `video_agents.py`: All video generation Agents (StyleDecision, FullScript, BeatBreakdown, etc.)
+- `video_agents.py`: All video generation Agents (DirectStoryboard, CameraRig, SceneGenerator, FourView, CompleteFrame, VideoGenerator, VideoMerger, Review)
 - **Retry Mechanism** (v7.3.3): All Agents support automatic retry on failure
   - Default: 3 retries with 2s delay
   - Customizable per Agent: `max_retries`, `retry_delay`, `should_retry()`
   - Smart retry logic: can skip retry for non-retryable errors (e.g., content policy violations)
 
-**Multi-Character Generation** (`src/multi_character_generator/`) [v7.0 NEW, v7.7.1 RESTORED]:
-- `MultiCharacterFourViewGenerator`: Generates complete four-views for each character, composes combined reference
-  - v7.7.1: Restored full four-view generation (front, left, right, back)
-  - Each view generated separately with dedicated prompts
-  - Views composed horizontally per character
-  - All characters composed vertically in combined reference
-  - Ultra-realistic style enforcement for each view
+**Multi-Character Generation** (`src/multi_character_generator/`) [v7.0 NEW, v7.7.5.1 ONE-SHOT]:
+- `MultiCharacterFourViewGenerator`: One-shot four-view generation for each character
+  - v7.7.5.1: Single API call generates all 4 views in one image (front/left/right/back)
+  - 75% cost reduction (1 API call vs 4 per character)
+  - Better consistency (model generates all views together)
+  - ~80 word prompt (vs ~1200 words total in v7.7.1)
+  - Each character's four-view kept as independent image file
 
 **Script Generation** (`src/script_generator/`):
-- `FullScriptGenerator`: CRAG-enhanced narrative generation + scene definitions + character definitions (GPT-5.2)
-- `BeatBreakdownGenerator`: Breaks full script into 5-12 shots with 24-column table, assigns scene_id and pacing, includes Handshake Method v2 intelligent verification (v7.3.3)
+- `DirectStoryboardGenerator`: Single-stage CRAG-enhanced storyboard generation (v7.8, replaces FullScriptGenerator + BeatBreakdownGenerator)
+- `script_parsers.py`: Shared parsing module for scene/character definitions (v7.8)
+- `FullScriptGenerator`: CRAG-enhanced narrative generation (legacy, kept for backward compatibility)
+- `BeatBreakdownGenerator`: Shot breakdown from narrative (legacy, kept for backward compatibility)
 - `ScriptRetriever`: RAG retrieval from knowledge base
 
 **Style Management** (`src/core/style_manager.py`):
@@ -310,7 +360,7 @@ Stage 6: VideoGeneratorAgent + VideoMergerAgent
 - Generates detailed subject descriptions
 
 **Generation Modules** (v6.3 Active):
-- `SceneGenerator`: Scene-first generation - uses pre-defined `scene_definitions` from Stage 1a, falls back to environment analysis if not available
+- `SceneGenerator`: Scene-first generation - uses pre-defined `scene_definitions` from DirectStoryboardGenerator, falls back to environment analysis if not available
 - `FourViewGenerator`: Four-view reference for subjects (front, left, right, back) [Deprecated, replaced by MultiCharacterFourViewGenerator]
 - `CompleteFrameGenerator`: Direct generation of complete frames (subject + background together), uses `shot.scene_id` to select correct scene reference
   - v7.7.3: Intelligent reference image selection with previous end frame support
@@ -379,11 +429,11 @@ python -m compileall src
 ## Configuration Management
 
 ### API Configuration (config/config.yaml)
-- **Multi-source support**: OpenAI, Google, DeepSeek, Local, DashScope (阿里云), Volcengine (火山引擎)
+- **Multi-source support**: OpenAI, Google, DeepSeek, Local, Gemini (via mmw.ink), Volcengine (火山引擎)
 - **Module-specific models**: Each module can use different models
 - **Text generation**: GPT-5.2 for all text tasks (script, analysis, selection)
-- **Image generation**: qwen-image-plus (阿里云通义万相, 1664x928 16:9, HD quality)
-- **Image editing**: qwen-image-edit-max (阿里云通义万相, for reference-based generation)
+- **Image generation**: Gemini 3 Pro Image Preview 4K (4K resolution, 16:9 aspect ratio)
+- **Image editing**: Gemini 3 Pro Image Preview 4K (for reference-based generation)
 - **Video generation**: Doubao SeeDance 1.5 Pro (火山引擎豆包, 4-12s duration, adaptive ratio)
 
 ### Environment Variables (.env)
@@ -391,8 +441,8 @@ python -m compileall src
 OPENAI_API_KEY=your_key
 GOOGLE_API_KEY=your_key
 DEEPSEEK_API_KEY=your_key
-DASHSCOPE_API_KEY=your_key  # 阿里云 DashScope API Key
-ARK_API_KEY=your_key         # 火山引擎 ARK API Key
+GEMINI_API_KEY=your_key      # Gemini API Key (via mmw.ink)
+ARK_API_KEY=your_key          # 火山引擎 ARK API Key
 ```
 
 ### Prompt Management (config/prompts.yaml)
@@ -403,9 +453,9 @@ ARK_API_KEY=your_key         # 火山引擎 ARK API Key
 ## Critical Implementation Rules
 
 ### 1. Data Flow Integrity
-- **Stage 1b → Stage 5**: Use all 20 ShotData fields
+- **DirectStoryboardGenerator → Stage 5**: Use all 20 ShotData fields
 - **Stage 5**: Complete frames use Subject, Environment, Subject-Environment Relationship, Four-View reference, Scene Reference
-- **Stage 6**: Video generation uses complete frames + Narrative Intent, Tri-Axis Movement, Anti-Posed parameters
+- **Stage 6**: Video generation uses complete frames + Narrative Intent, Tri-Axis Movement
 
 ### 2. Style Consistency (v7.3.4)
 - **Fixed Style**: Workflow is hardcoded to photorealistic + cinematic style
@@ -415,23 +465,7 @@ ARK_API_KEY=your_key         # 火山引擎 ARK API Key
 - All generators must respect style enforcement text
 - Character reference overrides all other style instructions if present
 
-### 3. Anti-Posed System (v6.1)
-Solves AI video "posed/staged feeling" through three mechanisms:
-
-| Field | Purpose | Required For |
-|-------|---------|--------------|
-| `camera_start_offset` | Imperfect framing at start | ALL shots |
-| `movement_rhythm` | Organic speed variations | ALL shots |
-| `subject_camera_sync` | Subject acts first, camera follows | Shots with subject only |
-
-**Format Examples**:
-- Camera Offset: `"10% left of subject + 5% above + 3° dutch"`
-- Movement Rhythm: `"Slow drift → acceleration → micro-pause before settling"`
-- Subject Camera Sync: `"Subject turns head 0.3s → Camera pans to follow"` (or `"N/A"` for no subject)
-
-**Principles**: Imperfect start, organic rhythm, subject leads camera, reactive discovery.
-
-### 4. Workflow Design Decisions (v6.1)
+### 3. Workflow Design Decisions (v6.1)
 This workflow is specifically designed for:
 - **Style**: Photorealistic only (anime/other styles require separate workflows)
 - **Subject**: Must have a main subject (no pure environment videos)
@@ -442,26 +476,26 @@ the model would regenerate rather than properly composite. Direct generation pro
 
 **Terminology**: Use "主体帧" (subject frame) not "人物帧" (character frame) - subjects can be people, animals, creatures, robots, etc.
 
-### 5. Subject & Environment First (v3.6 Architecture)
+### 4. Subject & Environment First (v3.6 Architecture)
 - Every shot must define Subject and Environment before other parameters
 - All downstream parameters (camera movement, narrative intent) build on this foundation
 - Subject: Type, state, position, appearance
 - Environment: Location type, name, mood, details, evolution
 
-### 6. CRAG Integration
+### 5. CRAG Integration
 - Script generation uses knowledge retrieval from `data/knowledge_base/`
 - Query rewriting for better retrieval
 - Quality evaluation of retrieved documents
 - Optional web search fallback
 
-### 7. Error Handling
+### 6. Error Handling
 - Retry mechanisms with exponential backoff
 - Graceful degradation (CRAG → basic generation)
 - Automatic fallbacks (moviepy → ffmpeg)
 - Content filtering for sensitive words
 - **Agent Retry** (v7.3.3): All Agents automatically retry on failure (default 3 times)
 
-### 8. File Organization
+### 7. File Organization
 ```
 outputs/
 ├── scripts/          # Generated scripts
@@ -555,8 +589,8 @@ shot_generation:
 - Do not commit test files to repository
 
 ### Common Issues
-1. **Script parsing fails**: Check Markdown table format in Stage 1b output (now 19 columns, v7.7 simplified from 24)
-2. **Scene mismatch**: Verify scene_definitions are parsed correctly in Stage 1a
+1. **Script parsing fails**: Check Markdown table format in DirectStoryboardGenerator output (20 columns)
+2. **Scene mismatch**: Verify scene_definitions are parsed correctly by `parse_scene_definitions()` in `script_parsers.py`
 3. **Style inconsistency**: Verify StyleManager is used in all generators
 4. **Video generation timeout**: Check retry configuration in config.yaml
 5. **Missing character views**: Verify subject analysis detected a main subject
@@ -569,7 +603,62 @@ shot_generation:
 
 ## Version History Context
 
-- **v7.7.3** (Current): Intelligent Reference Image Selection - Previous End Frame Support
+- **v7.8** (Current): Single-Stage Direct Storyboard Generation
+  - **Single-Stage Architecture**: 合并 FullScriptGenerator + BeatBreakdownGenerator 为 DirectStoryboardGenerator
+  - **`<PLANNING>` Block**: 替代散文叙事的思维链，消除镜头分配偏置
+  - **20-Column Shot Table**: 移除 5 个废弃字段（sound_design, camera_start_offset, movement_rhythm, subject_camera_sync, shot_type）
+  - **Shared Parser Module**: `script_parsers.py` 共享解析模块消除代码重复
+  - **Compact Handshake Method**: 精简到 ~100 行，保留全部 9 项检查
+  - **Code Changes**:
+    - `src/script_generator/direct_storyboard_generator.py` — 新建单阶段生成器
+    - `src/script_generator/script_parsers.py` — 新建共享解析模块
+    - `src/agents/video_agents.py` — 新增 DirectStoryboardAgent，更新下游依赖
+    - `src/agents/__init__.py` — 更新 pipeline 定义
+  - **Backward Compatible**: 保留旧的 FullScriptAgent 和 BeatBreakdownAgent
+- **v7.7.5.1** (Previous): One-Shot Four-View + Prompt Optimization
+  - **One-Shot Four-View Generation**: 一次性四视图生成
+    - 单次 API 调用生成 front/left/right/back 四个角度（vs v7.7.4 的 4 次调用）
+    - 模型在一张图中同时生成所有视角，角色一致性更好
+    - 成本降低 75%（每角色 1 次 API 调用 vs 4 次）
+    - 提示词精简至 ~80 词（vs 旧版每视图 ~300 词，共 ~1200 词）
+    - 删除旧方法：_build_single_view_prompt, _compose_four_views, _compose_all_four_views 等
+    - 移除未使用的 PIL Image 和 io 导入
+  - **Prompt Three-Layer Defense**: 提示词三层防御系统
+    - 第一层：Stage 1b 数据源 — `characters_in_shot` 和 `environment` 包含完整信息
+    - 第二层：图像提示词结构 — `MUST INCLUDE` 强制元素 + `SCENE CONTEXT` 环境描述
+    - 第三层：安全网 — 从 scene_definition 自动补充关键元素（如观众、背景人物）
+  - **Reference Image Guidance Softened**: 参考图指导柔化
+    - End frame prompt: "MATCH exactly" → "Use as guidance"
+    - 防止 Gemini 过度拟合空场景参考图
+    - 文字指令优先级高于参考图
+  - **Code Changes**:
+    - `src/multi_character_generator/generator.py` — 重写为一次性四视图生成
+    - `src/complete_frame_generator/generator.py` — 提示词三层防御 + 参考图指导柔化
+  - **Backward Compatible**: 完全向后兼容
+    - MultiCharacterFourView 数据模型不变
+    - individual_four_views dict 结构不变
+    - CompleteFrameGenerator 的参考图选择逻辑不变
+- **v7.7.4** (Previous): Independent Four-View Architecture
+  - **Independent Four-Views**: 每个角色的四视图保持独立，不再合并
+    - 充分利用多图传输能力（最多3张参考图）
+    - 更高的图像质量，保持原始分辨率
+    - 更灵活的参考图选择（按需传输角色四视图）
+  - **Multi-Image Transmission**: 智能选择需要的参考图
+    - 根据 `characters_in_shot` 动态选择角色四视图
+    - 优先级系统：上一镜尾帧 > 角色四视图 > 场景参考
+    - 最多传输3张参考图（Gemini 3 Pro 限制）
+  - **Storage Optimization**: 节省存储空间
+    - 不再生成合并的大图（节省2-4MB per video）
+    - 每个角色一张独立四视图
+  - **Quality Improvement**: 图像质量提升
+    - 每个角色的四视图保持原始分辨率
+    - 不会因合并而压缩或损失细节
+  - **Model Update**: 更新图像生成模型
+    - 从 qwen-image-plus 切换到 Gemini 3 Pro Image Preview 4K
+    - 4K 分辨率，更高的图像质量
+  - **Code Changes**: 修改 MultiCharacterFourViewGenerator 和 CompleteFrameGenerator
+  - **Documentation**: 创建 docs/v7.7.4_changelog.md
+- **v7.7.3** (Previous): Intelligent Reference Image Selection - Previous End Frame Support
   - **Previous End Frame Reference**: 下一镜首帧可以参考上一镜尾帧
     - 智能条件判断：同一场景 + 同样角色 + 非首镜 + 尾帧存在
     - 自动检测场景切换和角色变化，避免错误参考
@@ -577,7 +666,7 @@ shot_generation:
     - 优先级1：上一镜尾帧（最强连续性）
     - 优先级2：角色四视图（角色一致性）
     - 优先级3：场景参考图（环境一致性）
-    - qwen-image-edit-max 最多支持3张参考图
+    - Gemini 3 Pro 最多支持3张参考图
   - **Zero Cost Improvement**: 零成本提升
     - 不增加图像生成数量，只改变参考图选择
     - 连续性提升20-30%
@@ -639,7 +728,7 @@ shot_generation:
     - 保留核心字段：所有高频使用字段
   - **Fallback Mechanism**: 多级容错机制
     - LLM fallback链：GPT-5.2 → GPT-4o → DeepSeek
-    - 图像生成 fallback链：qwen-image-plus → DALL-E 3
+    - 图像生成 fallback链：Gemini 3 Pro Image Preview 4K → DALL-E 3
     - 视频生成 fallback链：Doubao SeeDance 1.5 Pro → Veo 3.1 Pro
     - 智能重试策略：指数退避、错误类型判断
   - **Quality Impact**: 简化数据模型不影响核心质量，移除的字段使用率低
@@ -654,10 +743,11 @@ shot_generation:
     - Supports 4-12 second duration range
     - Adaptive aspect ratio (16:9 or 9:16)
     - Audio generation enabled
-  - **qwen-image-plus**: Replaced Nano-banana 2 4K for image generation
-    - Model: qwen-image-plus (阿里云通义万相)
-    - 16:9 aspect ratio (1664x928), HD quality
-    - Prompt extend enabled
+  - **Gemini 3 Pro Image Preview 4K**: High-quality image generation
+    - Model: [A]gemini-3-pro-image-preview-4k
+    - 4K resolution (3840x2160 or adaptive)
+    - 16:9 aspect ratio, HD quality
+    - Prompt optimization modes available
   - **Flexible Total Duration**: Total video length = sum of all shot durations
   - **Configuration**: Added min_duration, max_duration, default_duration to config.yaml
   - **Quality Gains**: Better rhythm control, more natural pacing, improved narrative flow

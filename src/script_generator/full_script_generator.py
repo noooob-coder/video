@@ -210,6 +210,16 @@ CORE PRINCIPLES:
 3. Use DOCUMENTARY STYLE - objective, simple, realistic
 4. NO forced drama, conflicts, or problem-solving narratives
 5. NATURAL PROGRESSION from beginning to end
+6. PROFESSION-PROP LOGIC - Match props/instruments to the character's ACTUAL profession:
+   - Pianist → grand piano (stationary instrument, NOT portable). Pianist does NOT carry violin/guitar/instrument case
+   - Violinist → violin + case, Guitarist → guitar + case
+   - Chef → kitchen tools, NOT lab equipment
+   - Doctor → stethoscope, NOT wrench
+   - If unsure about profession-specific props, describe the character WITHOUT props rather than with wrong ones
+7. EFFICIENT STORYTELLING - Focus on the CORE ACTION, not excessive preparation:
+   - If the theme is "pianist performing", start AT or NEAR the venue, not far away
+   - Minimize travel/transition scenes (max 1 shot for arrival)
+   - Dedicate most of the narrative to the main event/action
 
 YOUR TASK:
 Generate a complete, coherent narrative script that:
@@ -916,202 +926,6 @@ First output the SCENE_DEFINITIONS block, then CHARACTER_DEFINITIONS block, then
             print(f"    ✓ 已创建默认场景，描述: {default_description[:50]}...")
 
         print(f"  ✅ 场景定义解析完成，共 {len(scene_definitions)} 个场景")
-        return scene_definitions
-        """
-        从剧本内容中解析场景定义 (v7.5 支持智能背景元素)
-
-        Args:
-            script_content: 完整剧本内容
-
-        Returns:
-            List[SceneDefinition]: 场景定义列表
-        """
-        from src.models import BackgroundElement, ElementImportance, ConsistencyLevel, ElementState
-        import json
-
-        scene_definitions = []
-
-        # 尝试提取场景定义块
-        scene_block_pattern = r'===SCENE_DEFINITIONS===(.*?)===END_SCENES==='
-        match = re.search(scene_block_pattern, script_content, re.DOTALL | re.IGNORECASE)
-
-        if match:
-            scene_block = match.group(1).strip()
-
-            # v7.5: 按场景分割（每个场景以 SCENE_ 开头）
-            scene_pattern = r'SCENE_([A-Z]+):\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+?)(?=\nSCENE_|$)'
-            scene_matches = re.finditer(scene_pattern, scene_block, re.DOTALL | re.IGNORECASE)
-
-            for scene_match in scene_matches:
-                scene_id = f"scene_{scene_match.group(1).lower()}"
-                scene_name = scene_match.group(2).strip()
-                location_type = scene_match.group(3).strip().lower()
-                rest_content = scene_match.group(4).strip()
-
-                # 解析描述
-                description_lines = []
-                scene_identity = ""
-                narrative_role = ""
-                background_elements = []
-                background_people = "NONE"  # BUG FIX #3: 初始化 background_people 变量
-
-                # 分行处理
-                lines = rest_content.split('\n')
-                current_section = "description"
-                json_buffer = []
-                in_json = False
-
-                for line in lines:
-                    line_stripped = line.strip()
-
-                    if line_stripped.startswith('SCENE_IDENTITY:'):
-                        current_section = "identity"
-                        scene_identity = line_stripped.replace('SCENE_IDENTITY:', '').strip()
-                    elif line_stripped.startswith('NARRATIVE_ROLE:'):
-                        current_section = "role"
-                        narrative_role = line_stripped.replace('NARRATIVE_ROLE:', '').strip()
-                    elif line_stripped.startswith('BACKGROUND_ELEMENTS:'):
-                        current_section = "elements"
-                        in_json = False
-                    elif current_section == "elements":
-                        if line_stripped.startswith('['):
-                            in_json = True
-                            json_buffer = [line_stripped]
-                        elif in_json:
-                            json_buffer.append(line_stripped)
-                            if line_stripped.endswith(']'):
-                                # 尝试解析 JSON
-                                try:
-                                    json_text = '\n'.join(json_buffer)
-                                    elements_data = json.loads(json_text)
-
-                                    for elem_data in elements_data:
-                                        # BUG FIX #1: 添加枚举值转换的异常处理和大小写转换
-                                        try:
-                                            importance_str = str(elem_data.get('importance', 'medium')).lower()
-                                            importance = ElementImportance(importance_str)
-                                        except (ValueError, AttributeError) as e:
-                                            print(f"    ⚠️ 无效的 importance 值: {elem_data.get('importance')}, 使用默认值 'medium'")
-                                            importance = ElementImportance.MEDIUM
-
-                                        try:
-                                            consistency_str = str(elem_data.get('consistency', 'should-match')).lower()
-                                            consistency = ConsistencyLevel(consistency_str)
-                                        except (ValueError, AttributeError) as e:
-                                            print(f"    ⚠️ 无效的 consistency 值: {elem_data.get('consistency')}, 使用默认值 'should-match'")
-                                            consistency = ConsistencyLevel.SHOULD_MATCH
-
-                                        try:
-                                            state_type_str = str(elem_data.get('state_type', 'static')).lower()
-                                            state_type = ElementState(state_type_str)
-                                        except (ValueError, AttributeError) as e:
-                                            print(f"    ⚠️ 无效的 state_type 值: {elem_data.get('state_type')}, 使用默认值 'static'")
-                                            state_type = ElementState.STATIC
-
-                                        # BUG FIX #4: 验证 state_changes 字典格式
-                                        state_changes_raw = elem_data.get('state_changes')
-                                        state_changes = None
-                                        if state_changes_raw:
-                                            if isinstance(state_changes_raw, dict):
-                                                # 验证所有值都是字符串
-                                                if all(isinstance(v, str) for v in state_changes_raw.values()):
-                                                    state_changes = state_changes_raw
-                                                else:
-                                                    print(f"    ⚠️ state_changes 包含非字符串值，已忽略: {elem_data.get('element_id')}")
-                                            else:
-                                                print(f"    ⚠️ state_changes 不是字典类型，已忽略: {elem_data.get('element_id')}")
-
-                                        element = BackgroundElement(
-                                            element_id=elem_data.get('element_id', ''),
-                                            category=elem_data.get('category', ''),
-                                            description=elem_data.get('description', ''),
-                                            importance=importance,
-                                            consistency=consistency,
-                                            state_type=state_type,
-                                            state_changes=state_changes,
-                                            spatial_info=elem_data.get('spatial_info'),
-                                            reasoning=elem_data.get('reasoning', '')
-                                        )
-                                        background_elements.append(element)
-
-                                    print(f"    ✓ 解析到 {len(background_elements)} 个智能背景元素")
-
-                                    # 输出 CRITICAL 元素
-                                    critical_elements = [e for e in background_elements if e.importance == ElementImportance.CRITICAL]
-                                    if critical_elements:
-                                        print(f"    ⚠️ CRITICAL 元素 ({len(critical_elements)}):")
-                                        for elem in critical_elements:
-                                            print(f"       - {elem.category}: {elem.description[:50]}...")
-
-                                except (json.JSONDecodeError, ValueError, KeyError, TypeError) as e:
-                                    # BUG FIX #2: 完善异常处理，添加降级逻辑
-                                    print(f"    ❌ 解析 BACKGROUND_ELEMENTS JSON 失败: {e}")
-                                    print(f"    JSON 内容: {json_text[:200]}...")
-
-                                    # BUG FIX #5: 降级逻辑 - 从 background_people 创建默认元素
-                                    if background_people and background_people != 'NONE':
-                                        print(f"    ⚠️ 降级到 background_people 字段: {background_people[:50]}...")
-                                        background_elements.append(BackgroundElement(
-                                            element_id="background_people_001",
-                                            category="people",
-                                            description=background_people,
-                                            importance=ElementImportance.CRITICAL,
-                                            consistency=ConsistencyLevel.MUST_MATCH,
-                                            state_type=ElementState.STATIC,
-                                            reasoning="Fallback from deprecated background_people field due to JSON parse error"
-                                        ))
-                                        print(f"    ✓ 已从 background_people 创建默认元素")
-
-                                in_json = False
-                                json_buffer = []
-                    elif current_section == "description":
-                        if line_stripped and not line_stripped.startswith('SCENE_'):
-                            description_lines.append(line_stripped)
-
-                description = ' '.join(description_lines) if description_lines else rest_content.split('\n')[0]
-
-                # 创建场景定义
-                scene_def = SceneDefinition(
-                    scene_id=scene_id,
-                    scene_name=scene_name,
-                    location_type=location_type,
-                    description=description,
-                    scene_identity=scene_identity,
-                    narrative_role=narrative_role,
-                    background_elements=background_elements
-                )
-
-                scene_definitions.append(scene_def)
-                print(f"    解析场景: {scene_id} - {scene_name}")
-                if scene_identity:
-                    print(f"      身份: {scene_identity}")
-                if background_elements:
-                    print(f"      背景元素: {len(background_elements)} 个")
-
-        # 如果没有解析到场景，创建默认场景
-        if not scene_definitions:
-            print("  ⚠️ 未能解析场景定义，将创建默认场景")
-            # 尝试从剧本内容中提取基本信息
-            default_description = "Default scene for the story"
-            # 尝试从剧本中提取第一段作为描述
-            lines = script_content.split('\n')
-            for line in lines:
-                line = line.strip()
-                if line and not line.startswith('===') and not line.startswith('SCENE_') and not line.startswith('CHAR_'):
-                    if len(line) > 20:  # 确保是有意义的描述
-                        default_description = line[:200]  # 限制长度
-                        break
-
-            scene_definitions.append(SceneDefinition(
-                scene_id="scene_default",
-                scene_name="Default Scene",
-                location_type="general",
-                description=default_description,
-                scene_identity="General scene",
-                narrative_role="Main story location"
-            ))
-            print(f"    ✓ 已创建默认场景，描述: {default_description[:50]}...")
-
         return scene_definitions
 
     def _parse_character_definitions(self, script_content: str) -> List[CharacterDefinition]:

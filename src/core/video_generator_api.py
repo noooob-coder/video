@@ -84,9 +84,19 @@ class VideoGeneratorAPI:
         Returns:
             生成的视频文件路径
         """
+        # 如果是火山引擎豆包，降级为单帧生成（豆包不支持首尾帧约束）
+        if self.provider == 'doubao':
+            print(f"    [INFO] Doubao SeeDance 不支持首尾帧约束，降级为单帧模式（使用首帧）")
+            return self.doubao_generator.generate_from_image(
+                image_path=from_image_path,
+                prompt=prompt,
+                output_path=output_path,
+                duration=duration
+            )
+
         if duration is None:
             duration = self.duration
-        
+
         # 读取并压缩两张图像
         from PIL import Image
         import io
@@ -351,6 +361,7 @@ class VideoGeneratorAPI:
         
         # 发送请求
         max_retries = 3
+        result = None
         for attempt in range(max_retries):
             try:
                 print(f"    尝试 {attempt + 1}/{max_retries}...")
@@ -383,7 +394,7 @@ class VideoGeneratorAPI:
                     result = response.json()
                     print(f"    响应内容: {result}")
                     break
-                    
+
             except (httpx.TimeoutException, httpx.ConnectError) as e:
                 print(f"    尝试 {attempt + 1}/{max_retries} 失败: {e}")
                 if attempt == max_retries - 1:
@@ -440,6 +451,7 @@ class VideoGeneratorAPI:
 
         # 发送请求
         max_retries = 3
+        result = None
         for attempt in range(max_retries):
             try:
                 print(f"    尝试 {attempt + 1}/{max_retries}...")
@@ -461,7 +473,7 @@ class VideoGeneratorAPI:
                     result = response.json()
                     print(f"    响应内容: {result}")
                     break
-                    
+
             except (httpx.TimeoutException, httpx.ConnectError) as e:
                 print(f"    尝试 {attempt + 1}/{max_retries} 失败: {e}")
                 if attempt == max_retries - 1:
@@ -778,5 +790,3 @@ class VideoGeneratorAPI:
         print(f"    [转换] 最终尺寸: {target_width}x{target_height} (16:9)")
 
         return img_resized
-        print(f"    [OK] Video saved: {output_path}")
-        return output_path

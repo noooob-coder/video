@@ -227,21 +227,21 @@ modules:
     max_tokens: 800
 
 # ===========================================
-# 图像生成配置 (文生图) - 阿里云 qwen-image-plus
+# 图像生成配置 (文生图) - Gemini 3 Pro Image Preview 4K
 # 用于: 三视图、情绪板图像、分镜图、关键帧
 # ===========================================
 image_generation:
-  provider: "dashscope"  # 使用阿里云 DashScope
-  base_url: "https://dashscope.aliyuncs.com/api/v1"
-  api_key_env: "DASHSCOPE_API_KEY"
-  model: "qwen-image-plus"  # 使用 qwen-image-plus 模型
-  image_size: [1664, 928]  # 16:9 横向格式，匹配视频宽高比
-  quality: "hd"
+  provider: "gemini"  # 使用 Gemini API
+  base_url: "https://api.mmw.ink"
+  api_key_env: "GEMINI_API_KEY"
+  model: "[A]gemini-3-pro-image-preview"  # 使用 Gemini 3 Pro Image Preview 模型
+  image_size: "1K"  # 图像尺寸: "1K", "2K", "4K"
+  aspect_ratio: "16:9"  # 宽高比: "16:9", "9:16", "1:1", "4:3", "3:4"
   timeout: 600  # 10分钟超时
 
-  # 特殊用途的尺寸配置（统一使用 16:9）
-  character_view_size: [1664, 928]  # 角色四视图使用 16:9
-  mood_board_size: [1664, 928]      # 情绪板使用 16:9
+  # 特殊用途的尺寸配置
+  character_view_size: "1K"  # 角色四视图
+  mood_board_size: "1K"      # 情绪板
 
   # Prompt优化配置
   prompt_mode: "balanced"  # "detailed" (完整版), "balanced" (推荐, 减少50%), "minimal" (最小版, 减少70%)
@@ -249,27 +249,18 @@ image_generation:
   # minimal模式: 极简版本，适合简单场景或API限制严格的情况
   # detailed模式: 完整详细版本，适合复杂场景需要精确控制
 
-  # qwen-image-plus 特有参数
-  prompt_extend: true  # 是否开启prompt智能改写功能
-  watermark: false  # 是否添加水印
-  negative_prompt: "anime, manga, cartoon, animated, illustration, drawing, sketch, comic, cel shaded, 2d animation, japanese animation style, stylized, non-photorealistic, painted, artistic rendering, flat colors, outlined, comic book style, graphic novel, hand drawn, digital art, concept art, fantasy art, semi-realistic, unrealistic proportions, exaggerated features, large eyes, small nose, pointed chin, colorful hair, unnatural hair colors, anime face, manga style, chibi, kawaii, otaku aesthetic, blurry, low quality, distorted, deformed, ugly, bad anatomy, extra fingers, missing fingers, extra limbs, missing limbs, twisted limbs, malformed hands, fused fingers, too many fingers, long neck, mutated hands, poorly drawn hands, poorly drawn face, mutation, bad proportions, gross proportions, floating objects, levitating, defying gravity, impossible physics, wrong shadows, inconsistent lighting, unnatural pose, broken joints, dislocated limbs, extra body parts, missing body parts, asymmetric face, crooked eyes, double image, ghosting, blurry edges, cutout appearance, pasted look, amateur, unprofessional, 3d render, text, watermark, signature, logo, brand name, copyright"  # 反向提示词 - 强力限制动漫风格和物理错误
-
 # ===========================================
-# 图生图配置 - 阿里云 qwen-image-edit-max
+# 图生图配置 - Gemini 3 Pro Image Preview 4K
 # 用于: 基于参考图生成新图像
 # ===========================================
 image_edit:
-  provider: "dashscope"  # 使用阿里云 DashScope
-  base_url: "https://dashscope.aliyuncs.com/api/v1"
-  api_key_env: "DASHSCOPE_API_KEY"
-  model: "qwen-image-edit-max"  # 使用 qwen-image-edit-max 模型
+  provider: "gemini"  # 使用 Gemini API
+  base_url: "https://api.mmw.ink"
+  api_key_env: "GEMINI_API_KEY"
+  model: "[A]gemini-3-pro-image-preview"  # 使用 Gemini 3 Pro Image Preview 模型
+  image_size: "1K"  # 图像尺寸: "1K", "2K", "4K"
+  aspect_ratio: "16:9"  # 宽高比: "16:9", "9:16", "1:1", "4:3", "3:4"
   timeout: 600  # 10分钟超时
-
-  # qwen-image-edit-max 特有参数
-  prompt_extend: true  # 是否开启prompt智能改写功能
-  watermark: false  # 是否添加水印
-  negative_prompt: "anime, manga, cartoon, animated, illustration, drawing, sketch, comic, cel shaded, 2d animation, japanese animation style, stylized, non-photorealistic, painted, artistic rendering, flat colors, outlined, comic book style, graphic novel, hand drawn, digital art, concept art, fantasy art, semi-realistic, unrealistic proportions, exaggerated features, large eyes, small nose, pointed chin, colorful hair, unnatural hair colors, anime face, manga style, chibi, kawaii, otaku aesthetic, blurry, low quality, distorted, deformed, ugly, bad anatomy, extra fingers, missing fingers, extra limbs, missing limbs, twisted limbs, malformed hands, fused fingers, too many fingers, mutation, bad proportions, floating objects, defying gravity, impossible physics, wrong shadows, inconsistent lighting, unnatural pose, broken joints, extra body parts, missing body parts, asymmetric face, different style, inconsistent appearance, different clothing, different hair, different face, changed features, ghosting, double image, blurry edges, cutout appearance, amateur, 3d render, text, watermark, signature"  # 反向提示词 - 强力限制动漫风格，并确保与参考图一致
-  n: 1  # 输出图像数量（1-6）
 
 # ===========================================
 # 视频生成配置 (图生视频) - 火山引擎豆包 SeeDance 1.5 Pro

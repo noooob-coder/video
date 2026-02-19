@@ -46,8 +46,7 @@ def print_pipeline_info():
     info = """
 📋 执行流水线 (写实+电影级风格):
 
-   Stage 1a: FullScriptAgent        - 完整剧本生成 (CRAG) [确认点]
-   Stage 1b: BeatBreakdownAgent     - 节拍拆解 (5-12镜头) [确认点]
+   Stage 1: DirectStoryboardAgent   - 直接分镜生成 (v7.8 单阶段) [确认点]
    Stage 2: CameraRigAgent          - 摄影器材选择
    Stage 3: SceneGeneratorAgent     - 场景参考图 ─┐
    Stage 4: FourViewAgent           - 角色正面图生成 ─┴─ 并行 (多角色)

@@ -218,7 +218,9 @@ class SmartScriptParser(IScriptParser):
         
         for idx, line in enumerate(lines):
             line_stripped = line.strip()
-            if '|' in line_stripped and ('No.' in line_stripped or 'Subject' in line_stripped):
+            if '|' in line_stripped and (
+                'No.' in line_stripped or 'Shot #' in line_stripped or 'Shot' in line_stripped
+            ) and ('Subject' in line_stripped or 'Scene' in line_stripped):
                 header_line = line_stripped
                 header_line_num = idx
                 print(f"      [DEBUG] 找到表头 (第{idx}行)")
@@ -227,15 +229,22 @@ class SmartScriptParser(IScriptParser):
                 columns = [col for col in columns if col]
                 print(f"      [DEBUG] 表头列数: {len(columns)}")
                 print(f"      [DEBUG] 表头: {columns}")
-                
+
                 for col_idx, col in enumerate(columns):
-                    if 'No.' in col:
+                    col_lower = col.lower()
+                    if 'no.' in col_lower or (col_lower.startswith('shot') and '#' in col_lower):
                         header_indices['no'] = col_idx
-                    elif 'Visual Description' in col:
+                    elif 'visual description' in col_lower or ('visual' in col_lower and 'desc' in col_lower):
                         header_indices['visual'] = col_idx
-                    elif 'Narrative Intent' in col:
+                    elif 'narrative intent' in col_lower or 'narrative' in col_lower:
                         header_indices['narrative'] = col_idx
-                
+                    elif ('emotion' in col_lower or 'intent' in col_lower) and 'frame' not in col_lower:
+                        header_indices['narrative'] = col_idx
+                    elif 'action' in col_lower and 'camera' not in col_lower:
+                        header_indices['visual'] = header_indices.get('visual', col_idx)
+                    elif 'composition' in col_lower:
+                        header_indices['visual'] = header_indices.get('visual', col_idx)
+
                 print(f"      [DEBUG] 列索引: {header_indices}")
                 break
         
@@ -345,8 +354,11 @@ class SmartScriptParser(IScriptParser):
 
         for idx, line in enumerate(lines):
             line_stripped = line.strip()
-            # 找到第一个包含 No. 和 Subject 的表头行（跳过重复的表头）
-            if '|' in line_stripped and 'No.' in line_stripped and 'Subject' in line_stripped:
+            # 找到第一个包含表头关键词的行（支持多种变体）
+            if '|' in line_stripped and (
+                ('No.' in line_stripped or 'Shot #' in line_stripped or 'Shot' in line_stripped)
+                and ('Subject' in line_stripped or 'Scene' in line_stripped)
+            ):
                 # 检查下一行是否是分隔符行
                 if idx + 1 < len(lines) and '|---' in lines[idx + 1]:
                     header_line = line_stripped
@@ -359,63 +371,87 @@ class SmartScriptParser(IScriptParser):
                     print(f"      [DEBUG] 表头列数: {len(columns)}")
 
                     for col_idx, col in enumerate(columns):
-                        col_lower = col.lower()
-                        if 'no.' in col_lower or col_lower == 'no':
+                        col_lower = col.lower().strip()
+                        # No. / Shot #
+                        if col_lower in ('no.', 'no', 'shot #', '#'):
                             header_indices['no'] = col_idx
-                        # v6.3 新增：Scene ID 列
-                        elif 'scene' in col_lower and 'id' in col_lower:
+                        # Scene ID
+                        elif 'scene' in col_lower and ('id' in col_lower or col_lower == 'scene id'):
                             header_indices['scene_id'] = col_idx
-                        elif 'subject' in col_lower and 'relationship' not in col_lower and 'environment' not in col_lower and 'action' not in col_lower:
+                        # Subject (排除 relationship/environment/action)
+                        elif col_lower == 'subject' or ('subject' in col_lower and 'relationship' not in col_lower and 'environment' not in col_lower and 'action' not in col_lower and 'camera' not in col_lower):
                             header_indices['subject'] = col_idx
+                        # Environment
                         elif 'environment' in col_lower and 'relationship' not in col_lower and 'subject' not in col_lower:
                             header_indices['environment'] = col_idx
+                        # Subject-Environment Relationship
                         elif 'subject-environment' in col_lower or ('relationship' in col_lower and ('subject' in col_lower or 'environment' in col_lower)):
                             header_indices['relationship'] = col_idx
+                        # Duration
                         elif 'duration' in col_lower:
                             header_indices['duration'] = col_idx
-                        elif 'optical' in col_lower or ('rig' in col_lower and 'tri' not in col_lower):
+                        # Optical Rig / Lens
+                        elif 'optical' in col_lower or ('rig' in col_lower and 'tri' not in col_lower) or 'lens' in col_lower:
                             header_indices['optical_rig'] = col_idx
-                        elif 'tri-axis' in col_lower or ('movement' in col_lower and 'tri' in col_lower):
+                        # Tri-Axis Movement / Camera Movement
+                        elif 'tri-axis' in col_lower or ('movement' in col_lower and ('tri' in col_lower or 'camera' in col_lower)):
                             header_indices['movement'] = col_idx
-                        elif ('narrative' in col_lower or 'intent' in col_lower) and 'frame' not in col_lower:
+                        # Narrative Intent / Emotion/Intent
+                        elif ('narrative' in col_lower or ('emotion' in col_lower and 'intent' in col_lower) or col_lower == 'emotion/intent') and 'frame' not in col_lower:
                             header_indices['narrative'] = col_idx
-                        elif 'visual' in col_lower and 'description' in col_lower:
+                        # Visual Description / Composition
+                        elif ('visual' in col_lower and 'description' in col_lower) or col_lower == 'composition':
                             header_indices['visual'] = col_idx
+                        # Start Frame Intention
                         elif 'start' in col_lower and 'frame' in col_lower and 'action' not in col_lower:
                             header_indices['start_frame'] = col_idx
+                        # End Frame Intention
                         elif 'end' in col_lower and 'frame' in col_lower and 'action' not in col_lower:
                             header_indices['end_frame'] = col_idx
-                        # v6.0 新增：主体动作字段
+                        # Start Subject Action / Action
                         elif 'start' in col_lower and 'subject' in col_lower and 'action' in col_lower:
                             header_indices['start_subject_action'] = col_idx
+                        elif col_lower == 'action' and 'start_subject_action' not in header_indices:
+                            header_indices['start_subject_action'] = col_idx
+                        # End Subject Action
                         elif 'end' in col_lower and 'subject' in col_lower and 'action' in col_lower:
                             header_indices['end_subject_action'] = col_idx
+                        # Reference Anchor
                         elif 'reference' in col_lower and 'anchor' in col_lower:
                             header_indices['reference_anchor'] = col_idx
+                        # Sound Design
                         elif 'sound' in col_lower and 'design' in col_lower:
                             header_indices['sound'] = col_idx
-                        elif 'director' in col_lower and 'note' in col_lower:
+                        # Director's Note / Continuity/Notes
+                        elif ('director' in col_lower and 'note' in col_lower) or 'continuity' in col_lower or col_lower == 'notes':
                             header_indices['note'] = col_idx
-                        # v6.0 新增：反摆拍系统字段
+                        # Has Subject
                         elif 'has' in col_lower and 'subject' in col_lower:
                             header_indices['has_subject'] = col_idx
+                        # Camera Start Offset
                         elif 'camera' in col_lower and 'start' in col_lower and 'offset' in col_lower:
                             header_indices['camera_offset'] = col_idx
+                        # Movement Rhythm
                         elif 'movement' in col_lower and 'rhythm' in col_lower:
                             header_indices['movement_rhythm'] = col_idx
-                        # v6.1 新增：主体-镜头同步字段
+                        # Subject Camera Sync
                         elif 'subject' in col_lower and 'camera' in col_lower and 'sync' in col_lower:
                             header_indices['subject_camera_sync'] = col_idx
-                        # v7.3 新增：智能首尾帧控制字段
-                        elif 'shot' in col_lower and 'type' in col_lower:
+                        # Shot Type / Shot Size
+                        elif 'shot' in col_lower and ('type' in col_lower or 'size' in col_lower):
                             header_indices['shot_type'] = col_idx
+                        # Use End Frame
                         elif 'use' in col_lower and 'end' in col_lower and 'frame' in col_lower:
                             header_indices['use_end_frame'] = col_idx
+                        # Transition Description
                         elif 'transition' in col_lower and 'description' in col_lower:
                             header_indices['transition_description'] = col_idx
-                        # v7.5.2.2 新增：Characters in Shot 字段
+                        # Characters in Shot
                         elif 'characters' in col_lower and 'shot' in col_lower:
                             header_indices['characters_in_shot'] = col_idx
+                        # Lighting (映射到 visual 的补充)
+                        elif 'lighting' in col_lower and 'visual' not in header_indices:
+                            header_indices['visual'] = col_idx
 
                     print(f"      [DEBUG] 识别的列索引: {header_indices}")
                     break
@@ -486,7 +522,7 @@ class SmartScriptParser(IScriptParser):
                         if shot_type not in ['static', 'dynamic']:
                             shot_type = "dynamic"
 
-                        use_end_frame_str = columns[header_indices.get('use_end_frame', -1)] if 'use_end_frame' in header_indices and header_indices['use_end_frame'] < len(columns) else "No"
+                        use_end_frame_str = columns[header_indices.get('use_end_frame', -1)] if 'use_end_frame' in header_indices and header_indices['use_end_frame'] < len(columns) else "Yes"
                         use_end_frame = use_end_frame_str.lower().strip() in ['yes', 'true', '1', '是']
 
                         transition_description = columns[header_indices.get('transition_description', -1)] if 'transition_description' in header_indices and header_indices['transition_description'] < len(columns) else ""
@@ -587,22 +623,21 @@ class SmartScriptParser(IScriptParser):
         从 thinking 模型的输出中提取实际内容
         跳过思考过程部分，只保留表格内容
         """
-        # 查找第一个表格的开始位置（包含 | 和 No. 或 Subject 的行）
         lines = content.split('\n')
         table_start_idx = -1
-        
+
         for idx, line in enumerate(lines):
             line_stripped = line.strip()
-            # 找到表头行
-            if '|' in line_stripped and ('No.' in line_stripped or 'Subject' in line_stripped):
+            # 找到表头行：包含 | 且包含常见表头关键词
+            if '|' in line_stripped and (
+                'No.' in line_stripped or 'Shot #' in line_stripped or 'Shot' in line_stripped
+            ) and ('Subject' in line_stripped or 'Scene' in line_stripped):
                 table_start_idx = idx
                 break
-        
-        # 如果找到表格，从表格开始位置截取
+
         if table_start_idx >= 0:
             return '\n'.join(lines[table_start_idx:])
-        
-        # 如果没找到表格标记，返回原内容
+
         return content
 
 

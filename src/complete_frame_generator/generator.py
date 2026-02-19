@@ -1,16 +1,19 @@
 """
-完整帧生成器 (v7.7.3)
+完整帧生成器 (v7.7.5)
 直接生成包含主体+背景的完整首帧
 根据 use_end_frame 字段智能决定是否生成尾帧
 使用四视图和多场景参考确保一致性
 每个镜头匹配对应的场景参考图
 
-v7.7.3 改进（智能参考图选择 - 上一镜尾帧支持）：
-- 上一镜尾帧参考：下一镜首帧可参考上一镜尾帧（满足条件时）
-- 智能条件判断：同一场景 + 同样角色 + 上一镜有尾帧
-- 优先级系统：上一镜尾帧（最高）> 角色四视图 > 场景参考
-- 连续性增强：自动衔接镜头间的状态变化
-- 详细日志：输出参考图选择原因和条件判断结果
+v7.7.5 改进（精简图像 Prompt）：
+- 精简 prompt：从 300-500 词缩减到 60-100 词
+- 去掉图像模型不需要的字段：tri_axis、narrative_intent、camera_offset
+- 合并冗余字段：relationship → visual_desc, frame_intention → subject_action
+- optical_rig 转换为视觉效果描述（图像模型不理解设备型号）
+- 精简风格约束（从30行缩减到2句）
+- 精简参考图约束（参考图已作为 image input 传入）
+- 修复 _generate_end_frame 中 _select_reference_images_for_shot 缺少 shot_index 的 bug
+- 修复候选帧方法中 combined_four_view_path 的过时引用
 
 v7.5.2.2 改进：
 - 智能参考图选择：根据 characters_in_shot 字段智能选择 1-3 张参考图
@@ -74,7 +77,10 @@ class CompleteFrameGenerator(IGenerator):
         # v7.5.2: 初始化状态追踪器
         self._state_tracker = StateTracker()
 
-        print("  [OK] CompleteFrameGenerator initialized (v7.7.3 上一镜尾帧参考)")
+        # v7.7.6: 角色定义（由 CompleteFrameAgent 注入）
+        self._character_definitions = None
+
+        print("  [OK] CompleteFrameGenerator initialized (v7.7.6 角色身份注入)")
 
     def generate(
         self,
@@ -112,7 +118,7 @@ class CompleteFrameGenerator(IGenerator):
         total_shots = len(shots)
 
         # 统计需要尾帧的镜头数量
-        end_frame_count = sum(1 for shot in shots if getattr(shot, 'use_end_frame', False))
+        end_frame_count = sum(1 for shot in shots if getattr(shot, 'use_end_frame', True))
         print(f"    Shots requiring end frames: {end_frame_count}/{total_shots}")
 
         # v7.7.3: 用于存储上一镜的尾帧路径（智能参考图选择）
@@ -123,7 +129,7 @@ class CompleteFrameGenerator(IGenerator):
             # 获取该镜头对应的场景参考
             current_scene = self._get_scene_for_shot(scene_reference, shot, i)
             scene_name = current_scene.scene_name if current_scene and current_scene.scene_name else "default"
-            use_end_frame = getattr(shot, 'use_end_frame', False)
+            use_end_frame = getattr(shot, 'use_end_frame', True)
             shot_type = getattr(shot, 'shot_type', 'dynamic')
 
             # v7.5: 获取场景定义（用于智能背景元素）
@@ -305,11 +311,18 @@ class CompleteFrameGenerator(IGenerator):
                 reference_images.append(scene_path)
                 print(f"    添加场景参考图: {os.path.basename(scene_path)}")
 
-        # 回退逻辑：如果没有角色信息，使用合并图
-        if not reference_images and multi_character_four_view:
-            if hasattr(multi_character_four_view, 'combined_four_view_path') and multi_character_four_view.combined_four_view_path:
-                reference_images.append(multi_character_four_view.combined_four_view_path)
-                print(f"    回退：使用合并四视图")
+        # v7.7.6 回退逻辑：如果没有角色参考图（characters_in_shot 为空或未匹配），
+        # 但镜头有主体（has_subject），则添加所有角色四视图作为回退
+        has_character_ref = any(
+            ref != (scene_reference.image_path if scene_reference else None)
+            and ref != (getattr(scene_reference, 'scene_image_path', None) if scene_reference else None)
+            for ref in reference_images
+        )
+        if not has_character_ref and multi_character_four_view and getattr(shot, 'has_subject_in_shot', True):
+            for char_id, char_path in multi_character_four_view.individual_four_views.items():
+                if os.path.exists(char_path) and len(reference_images) < 3:
+                    reference_images.append(char_path)
+                    print(f"    回退：添加角色 {char_id} 的四视图（characters_in_shot 为空）")
 
         return reference_images
 
@@ -341,6 +354,52 @@ class CompleteFrameGenerator(IGenerator):
                 return scene_def
 
         return None
+
+    def _get_character_description_for_shot(self, shot: ShotData) -> str:
+        """
+        根据镜头中的角色列表，查找角色定义并构建简洁的外观描述（v7.7.6）
+
+        Args:
+            shot: 镜头数据
+
+        Returns:
+            str: 角色外观描述（如 "28-year-old male, 180cm athletic build, short black hair, navy suit"），
+                 如果没有角色定义则返回空字符串
+        """
+        if not self._character_definitions:
+            return ""
+
+        characters_in_shot = getattr(shot, 'characters_in_shot', [])
+
+        # 如果 characters_in_shot 为空，且镜头有主体，使用所有角色定义
+        if not characters_in_shot and getattr(shot, 'has_subject_in_shot', True):
+            characters_in_shot = [c.character_id for c in self._character_definitions]
+
+        if not characters_in_shot:
+            return ""
+
+        # 构建角色定义字典
+        char_dict = {c.character_id: c for c in self._character_definitions}
+
+        descs = []
+        for char_id in characters_in_shot:
+            char_id = char_id.strip() if isinstance(char_id, str) else char_id
+            char_def = char_dict.get(char_id)
+            if char_def:
+                # 构建简洁的外观描述（控制在30词以内）
+                parts = []
+                if char_def.age:
+                    parts.append(f"{char_def.age}-year-old")
+                if char_def.gender:
+                    parts.append(char_def.gender)
+                if char_def.appearance:
+                    parts.append(char_def.appearance)
+                if char_def.clothing:
+                    parts.append(f"wearing {char_def.clothing}")
+                desc = f"{char_def.name}: {', '.join(parts)}"
+                descs.append(desc)
+
+        return "; ".join(descs) if descs else ""
 
     def _get_scene_for_shot(
         self,
@@ -406,36 +465,30 @@ class CompleteFrameGenerator(IGenerator):
         """
         timestamp = session_id or datetime.now().strftime("%Y%m%d_%H%M%S")
 
-        # 获取镜头信息
+        # 获取镜头信息（v7.7.5: 只提取图像生成需要的字段）
         subject = getattr(shot, 'subject', '') or ''
         environment = getattr(shot, 'environment', '') or ''
-        relationship = getattr(shot, 'subject_environment_relationship', '') or ''
         visual_desc = getattr(shot, 'visual_description', '') or ''
         optical_rig = getattr(shot, 'optical_rig', '') or ''
-        tri_axis = getattr(shot, 'tri_axis_movement', '') or ''
-        narrative_intent = getattr(shot, 'narrative_intent', '') or ''
 
         # 获取首帧特定信息
         frame_intention = getattr(shot, 'start_frame_intention', '') or ''
         subject_action = getattr(shot, 'start_subject_action', '') or ''
-        camera_offset = getattr(shot, 'camera_start_offset', '') or ''
 
-        # 构建提示词
+        # v7.7.6: 获取角色外观描述
+        character_desc = self._get_character_description_for_shot(shot)
+
+        # 构建提示词（v7.7.6: 注入角色身份信息）
         prompt = self._build_frame_prompt(
             subject=subject,
             environment=environment,
-            relationship=relationship,
             visual_desc=visual_desc,
             optical_rig=optical_rig,
-            tri_axis=tri_axis,
-            narrative_intent=narrative_intent,
             frame_intention=frame_intention,
             subject_action=subject_action,
-            camera_offset=camera_offset,
-            four_view=four_view,
             scene_reference=scene_reference,
             scene_definition=scene_definition,
-            visual_style=visual_style
+            character_desc=character_desc
         )
 
         # 生成图片
@@ -464,9 +517,10 @@ class CompleteFrameGenerator(IGenerator):
                     if hasattr(four_view, 'four_view_path'):
                         # FourView
                         four_view_path = four_view.four_view_path
-                    elif hasattr(four_view, 'combined_four_view_path'):
-                        # 回退到合并图
-                        four_view_path = four_view.combined_four_view_path
+                    elif hasattr(four_view, 'individual_four_views') and four_view.individual_four_views:
+                        # v7.7.4: 使用第一个角色的四视图作为回退
+                        first_char_id = list(four_view.individual_four_views.keys())[0]
+                        four_view_path = four_view.individual_four_views[first_char_id]
 
                     if four_view_path and Path(four_view_path).exists():
                         reference_images.append(four_view_path)
@@ -529,36 +583,32 @@ class CompleteFrameGenerator(IGenerator):
         """
         timestamp = session_id or datetime.now().strftime("%Y%m%d_%H%M%S")
 
-        # 获取镜头信息
+        # 获取镜头信息（v7.7.5: 只提取图像生成需要的字段）
         subject = getattr(shot, 'subject', '') or ''
         environment = getattr(shot, 'environment', '') or ''
-        relationship = getattr(shot, 'subject_environment_relationship', '') or ''
         visual_desc = getattr(shot, 'visual_description', '') or ''
         optical_rig = getattr(shot, 'optical_rig', '') or ''
-        tri_axis = getattr(shot, 'tri_axis_movement', '') or ''
-        narrative_intent = getattr(shot, 'narrative_intent', '') or ''
 
         # 获取尾帧特定信息
         frame_intention = getattr(shot, 'end_frame_intention', '') or ''
         subject_action = getattr(shot, 'end_subject_action', '') or ''
         transition_desc = getattr(shot, 'transition_description', '') or ''
 
-        # 构建尾帧提示词
+        # v7.7.6: 获取角色外观描述
+        character_desc = self._get_character_description_for_shot(shot)
+
+        # 构建尾帧提示词（v7.7.6: 注入角色身份信息）
         prompt = self._build_end_frame_prompt(
             subject=subject,
             environment=environment,
-            relationship=relationship,
             visual_desc=visual_desc,
             optical_rig=optical_rig,
-            tri_axis=tri_axis,
-            narrative_intent=narrative_intent,
             frame_intention=frame_intention,
             subject_action=subject_action,
             transition_desc=transition_desc,
-            four_view=four_view,
             scene_reference=scene_reference,
             scene_definition=scene_definition,
-            visual_style=visual_style
+            character_desc=character_desc
         )
 
         # 生成图片
@@ -574,6 +624,7 @@ class CompleteFrameGenerator(IGenerator):
                 # 使用智能选择逻辑
                 reference_images = self._select_reference_images_for_shot(
                     shot=shot,
+                    shot_index=shot_index,
                     multi_character_four_view=four_view,
                     scene_reference=scene_reference
                 )
@@ -584,9 +635,10 @@ class CompleteFrameGenerator(IGenerator):
                     if hasattr(four_view, 'four_view_path'):
                         # FourView
                         four_view_path = four_view.four_view_path
-                    elif hasattr(four_view, 'combined_four_view_path'):
-                        # 回退到合并图
-                        four_view_path = four_view.combined_four_view_path
+                    elif hasattr(four_view, 'individual_four_views') and four_view.individual_four_views:
+                        # v7.7.4: 使用第一个角色的四视图作为回退
+                        first_char_id = list(four_view.individual_four_views.keys())[0]
+                        four_view_path = four_view.individual_four_views[first_char_id]
 
                     if four_view_path and Path(four_view_path).exists():
                         reference_images.append(four_view_path)
@@ -626,377 +678,198 @@ class CompleteFrameGenerator(IGenerator):
         self,
         subject: str,
         environment: str,
-        relationship: str,
         visual_desc: str,
         optical_rig: str,
-        tri_axis: str,
-        narrative_intent: str,
         frame_intention: str,
         subject_action: str,
-        camera_offset: str,
-        four_view: Optional[FourView] = None,
         scene_reference: Optional[SceneReference] = None,
         scene_definition: Optional['SceneDefinition'] = None,
-        visual_style: Optional[str] = None
+        character_desc: str = ""
     ) -> str:
         """
-        构建首帧提示词
+        构建首帧提示词（v7.7.6 角色身份注入版）
 
-        Args:
-            subject: 主体描述
-            environment: 环境描述
-            relationship: 主体与环境关系
-            visual_desc: 视觉描述
-            optical_rig: 光学设备
-            tri_axis: 三轴运动
-            narrative_intent: 叙事意图
-            frame_intention: 帧意图
-            subject_action: 主体动作
-            camera_offset: 相机偏移（Anti-Posed）
-            four_view: 四视图参考
-            scene_reference: 场景参考
-            scene_definition: 场景定义（v7.5 新增，用于智能背景元素）
-            visual_style: 视觉风格
+        精简原则：
+        - 只保留图像模型能理解的视觉信息
+        - 去掉 tri_axis（视频阶段用）、narrative_intent（叙事层面）、camera_offset（已废弃）
+        - 合并 relationship 到 visual_desc（避免重复）
+        - 合并 frame_intention 到 subject_action（本质相同）
+        - 精简参考图约束（参考图已作为 image input 传入）
+        - 精简风格约束（从30行缩减到2句）
+        - 将 optical_rig 转换为视觉效果描述
 
         Returns:
             str: 提示词
         """
-        # v7.5.2: 优化后的参考图约束（减少冗余，保持功能）
-        reference_section = ""
-        if four_view or scene_reference:
-            reference_section = """
-═══════════════════════════════════════════════════════════════
-⚠️ REFERENCE IMAGES - MATCH EXACTLY
-═══════════════════════════════════════════════════════════════
-"""
-            if four_view:
-                reference_section += """
-SUBJECT REFERENCE (HIGHEST PRIORITY - MUST MATCH EXACTLY):
-⚠️ CRITICAL: The reference image shows the EXACT appearance you must replicate.
+        # 将 optical_rig 转换为视觉效果（图像模型不理解设备型号）
+        camera_effect = self._convert_optical_rig_to_effect(optical_rig) if optical_rig else ""
 
-MANDATORY MATCHING REQUIREMENTS:
-• FACE: Exact facial features, eye shape, nose, mouth, skin tone, facial structure
-• HAIR: Exact hairstyle, hair color, hair length, hair texture
-• CLOTHING: Exact outfit, colors, patterns, style, fit, accessories
-• BODY: Exact body proportions, height, build, posture
-• DETAILS: Exact jewelry, glasses, tattoos, scars, or other distinctive features
+        # 合并 frame_intention 和 subject_action
+        # v7.7.5.1: subject_action 新格式为 "[Facing Direction] + [Body Pose] + [Action State]"
+        # 如果 subject_action 中没有朝向信息，尝试从 frame_intention 中补充
+        action_desc = subject_action or frame_intention or "Natural pose appropriate to the scene"
+        if subject_action and frame_intention and subject_action != frame_intention:
+            # 如果 subject_action 缺少朝向，从 frame_intention 中提取
+            has_facing = any(kw in subject_action.lower() for kw in ['facing', 'toward', 'looking at', 'turned to'])
+            if not has_facing and frame_intention:
+                action_desc = f"{subject_action}. {frame_intention}"
+            else:
+                action_desc = subject_action
 
-⚠️ DO NOT:
-- Change facial features or expressions beyond what's specified
-- Alter clothing colors, patterns, or style
-- Modify hairstyle or hair color
-- Change body proportions or build
-- Add or remove accessories
-
-This reference image has ABSOLUTE PRIORITY over any text descriptions.
-If there's any conflict, the reference image wins.
-"""
-            if scene_reference:
-                # 提取场景的具体描述
-                scene_desc = scene_reference.environment_description if hasattr(scene_reference, 'environment_description') else ""
-                scene_name = scene_reference.scene_name if hasattr(scene_reference, 'scene_name') else ""
-                # v7.3: 获取背景人物设定
-                background_people = getattr(scene_reference, 'background_people', 'NONE') or 'NONE'
-                has_bg_people = background_people.upper() != 'NONE' and background_people.strip() != ''
-
-                reference_section += f"""
-ENVIRONMENT REFERENCE:
-Scene: {scene_name} | {scene_desc}
-Background People: {background_people}
-
-Match: architecture, lighting, color palette, props, furniture.
-"""
-                if has_bg_people:
-                    reference_section += f"Include background people: {background_people} (same density, arrangement, attire, slightly out of focus).\n"
-                else:
-                    reference_section += "NO background people - keep environment empty except main subject.\n"
-
-        # v7.5.2: 优化后的背景元素约束（简化输出，保持功能）
-        background_elements_section = ""
+        # v7.7.5.1: 从 background_elements 提取场景必要元素，按重要性分层
+        # CRITICAL 元素直接融入 SCENE 描述（如观众、人群），HIGH 元素作为补充
+        scene_must_include = ""
+        scene_extras = ""
         if scene_definition and scene_definition.has_background_elements():
-            from src.models import ElementImportance, ElementState
-
-            background_elements_section = f"""
-═══════════════════════════════════════════════════════════════
-⚠️ BACKGROUND ELEMENTS (Scene: {scene_definition.scene_name})
-═══════════════════════════════════════════════════════════════
-
-"""
-            # 按重要性输出元素
+            from src.models import ElementImportance
+            critical = []
+            high = []
             for elem in scene_definition.background_elements:
-                if elem.importance in [ElementImportance.CRITICAL, ElementImportance.HIGH]:
-                    # 检查是否有状态变化
-                    state_desc = elem.description
-                    if elem.state_type != ElementState.STATIC and elem.state_changes:
-                        # 这里暂时不处理 shot_id 状态变化，因为我们在首帧生成时不知道具体的 shot_id
-                        # 状态变化主要用于尾帧生成
-                        pass
+                if elem.importance == ElementImportance.CRITICAL:
+                    critical.append(elem.description)
+                elif elem.importance == ElementImportance.HIGH:
+                    high.append(elem.description)
+            if critical:
+                scene_must_include = "\nMUST INCLUDE: " + ". ".join(critical) + "."
+            if high:
+                scene_extras = "\nAlso include: " + ". ".join(high) + "."
+        else:
+            # 向后兼容：旧系统的 background_people 字段
+            if scene_reference:
+                background_people = getattr(scene_reference, 'background_people', 'NONE') or 'NONE'
+                if background_people.upper() != 'NONE' and background_people.strip():
+                    scene_must_include = f"\nMUST INCLUDE: {background_people}."
 
-                    background_elements_section += f"{elem.category.upper()} [{elem.importance.value}]: {state_desc}"
-                    if elem.spatial_info:
-                        background_elements_section += f" | Position: {elem.spatial_info}"
-                    background_elements_section += f"\n→ {elem.reasoning}\n\n"
+        # v7.7.6: 角色身份行
+        character_line = f"\nCHARACTER: {character_desc}" if character_desc else ""
 
-            background_elements_section += "Match these elements to the scene reference image.\n"
+        return f"""Photorealistic cinematic frame, 16:9 ratio, ultra-realistic photography.
 
-        # Anti-Posed 相机偏移说明
-        camera_offset_section = ""
-        if camera_offset:
-            camera_offset_section = f"""
-CAMERA OFFSET (Anti-Posed System):
-{camera_offset}
-- Apply this offset to create natural, documentary-style framing
-- Avoid perfectly centered, staged-looking composition
-"""
+SCENE: {subject} in {environment}. {visual_desc}{scene_must_include}{scene_extras}{character_line}
 
-        return f"""Generate a COMPLETE CINEMATIC FRAME with subject and environment together.
+ACTION: {action_desc}
+{f"CAMERA: {camera_effect}" if camera_effect else ""}
+Use reference images as guidance for character appearance and scene environment, but follow ALL text instructions above (especially MUST INCLUDE elements).
 
-═══════════════════════════════════════════════════════════════
-STARTING FRAME
-═══════════════════════════════════════════════════════════════
+Style: Ultra-realistic photography only. NO anime, cartoon, illustration, or stylized rendering. Natural skin texture, photographic lighting, cinema-quality."""
 
-SUBJECT:
-{subject}
+    def _convert_optical_rig_to_effect(self, optical_rig: str) -> str:
+        """
+        将专业设备描述转换为图像模型能理解的视觉效果描述（v7.7.5）
 
-SUBJECT ACTION/STATE:
-{subject_action if subject_action else "Natural pose appropriate to the scene"}
+        例如: "ARRI ALEXA Mini LF + Cooke S7/i 75mm T2.0" → "shallow depth of field, cinematic bokeh, medium telephoto"
+        """
+        if not optical_rig:
+            return ""
 
-ENVIRONMENT:
-{environment}
+        effects = []
+        rig_lower = optical_rig.lower()
 
-SUBJECT-ENVIRONMENT RELATIONSHIP:
-{relationship}
+        # 焦距 → 视角效果
+        import re
+        focal_match = re.search(r'(\d+)\s*mm', rig_lower)
+        if focal_match:
+            focal = int(focal_match.group(1))
+            if focal <= 24:
+                effects.append("wide-angle perspective")
+            elif focal <= 50:
+                effects.append("natural perspective")
+            elif focal <= 85:
+                effects.append("medium telephoto, portrait compression")
+            else:
+                effects.append("telephoto compression, flattened depth")
 
-VISUAL DESCRIPTION:
-{visual_desc}
+        # 光圈 → 景深效果
+        aperture_match = re.search(r'[tf](\d+\.?\d*)', rig_lower)
+        if aperture_match:
+            aperture = float(aperture_match.group(1))
+            if aperture <= 2.0:
+                effects.append("shallow depth of field, cinematic bokeh")
+            elif aperture <= 4.0:
+                effects.append("moderate depth of field")
+            else:
+                effects.append("deep focus, sharp throughout")
 
-CAMERA/OPTICAL RIG:
-{optical_rig}
+        # 如果没有解析出任何效果，返回简化的原始描述
+        if not effects:
+            # 截取关键部分，去掉设备型号
+            return "cinematic lens, professional photography"
 
-CAMERA MOVEMENT CONTEXT:
-{tri_axis}
-
-NARRATIVE INTENT:
-{narrative_intent}
-
-FRAME INTENTION:
-{frame_intention}
-{camera_offset_section}{reference_section}{background_elements_section}
-═══════════════════════════════════════════════════════════════
-⚠️ REQUIREMENTS
-═══════════════════════════════════════════════════════════════
-
-⚠️⚠️⚠️ STYLE: ULTRA-REALISTIC PHOTOGRAPHY ONLY (MANDATORY) ⚠️⚠️⚠️
-
-CRITICAL: Generate ONLY photorealistic, cinema-quality imagery.
-This MUST look like a professional film production still or high-end photography.
-
-✓ REQUIRED:
-- Real human photography aesthetic (like movie stills or professional photography)
-- Natural skin texture with pores, fine lines, realistic complexion
-- Photographic lighting (natural light, studio lighting, or cinematic lighting)
-- Realistic human proportions and anatomy
-- Natural hair texture and realistic hair colors
-- Cinema-quality rendering (like Hollywood film production)
-- Professional photography aesthetic
-
-❌ ABSOLUTELY FORBIDDEN:
-- Anime, manga, Japanese animation style
-- Cartoon, illustrated, drawn appearance
-- 2D animation, cel-shaded, flat rendering
-- Stylized, artistic, non-photographic rendering
-- Large eyes, small nose, pointed chin (anime features)
-- Colorful/unnatural hair colors (pink, blue, green)
-- Smooth plastic-like skin (anime skin)
-- Outlined edges, comic book style
-- Digital art, concept art, illustration style
-
-COMPOSITION: Subject naturally integrated, correct scale/perspective, 16:9 ratio.
-
-LIGHTING: Consistent between subject and environment, natural shadows, cinema-quality.
-
-CONSISTENCY: Match reference images exactly (appearance, clothing, features, environment).
-
-POSE: Follow Subject Action field precisely - if "hands at sides", do NOT add gestures.
-
-QUALITY: High resolution, sharp details, professional film aesthetic, no artifacts.
-
-OUTPUT: One high-quality photorealistic cinematic frame with subject naturally placed in environment."""
+        return ", ".join(effects)
 
     def _build_end_frame_prompt(
         self,
         subject: str,
         environment: str,
-        relationship: str,
         visual_desc: str,
         optical_rig: str,
-        tri_axis: str,
-        narrative_intent: str,
         frame_intention: str,
         subject_action: str,
         transition_desc: str,
-        four_view: Optional[FourView] = None,
         scene_reference: Optional[SceneReference] = None,
         scene_definition: Optional['SceneDefinition'] = None,
-        visual_style: Optional[str] = None
+        character_desc: str = ""
     ) -> str:
         """
-        构建尾帧提示词（v7.3 智能首尾帧）
+        构建尾帧提示词（v7.7.6 角色身份注入版）
 
-        Args:
-            subject: 主体描述
-            environment: 环境描述
-            relationship: 主体与环境关系
-            visual_desc: 视觉描述
-            optical_rig: 光学设备
-            tri_axis: 三轴运动
-            narrative_intent: 叙事意图
-            frame_intention: 尾帧意图
-            subject_action: 尾帧主体动作
-            transition_desc: 过渡描述（首帧到尾帧的变化）
-            four_view: 四视图参考
-            scene_reference: 场景参考
-            scene_definition: 场景定义（v7.5 新增，用于智能背景元素）
-            visual_style: 视觉风格
+        精简原则同首帧，额外保留 transition_desc（尾帧核心信息）
 
         Returns:
             str: 提示词
         """
-        # v7.5.2: 优化后的参考图约束（尾帧版本）
-        reference_section = ""
-        if four_view or scene_reference:
-            reference_section = """
-═══════════════════════════════════════════════════════════════
-⚠️ REFERENCE IMAGES - MATCH EXACTLY
-═══════════════════════════════════════════════════════════════
-"""
-            if four_view:
-                reference_section += """
-SUBJECT REFERENCE (HIGHEST PRIORITY - MUST MATCH EXACTLY):
-⚠️ CRITICAL: The reference image shows the EXACT appearance you must replicate.
+        # 将 optical_rig 转换为视觉效果
+        camera_effect = self._convert_optical_rig_to_effect(optical_rig) if optical_rig else ""
 
-MANDATORY MATCHING REQUIREMENTS:
-• FACE: Exact facial features, eye shape, nose, mouth, skin tone, facial structure
-• HAIR: Exact hairstyle, hair color, hair length, hair texture
-• CLOTHING: Exact outfit, colors, patterns, style, fit, accessories
-• BODY: Exact body proportions, height, build, posture
-• DETAILS: Exact jewelry, glasses, tattoos, scars, or other distinctive features
+        # 合并 frame_intention 和 subject_action（同首帧逻辑）
+        action_desc = subject_action or frame_intention or "Natural pose after completing the transition"
+        if subject_action and frame_intention and subject_action != frame_intention:
+            has_facing = any(kw in subject_action.lower() for kw in ['facing', 'toward', 'looking at', 'turned to'])
+            if not has_facing and frame_intention:
+                action_desc = f"{subject_action}. {frame_intention}"
+            else:
+                action_desc = subject_action
 
-⚠️ DO NOT:
-- Change facial features or expressions beyond what's specified
-- Alter clothing colors, patterns, or style
-- Modify hairstyle or hair color
-- Change body proportions or build
-- Add or remove accessories
-
-This reference image has ABSOLUTE PRIORITY over any text descriptions.
-If there's any conflict, the reference image wins.
-"""
-            if scene_reference:
-                scene_desc = scene_reference.environment_description if hasattr(scene_reference, 'environment_description') else ""
-                scene_name = scene_reference.scene_name if hasattr(scene_reference, 'scene_name') else ""
-                background_people = getattr(scene_reference, 'background_people', 'NONE') or 'NONE'
-                has_bg_people = background_people.upper() != 'NONE' and background_people.strip() != ''
-
-                reference_section += f"""
-ENVIRONMENT REFERENCE:
-Scene: {scene_name} | {scene_desc}
-Background People: {background_people}
-
-Match: architecture, lighting, color palette, props, furniture.
-"""
-                if has_bg_people:
-                    reference_section += f"Include background people: {background_people} (same density, arrangement, attire, slightly out of focus).\n"
-                else:
-                    reference_section += "NO background people - keep environment empty except main subject.\n"
-
-        # v7.5.2: 优化后的背景元素约束（尾帧版本）
-        background_elements_section = ""
-        if scene_definition and scene_definition.has_background_elements():
-            from src.models import ElementImportance, ElementState
-
-            background_elements_section = f"""
-═══════════════════════════════════════════════════════════════
-⚠️ BACKGROUND ELEMENTS (Scene: {scene_definition.scene_name})
-═══════════════════════════════════════════════════════════════
-
-"""
-            # 按重要性输出元素
-            for elem in scene_definition.background_elements:
-                if elem.importance in [ElementImportance.CRITICAL, ElementImportance.HIGH]:
-                    # 检查是否有状态变化
-                    state_desc = elem.description
-                    if elem.state_type != ElementState.STATIC and elem.state_changes:
-                        # 尾帧可以使用状态变化信息
-                        # 但这里我们暂时不处理，因为需要知道具体的 shot_id
-                        pass
-
-                    background_elements_section += f"{elem.category.upper()} [{elem.importance.value}]: {state_desc}"
-                    if elem.spatial_info:
-                        background_elements_section += f" | Position: {elem.spatial_info}"
-                    background_elements_section += f"\n→ {elem.reasoning}\n\n"
-
-            background_elements_section += "Match these elements to the scene reference. Keep consistent between start and end frames.\n"
-
-        # v7.5.2: 优化后的过渡描述
-        transition_section = ""
+        # 过渡描述（尾帧核心）
+        transition_line = ""
         if transition_desc:
-            transition_section = f"""
-═══════════════════════════════════════════════════════════════
-⚠️ TRANSITION (8-second change)
-═══════════════════════════════════════════════════════════════
+            transition_line = f"\nTRANSITION: {transition_desc}. End frame shows the RESULT of this change."
 
-{transition_desc}
+        # v7.7.5.1: 从 background_elements 提取场景必要元素（同首帧逻辑）
+        scene_must_include = ""
+        scene_extras = ""
+        if scene_definition and scene_definition.has_background_elements():
+            from src.models import ElementImportance
+            critical = []
+            high = []
+            for elem in scene_definition.background_elements:
+                if elem.importance == ElementImportance.CRITICAL:
+                    critical.append(elem.description)
+                elif elem.importance == ElementImportance.HIGH:
+                    high.append(elem.description)
+            if critical:
+                scene_must_include = "\nMUST INCLUDE: " + ". ".join(critical) + "."
+            if high:
+                scene_extras = "\nAlso include: " + ". ".join(high) + "."
+        else:
+            if scene_reference:
+                background_people = getattr(scene_reference, 'background_people', 'NONE') or 'NONE'
+                if background_people.upper() != 'NONE' and background_people.strip():
+                    scene_must_include = f"\nMUST INCLUDE: {background_people}."
 
-End frame shows the RESULT of this transition.
-"""
+        # v7.7.6: 角色身份行
+        character_line = f"\nCHARACTER: {character_desc}" if character_desc else ""
 
-        return f"""Generate a COMPLETE CINEMATIC END FRAME with subject and environment together.
+        return f"""Photorealistic cinematic END frame, 16:9 ratio, ultra-realistic photography.
 
-═══════════════════════════════════════════════════════════════
-END FRAME (After 8-second transition)
-═══════════════════════════════════════════════════════════════
+SCENE: {subject} in {environment}. {visual_desc}{scene_must_include}{scene_extras}{character_line}
 
-SUBJECT:
-{subject}
+END ACTION: {action_desc}{transition_line}
+{f"CAMERA: {camera_effect}" if camera_effect else ""}
+Use reference images as guidance for character appearance and scene environment, but follow ALL text instructions above (especially MUST INCLUDE elements).
+CONSISTENCY: SAME environment, lighting, colors as start frame. Only pose/position changes.
 
-SUBJECT ACTION/STATE (END):
-{subject_action if subject_action else "Natural pose after completing the transition"}
-{transition_section}
-ENVIRONMENT:
-{environment}
-
-SUBJECT-ENVIRONMENT RELATIONSHIP:
-{relationship}
-
-VISUAL DESCRIPTION:
-{visual_desc}
-
-CAMERA/OPTICAL RIG:
-{optical_rig}
-
-CAMERA MOVEMENT CONTEXT:
-{tri_axis}
-
-NARRATIVE INTENT:
-{narrative_intent}
-
-FRAME INTENTION (END):
-{frame_intention}
-{reference_section}{background_elements_section}
-═══════════════════════════════════════════════════════════════
-⚠️ END FRAME REQUIREMENTS
-═══════════════════════════════════════════════════════════════
-
-STYLE: Photorealistic only. NO anime/manga/cartoon/illustrated styles.
-
-TRANSITION: Subject position/pose reflects completed action. Logical continuation from start frame.
-
-CONSISTENCY: SAME environment, lighting, colors, atmosphere as start frame. SAME subject appearance, clothing, features. Only pose/position changes.
-
-QUALITY: High resolution, sharp details, professional film aesthetic.
-
-OUTPUT: One high-quality photorealistic cinematic END frame showing the completed transition."""
+Style: Ultra-realistic photography only. NO anime, cartoon, illustration, or stylized rendering. Natural skin texture, photographic lighting, cinema-quality."""
 
     def _update_character_state_from_shot(
         self,
@@ -1114,34 +987,26 @@ OUTPUT: One high-quality photorealistic cinematic END frame showing the complete
         for i in range(num_candidates):
             print(f"        候选 {i+1}/{num_candidates}...", end=" ")
 
-            # 获取镜头信息
+            # 获取镜头信息（v7.7.5: 只提取图像生成需要的字段）
             subject = getattr(shot, 'subject', '') or ''
             environment = getattr(shot, 'environment', '') or ''
-            relationship = getattr(shot, 'subject_environment_relationship', '') or ''
             visual_desc = getattr(shot, 'visual_description', '') or ''
             optical_rig = getattr(shot, 'optical_rig', '') or ''
-            tri_axis = getattr(shot, 'tri_axis_movement', '') or ''
-            narrative_intent = getattr(shot, 'narrative_intent', '') or ''
             frame_intention = getattr(shot, 'start_frame_intention', '') or ''
             subject_action = getattr(shot, 'start_subject_action', '') or ''
-            camera_offset = getattr(shot, 'camera_start_offset', '') or ''
 
-            # 构建提示词
+            # 构建提示词（v7.7.5: 精简版, v7.7.6: 角色身份注入）
+            character_desc = self._get_character_description_for_shot(shot)
             prompt = self._build_frame_prompt(
                 subject=subject,
                 environment=environment,
-                relationship=relationship,
                 visual_desc=visual_desc,
                 optical_rig=optical_rig,
-                tri_axis=tri_axis,
-                narrative_intent=narrative_intent,
                 frame_intention=frame_intention,
                 subject_action=subject_action,
-                camera_offset=camera_offset,
-                four_view=four_view,
                 scene_reference=scene_reference,
                 scene_definition=scene_definition,
-                visual_style=visual_style
+                character_desc=character_desc
             )
 
             # 生成图片
@@ -1157,6 +1022,7 @@ OUTPUT: One high-quality photorealistic cinematic END frame showing the complete
                     # 使用智能选择逻辑
                     reference_images = self._select_reference_images_for_shot(
                         shot=shot,
+                        shot_index=shot_index,
                         multi_character_four_view=four_view,
                         scene_reference=scene_reference
                     )
@@ -1166,8 +1032,9 @@ OUTPUT: One high-quality photorealistic cinematic END frame showing the complete
                         four_view_path = None
                         if hasattr(four_view, 'four_view_path'):
                             four_view_path = four_view.four_view_path
-                        elif hasattr(four_view, 'combined_four_view_path'):
-                            four_view_path = four_view.combined_four_view_path
+                        elif hasattr(four_view, 'individual_four_views') and four_view.individual_four_views:
+                            first_char_id = list(four_view.individual_four_views.keys())[0]
+                            four_view_path = four_view.individual_four_views[first_char_id]
 
                         if four_view_path and Path(four_view_path).exists():
                             reference_images.append(four_view_path)
@@ -1240,34 +1107,28 @@ OUTPUT: One high-quality photorealistic cinematic END frame showing the complete
         for i in range(num_candidates):
             print(f"        候选 {i+1}/{num_candidates}...", end=" ")
 
-            # 获取镜头信息
+            # 获取镜头信息（v7.7.5: 只提取图像生成需要的字段）
             subject = getattr(shot, 'subject', '') or ''
             environment = getattr(shot, 'environment', '') or ''
-            relationship = getattr(shot, 'subject_environment_relationship', '') or ''
             visual_desc = getattr(shot, 'visual_description', '') or ''
             optical_rig = getattr(shot, 'optical_rig', '') or ''
-            tri_axis = getattr(shot, 'tri_axis_movement', '') or ''
-            narrative_intent = getattr(shot, 'narrative_intent', '') or ''
             frame_intention = getattr(shot, 'end_frame_intention', '') or ''
             subject_action = getattr(shot, 'end_subject_action', '') or ''
             transition_desc = getattr(shot, 'transition_description', '') or ''
 
-            # 构建提示词
+            # 构建提示词（v7.7.5: 精简版, v7.7.6: 角色身份注入）
+            character_desc = self._get_character_description_for_shot(shot)
             prompt = self._build_end_frame_prompt(
                 subject=subject,
                 environment=environment,
-                relationship=relationship,
                 visual_desc=visual_desc,
                 optical_rig=optical_rig,
-                tri_axis=tri_axis,
-                narrative_intent=narrative_intent,
                 frame_intention=frame_intention,
                 subject_action=subject_action,
                 transition_desc=transition_desc,
-                four_view=four_view,
                 scene_reference=scene_reference,
                 scene_definition=scene_definition,
-                visual_style=visual_style
+                character_desc=character_desc
             )
 
             # 生成图片
@@ -1283,6 +1144,7 @@ OUTPUT: One high-quality photorealistic cinematic END frame showing the complete
                     # 使用智能选择逻辑
                     reference_images = self._select_reference_images_for_shot(
                         shot=shot,
+                        shot_index=shot_index,
                         multi_character_four_view=four_view,
                         scene_reference=scene_reference
                     )
@@ -1292,8 +1154,9 @@ OUTPUT: One high-quality photorealistic cinematic END frame showing the complete
                         four_view_path = None
                         if hasattr(four_view, 'four_view_path'):
                             four_view_path = four_view.four_view_path
-                        elif hasattr(four_view, 'combined_four_view_path'):
-                            four_view_path = four_view.combined_four_view_path
+                        elif hasattr(four_view, 'individual_four_views') and four_view.individual_four_views:
+                            first_char_id = list(four_view.individual_four_views.keys())[0]
+                            four_view_path = four_view.individual_four_views[first_char_id]
 
                         if four_view_path and Path(four_view_path).exists():
                             reference_images.append(four_view_path)

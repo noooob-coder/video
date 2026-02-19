@@ -149,8 +149,8 @@ class CharacterDefinition(BaseModel):
 
 
 class MultiCharacterFourView(BaseModel):
-    """多角色四视图参考（v7.0 新增）- 所有角色的四视图在同一张图中"""
-    combined_four_view_path: Optional[str] = Field(default=None, description="合成的多角色四视图路径")
+    """多角色四视图参考（v7.7.4 独立四视图）- 每个角色的四视图保持独立"""
+    combined_four_view_path: Optional[str] = Field(default=None, description="[Deprecated v7.7.4] 不再生成合并图")
     characters: List[CharacterDefinition] = Field(default_factory=list, description="角色定义列表")
     individual_four_views: Dict[str, str] = Field(default_factory=dict, description="各角色单独的四视图路径 {character_id: path}")
 

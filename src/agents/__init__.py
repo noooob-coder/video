@@ -9,6 +9,7 @@ from .video_agents import (
     StyleDecisionAgent,
     FullScriptAgent,
     BeatBreakdownAgent,
+    DirectStoryboardAgent,
     CameraRigAgent,
     SubjectAnalysisAgent,
     SceneGeneratorAgent,
@@ -34,6 +35,7 @@ __all__ = [
     "StyleDecisionAgent",
     "FullScriptAgent",
     "BeatBreakdownAgent",
+    "DirectStoryboardAgent",
     "CameraRigAgent",
     "SubjectAnalysisAgent",
     "SceneGeneratorAgent",
@@ -57,11 +59,8 @@ def create_default_pipeline():
         list: Agent 类列表，支持并行执行
     """
     return [
-        # Stage 1a: 完整剧本 + 场景定义 + 角色定义
-        FullScriptAgent,
-
-        # Stage 1b: 节拍拆解
-        BeatBreakdownAgent,
+        # Stage 1: 直接分镜生成（v7.8 单阶段，合并 FullScript + BeatBreakdown）
+        DirectStoryboardAgent,
 
         # Stage 2: 摄影器材选择
         CameraRigAgent,

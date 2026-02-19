@@ -74,7 +74,32 @@ class ImageGenerator:
                 print(f"    ⚠️ 无效的图像尺寸 {self.image_size}，使用默认值 2K")
                 self.image_size = '2K'
 
-            print(f"  [OK] Gemini 图像生成器初始化成功 (model: {self.model}, size: {self.image_size})")
+            # 获取宽高比配置
+            self.aspect_ratio = self.image_config.get('aspect_ratio', '16:9')
+
+            # 获取图生图配置（如果存在）
+            self.image_edit_config = self.config.get('image_edit', {})
+            self.edit_provider = self.image_edit_config.get('provider', self.provider)
+            self.edit_base_url = self.image_edit_config.get('base_url', self.base_url)
+            self.edit_api_key_env = self.image_edit_config.get('api_key_env', self.image_config.get('api_key_env'))
+            self.edit_api_key = os.getenv(self.edit_api_key_env) if self.edit_api_key_env else self.api_key
+            self.edit_model = self.image_edit_config.get('model', self.model)
+            self.edit_image_size = self.image_edit_config.get('image_size', self.image_size)
+            self.edit_aspect_ratio = self.image_edit_config.get('aspect_ratio', self.aspect_ratio)
+
+            # 如果图生图尺寸是列表格式，转换为 1K/2K/4K
+            if isinstance(self.edit_image_size, list):
+                size = max(self.edit_image_size)
+                if size <= 1024:
+                    self.edit_image_size = '1K'
+                elif size <= 2048:
+                    self.edit_image_size = '2K'
+                else:
+                    self.edit_image_size = '4K'
+
+            print(f"  [OK] Gemini 图像生成器初始化成功 (model: {self.model}, size: {self.image_size}, ratio: {self.aspect_ratio})")
+            if self.edit_provider == 'gemini':
+                print(f"  [OK] Gemini 图生图配置: model={self.edit_model}, size={self.edit_image_size}, ratio={self.edit_aspect_ratio}")
 
         except ImportError:
             raise ImportError("请安装 google-genai 库: pip install google-genai")
@@ -259,7 +284,10 @@ class ImageGenerator:
                 # 配置
                 config = self.genai_types.GenerateContentConfig(
                     response_modalities=["IMAGE", "TEXT"],
-                    image_config=self.genai_types.ImageConfig(image_size=size.upper())
+                    image_config=self.genai_types.ImageConfig(
+                        image_size=size.upper(),
+                        aspect_ratio=self.aspect_ratio
+                    )
                 )
 
                 # 尝试两种认证方式
@@ -283,11 +311,11 @@ class ImageGenerator:
                     image_bytes = self._extract_image_from_response(response)
 
                     if image_bytes:
-                        print(f"    ✓ 使用 API Key 认证成功")
+                        print(f"    [OK] 使用 API Key 认证成功")
 
                 except Exception as e1:
                     last_error = e1
-                    print(f"    ⚠️ API Key 认证失败: {str(e1)[:100]}")
+                    print(f"    [WARNING] API Key 认证失败: {str(e1)[:100]}")
                     print(f"    尝试 Bearer Token 认证...")
 
                     # 方式2: 使用 Bearer Token（备用）
@@ -308,10 +336,10 @@ class ImageGenerator:
                         image_bytes = self._extract_image_from_response(response)
 
                         if image_bytes:
-                            print(f"    ✓ 使用 Bearer Token 认证成功")
+                            print(f"    [OK] 使用 Bearer Token 认证成功")
 
                     except Exception as e2:
-                        print(f"    ⚠️ Bearer Token 认证也失败: {str(e2)[:100]}")
+                        print(f"    [WARNING] Bearer Token 认证也失败: {str(e2)[:100]}")
                         raise Exception(f"两种认证方式都失败。\nAPI Key 错误: {str(e1)[:200]}\nBearer Token 错误: {str(e2)[:200]}")
 
                 if image_bytes is None:
@@ -330,10 +358,10 @@ class ImageGenerator:
                         save_path = Path(output_path)
                     save_path.parent.mkdir(parents=True, exist_ok=True)
                     image.save(save_path)
-                    print(f"    ✓ 图像已保存: {save_path}")
+                    print(f"    [OK] 图像已保存: {save_path}")
 
             except Exception as e:
-                print(f"    ✗ 第 {i+1} 张图像生成失败: {e}")
+                print(f"    [FAILED] 第 {i+1} 张图像生成失败: {e}")
                 if n == 1:
                     raise
 
@@ -383,7 +411,7 @@ class ImageGenerator:
                                     image_bytes = data
                                     break
                         except Exception as e:
-                            print(f"    ⚠️ 下载 URL 失败: {e}")
+                            print(f"    [WARNING] 下载 URL 失败: {e}")
                             continue
 
         return image_bytes
@@ -757,14 +785,18 @@ class ImageGenerator:
         n: int = 1
     ) -> List[Image.Image]:
         """使用 Gemini API 进行图生图"""
-        print(f"    使用 {self.model} 进行图生图（生成{n}张）...")
+        # 使用图生图配置（如果存在）
+        use_model = self.edit_model if hasattr(self, 'edit_model') else self.model
+        use_base_url = self.edit_base_url if hasattr(self, 'edit_base_url') else self.base_url
+        use_api_key = self.edit_api_key if hasattr(self, 'edit_api_key') else self.api_key
+        use_image_size = self.edit_image_size if hasattr(self, 'edit_image_size') else self.image_size
+        use_aspect_ratio = self.edit_aspect_ratio if hasattr(self, 'edit_aspect_ratio') else self.aspect_ratio
+
+        print(f"    使用 {use_model} 进行图生图（生成{n}张，尺寸: {use_image_size}, 比例: {use_aspect_ratio}）...")
 
         # 读取参考图像
         with open(reference_image_path, 'rb') as f:
             reference_image_data = f.read()
-
-        # 转换为 base64
-        reference_image_base64 = base64.b64encode(reference_image_data).decode('utf-8')
 
         images = []
 
@@ -775,16 +807,15 @@ class ImageGenerator:
 
             try:
                 # 构建请求内容（包含参考图像）
+                # 注意：from_bytes 需要原始字节数据，不是 base64
                 contents = [
                     self.genai_types.Content(
                         role="user",
                         parts=[
                             self.genai_types.Part.from_text(text=prompt),
-                            self.genai_types.Part.from_inline_data(
-                                inline_data=self.genai_types.Blob(
-                                    mime_type="image/jpeg",
-                                    data=reference_image_base64
-                                )
+                            self.genai_types.Part.from_bytes(
+                                data=reference_image_data,
+                                mime_type="image/jpeg"
                             )
                         ]
                     )
@@ -793,7 +824,10 @@ class ImageGenerator:
                 # 配置
                 config = self.genai_types.GenerateContentConfig(
                     response_modalities=["IMAGE", "TEXT"],
-                    image_config=self.genai_types.ImageConfig(image_size=self.image_size.upper())
+                    image_config=self.genai_types.ImageConfig(
+                        image_size=use_image_size.upper(),
+                        aspect_ratio=use_aspect_ratio
+                    )
                 )
 
                 # 尝试两种认证方式
@@ -801,14 +835,14 @@ class ImageGenerator:
 
                 try:
                     client = self.genai.Client(
-                        api_key=self.api_key,
+                        api_key=use_api_key,
                         http_options=self.genai_types.HttpOptions(
-                            base_url=self.base_url or None,
+                            base_url=use_base_url or None,
                             timeout=self.timeout * 1000
                         )
                     )
                     response = client.models.generate_content(
-                        model=self.model,
+                        model=use_model,
                         contents=contents,
                         config=config
                     )
@@ -820,13 +854,13 @@ class ImageGenerator:
                         client = self.genai.Client(
                             vertexai=True,
                             http_options=self.genai_types.HttpOptions(
-                                base_url=self.base_url,
+                                base_url=use_base_url,
                                 timeout=self.timeout * 1000,
-                                headers={"Authorization": f"Bearer {self.api_key}"}
+                                headers={"Authorization": f"Bearer {use_api_key}"}
                             )
                         )
                         response = client.models.generate_content(
-                            model=self.model,
+                            model=use_model,
                             contents=contents,
                             config=config
                         )
@@ -850,10 +884,10 @@ class ImageGenerator:
                         save_path = Path(output_path)
                     save_path.parent.mkdir(parents=True, exist_ok=True)
                     image.save(save_path)
-                    print(f"    ✓ 图生图结果已保存: {save_path}")
+                    print(f"    [OK] 图生图结果已保存: {save_path}")
 
             except Exception as e:
-                print(f"    ✗ 第 {i+1} 张图像生成失败: {e}")
+                print(f"    [FAILED] 第 {i+1} 张图像生成失败: {e}")
                 if n == 1:
                     raise
 
@@ -997,7 +1031,14 @@ class ImageGenerator:
         n: int = 1
     ) -> List[Image.Image]:
         """使用 Gemini API 进行多图生图"""
-        print(f"    使用 {self.model} 进行多图生图（{len(reference_image_paths)}张参考图，生成{n}张）...")
+        # 使用图生图配置（如果存在）
+        use_model = self.edit_model if hasattr(self, 'edit_model') else self.model
+        use_base_url = self.edit_base_url if hasattr(self, 'edit_base_url') else self.base_url
+        use_api_key = self.edit_api_key if hasattr(self, 'edit_api_key') else self.api_key
+        use_image_size = self.edit_image_size if hasattr(self, 'edit_image_size') else self.image_size
+        use_aspect_ratio = self.edit_aspect_ratio if hasattr(self, 'edit_aspect_ratio') else self.aspect_ratio
+
+        print(f"    使用 {use_model} 进行多图生图（{len(reference_image_paths)}张参考图，生成{n}张，尺寸: {use_image_size}, 比例: {use_aspect_ratio}）...")
 
         # 读取所有参考图像
         reference_parts = []
@@ -1009,16 +1050,11 @@ class ImageGenerator:
             # 预处理图片（压缩、调整尺寸、检测格式）
             image_data, mime_type = self._prepare_reference_image(image_path, max_size_mb=5.0, max_dimension=2048)
 
-            # 转换为 base64
-            image_base64 = base64.b64encode(image_data).decode('utf-8')
-
-            # 添加到 parts 列表
+            # 添加到 parts 列表（使用 from_bytes，传入原始字节数据）
             reference_parts.append(
-                self.genai_types.Part.from_inline_data(
-                    inline_data=self.genai_types.Blob(
-                        mime_type=mime_type,
-                        data=image_base64
-                    )
+                self.genai_types.Part.from_bytes(
+                    data=image_data,
+                    mime_type=mime_type
                 )
             )
             print(f"    📸 添加参考图片 {i+1}: {Path(image_path).name}")
@@ -1047,7 +1083,10 @@ class ImageGenerator:
                 # 配置
                 config = self.genai_types.GenerateContentConfig(
                     response_modalities=["IMAGE", "TEXT"],
-                    image_config=self.genai_types.ImageConfig(image_size=self.image_size.upper())
+                    image_config=self.genai_types.ImageConfig(
+                        image_size=use_image_size.upper(),
+                        aspect_ratio=use_aspect_ratio
+                    )
                 )
 
                 # 尝试两种认证方式
@@ -1055,14 +1094,14 @@ class ImageGenerator:
 
                 try:
                     client = self.genai.Client(
-                        api_key=self.api_key,
+                        api_key=use_api_key,
                         http_options=self.genai_types.HttpOptions(
-                            base_url=self.base_url or None,
+                            base_url=use_base_url or None,
                             timeout=self.timeout * 1000
                         )
                     )
                     response = client.models.generate_content(
-                        model=self.model,
+                        model=use_model,
                         contents=contents,
                         config=config
                     )
@@ -1074,13 +1113,13 @@ class ImageGenerator:
                         client = self.genai.Client(
                             vertexai=True,
                             http_options=self.genai_types.HttpOptions(
-                                base_url=self.base_url,
+                                base_url=use_base_url,
                                 timeout=self.timeout * 1000,
-                                headers={"Authorization": f"Bearer {self.api_key}"}
+                                headers={"Authorization": f"Bearer {use_api_key}"}
                             )
                         )
                         response = client.models.generate_content(
-                            model=self.model,
+                            model=use_model,
                             contents=contents,
                             config=config
                         )

@@ -130,6 +130,19 @@ class FullScriptAgent(BaseAgent):
         for char in self.ctx.character_definitions:
             self.log_info(f"  - {char.name} ({char.role}): {char.appearance[:50]}...")
 
+        # v7.7.6: 保存剧本到文件（调试用）
+        try:
+            scripts_dir = Path("outputs/scripts")
+            scripts_dir.mkdir(parents=True, exist_ok=True)
+            from datetime import datetime
+            ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+            script_path = scripts_dir / f"{ts}_full_script.txt"
+            with open(script_path, 'w', encoding='utf-8') as f:
+                f.write(full_script.content)
+            self.log_info(f"剧本已保存: {script_path}")
+        except Exception as e:
+            self.log_warning(f"保存剧本失败: {e}")
+
         return full_script
 
 
@@ -158,7 +171,101 @@ class BeatBreakdownAgent(BaseAgent):
         shot_count = len(script.shots) if hasattr(script, 'shots') else 0
         self.log_info(f"拆解为 {shot_count} 个镜头")
 
+        # v7.7.6: 保存分镜脚本到文件（调试用）
+        try:
+            scripts_dir = Path("outputs/scripts")
+            scripts_dir.mkdir(parents=True, exist_ok=True)
+            from datetime import datetime
+            ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+            breakdown_path = scripts_dir / f"{ts}_beat_breakdown.txt"
+            with open(breakdown_path, 'w', encoding='utf-8') as f:
+                f.write(script.content if hasattr(script, 'content') else str(script))
+            self.log_info(f"分镜脚本已保存: {breakdown_path}")
+        except Exception as e:
+            self.log_warning(f"保存分镜脚本失败: {e}")
+
         return script
+
+
+class DirectStoryboardAgent(BaseAgent):
+    """Stage 1: 直接分镜生成 Agent（v7.8 单阶段架构）
+    合并 FullScriptAgent + BeatBreakdownAgent，消除散文叙事导致的镜头分配偏置
+    """
+
+    name = "DirectStoryboardAgent"
+    description = "单阶段直接从主题生成场景定义、角色定义和分镜表格"
+    requires_confirmation = True
+    confirmation_prompt = "分镜剧本生成完成，是否继续？"
+    dependencies = []
+
+    async def run(self) -> Any:
+        from ..script_generator.direct_storyboard_generator import DirectStoryboardGenerator
+        from ..models import CharacterDefinition
+
+        generator = DirectStoryboardGenerator(use_crag=True)
+
+        # 单阶段生成（同步方法）
+        full_script, script = generator.generate(
+            theme=self.ctx.theme,
+            style=self.ctx.style,
+            special_requests=self.ctx.special_requests
+        )
+
+        # 保存到上下文
+        self.ctx.full_script = full_script
+        self.ctx.script = script
+        self.ctx.scene_definitions = full_script.scene_definitions if hasattr(full_script, 'scene_definitions') else []
+        self.ctx.character_definitions = full_script.character_definitions if hasattr(full_script, 'character_definitions') else []
+
+        # 默认角色回退逻辑（复用 FullScriptAgent）
+        if not self.ctx.character_definitions or len(self.ctx.character_definitions) == 0:
+            self.log_info("⚠️ 未找到角色定义，创建默认角色以确保生成角色参考图")
+            theme_lower = self.ctx.theme.lower()
+
+            if "女" in self.ctx.theme or "woman" in theme_lower or "female" in theme_lower or "girl" in theme_lower:
+                gender, name = "female", "Sarah"
+                appearance = "170cm tall, slender build, long dark hair, fair skin, elegant features, natural expression"
+                clothing = "elegant performance dress, heels"
+            elif "男" in self.ctx.theme or "man" in theme_lower or "male" in theme_lower or "boy" in theme_lower:
+                gender, name = "male", "James"
+                appearance = "180cm tall, athletic build, short dark hair, confident posture, natural expression"
+                clothing = "formal suit, dress shoes"
+            else:
+                gender, name = "female", "Alex"
+                appearance = "175cm tall, average build, shoulder-length hair, neutral features, natural expression"
+                clothing = "casual professional attire"
+
+            default_char = CharacterDefinition(
+                character_id="char_a", name=name, role="main", gender=gender,
+                age="28", appearance=appearance, clothing=clothing,
+                distinctive_features="natural, photorealistic appearance"
+            )
+            self.ctx.character_definitions = [default_char]
+            self.log_info(f"  ✓ 创建默认角色: {name} ({gender}, 28岁)")
+
+        shot_count = len(script.shots) if hasattr(script, 'shots') else 0
+        self.log_info(f"生成剧本: {len(full_script.content) if hasattr(full_script, 'content') else 0} 字")
+        self.log_info(f"定义场景: {len(self.ctx.scene_definitions)} 个")
+        self.log_info(f"定义角色: {len(self.ctx.character_definitions)} 个")
+        self.log_info(f"拆解为 {shot_count} 个镜头")
+
+        for char in self.ctx.character_definitions:
+            self.log_info(f"  - {char.name} ({char.role}): {char.appearance[:50]}...")
+
+        # 保存剧本到文件（调试用）
+        try:
+            scripts_dir = Path("outputs/scripts")
+            scripts_dir.mkdir(parents=True, exist_ok=True)
+            from datetime import datetime
+            ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+            script_path = scripts_dir / f"{ts}_direct_storyboard.txt"
+            with open(script_path, 'w', encoding='utf-8') as f:
+                f.write(full_script.content)
+            self.log_info(f"剧本已保存: {script_path}")
+        except Exception as e:
+            self.log_warning(f"保存剧本失败: {e}")
+
+        return full_script, script
 
 
 class CameraRigAgent(BaseAgent):
@@ -167,7 +274,7 @@ class CameraRigAgent(BaseAgent):
     name = "CameraRigAgent"
     description = "根据剧本选择专业摄影设备配置"
     requires_confirmation = False
-    dependencies = ["BeatBreakdownAgent"]
+    dependencies = ["DirectStoryboardAgent"]
 
     async def run(self) -> Any:
         from ..camera_rig_selector import CameraRigSelector
@@ -192,7 +299,7 @@ class SubjectAnalysisAgent(BaseAgent):
     name = "SubjectAnalysisAgent"
     description = "分析剧本中的主体（人物/生物/物体）"
     requires_confirmation = False
-    dependencies = ["BeatBreakdownAgent"]
+    dependencies = ["DirectStoryboardAgent"]
 
     async def run(self) -> Any:
         from ..core.subject_analyzer import SubjectAnalyzer
@@ -217,7 +324,7 @@ class SceneGeneratorAgent(BaseAgent):
     name = "SceneGeneratorAgent"
     description = "为每个场景生成参考图"
     requires_confirmation = False
-    dependencies = ["BeatBreakdownAgent"]
+    dependencies = ["DirectStoryboardAgent"]
 
     async def run(self) -> Any:
         from ..scene_generator import SceneGenerator
@@ -245,7 +352,7 @@ class FourViewAgent(BaseAgent):
     name = "FourViewAgent"
     description = "为每个角色生成正面参考图"
     requires_confirmation = False
-    dependencies = ["BeatBreakdownAgent"]
+    dependencies = ["DirectStoryboardAgent"]
 
     async def run(self) -> Any:
         # v7.5.1: 优先使用多角色正面图生成器
@@ -255,21 +362,23 @@ class FourViewAgent(BaseAgent):
             return await self._generate_single_subject_front_view()
 
     async def _generate_multi_character_front_views(self) -> Any:
-        """为多个角色生成正面图"""
+        """为多个角色生成正面图（仅主角）"""
         from ..multi_character_generator import MultiCharacterFourViewGenerator
 
         generator = MultiCharacterFourViewGenerator()
 
-        # 为所有角色生成正面图
+        # 暂时只为主角（第一个角色）生成四视图
+        main_character = self.ctx.character_definitions[:1]
+
         multi_char_four_view = generator.generate(
-            character_definitions=self.ctx.character_definitions,
+            character_definitions=main_character,
             style_enforcement=self.ctx.style_enforcement
         )
 
         # 保存到上下文
         self.ctx.multi_character_four_view = multi_char_four_view
 
-        self.log_info(f"生成 {len(self.ctx.character_definitions)} 个角色的正面图")
+        self.log_info(f"生成主角 {main_character[0].name} 的正面图（共 {len(self.ctx.character_definitions)} 个角色定义）")
         return multi_char_four_view
 
     async def _generate_single_subject_front_view(self) -> Any:
@@ -313,9 +422,15 @@ class CompleteFrameAgent(BaseAgent):
         from ..complete_frame_generator.frame_selector import FrameSelector
         from ..core.llm_provider import LangChainLLMProvider
         import yaml
+        import time
         from pathlib import Path
+        from datetime import datetime
 
         generator = CompleteFrameGenerator()
+
+        # v7.7.6: 注入角色定义（用于文本提示词中的角色身份描述）
+        if self.ctx.character_definitions:
+            generator._character_definitions = self.ctx.character_definitions
 
         # v7.7.2: 读取多候选配置
         config_path = Path(__file__).parent.parent.parent / "config" / "config.yaml"
@@ -336,9 +451,11 @@ class CompleteFrameAgent(BaseAgent):
         shots = self.ctx.script.shots if hasattr(self.ctx.script, 'shots') else []
         total = len(shots)
 
-        # 统计需要尾帧的镜头
-        end_frame_count = sum(1 for shot in shots if getattr(shot, 'use_end_frame', False))
-        self.log_info(f"镜头总数: {total}, 需要尾帧: {end_frame_count}")
+        # 统一 session_id（确保文件命名一致）
+        session_id = datetime.now().strftime("%Y%m%d_%H%M%S")
+
+        # 统计镜头信息
+        self.log_info(f"镜头总数: {total}, 尾帧生成: 已暂停（v7.8.1 单帧模式）")
 
         # v7.7.2: 根据配置显示不同的模式信息
         if use_multi_candidate and num_candidates > 1:
@@ -347,12 +464,21 @@ class CompleteFrameAgent(BaseAgent):
             self.log_info("v7.7.2: 使用单帧直接生成模式（节省成本）")
 
         for i, shot in enumerate(shots):
-            use_end_frame = getattr(shot, 'use_end_frame', False)
+            use_end_frame = getattr(shot, 'use_end_frame', True)
             shot_type = getattr(shot, 'shot_type', 'dynamic')
             await self.report_progress(i + 1, total, f"生成第 {i + 1} 个镜头帧 (type: {shot_type}, end_frame: {use_end_frame})")
 
+            # v7.8.1: API 限流保护 — 非首个请求前等待 2 秒
+            if i > 0:
+                delay = 2.0
+                print(f"    ⏳ 等待 {delay} 秒以避免 API 限流...")
+                time.sleep(delay)
+
             # 获取对应的场景参考
             scene_ref = self._get_scene_reference(shot)
+
+            # v7.8.1: 获取场景定义（用于背景元素注入）
+            scene_def = self._get_scene_definition(shot)
 
             # v7.3: 优先使用多角色四视图，回退到单角色四视图
             four_view_ref = getattr(self.ctx, 'multi_character_four_view', None) or self.ctx.four_view
@@ -367,7 +493,9 @@ class CompleteFrameAgent(BaseAgent):
                     num_candidates=num_candidates,
                     four_view=four_view_ref,
                     scene_reference=scene_ref,
-                    visual_style=self.ctx.style_enforcement
+                    scene_definition=scene_def,
+                    visual_style=self.ctx.style_enforcement,
+                    session_id=session_id
                 )
 
                 # 如果生成失败，回退到单帧生成
@@ -378,7 +506,9 @@ class CompleteFrameAgent(BaseAgent):
                         shot_index=i,
                         four_view=four_view_ref,
                         scene_reference=scene_ref,
-                        visual_style=self.ctx.style_enforcement
+                        scene_definition=scene_def,
+                        visual_style=self.ctx.style_enforcement,
+                        session_id=session_id
                     )
                 else:
                     # 使用 GPT-5.2 选择最佳首帧
@@ -404,66 +534,41 @@ class CompleteFrameAgent(BaseAgent):
                     shot_index=i,
                     four_view=four_view_ref,
                     scene_reference=scene_ref,
-                    visual_style=self.ctx.style_enforcement
+                    scene_definition=scene_def,
+                    visual_style=self.ctx.style_enforcement,
+                    session_id=session_id
                 )
 
-            # v7.3: 根据 use_end_frame 决定是否生成尾帧
-            end_frame = None
-            if use_end_frame:
-                # v7.7.2: 根据配置选择生成模式
-                if use_multi_candidate and num_candidates > 1:
-                    # 多候选模式：生成多个候选，GPT-5.2 选择最佳
-                    print(f"    镜头 {i+1}: 生成 {num_candidates} 个尾帧候选...")
-                    end_frame_candidates = generator._generate_end_frame_candidates(
-                        shot=shot,
-                        shot_index=i,
-                        num_candidates=num_candidates,
-                        four_view=four_view_ref,
-                        scene_reference=scene_ref,
-                        visual_style=self.ctx.style_enforcement
-                    )
+            # v7.8.1: 首帧生成失败时记录警告
+            if start_frame is None:
+                self.log_warning(f"镜头 {i+1} 首帧生成失败")
 
-                    # 如果生成失败，回退到单帧生成
-                    if not end_frame_candidates:
-                        self.log_warning(f"镜头 {i+1} 尾帧候选生成失败，回退到单帧生成")
-                        end_frame = generator._generate_end_frame(
-                            shot=shot,
-                            shot_index=i,
-                            four_view=four_view_ref,
-                            scene_reference=scene_ref,
-                            visual_style=self.ctx.style_enforcement
-                        )
-                    else:
-                        # 使用 GPT-5.2 选择最佳尾帧
-                        print(f"    镜头 {i+1}: 选择最佳尾帧...")
-                        end_frame, reasoning = frame_selector.select_best_end_frame(
-                            candidate_paths=end_frame_candidates,
-                            shot=shot,
-                            shot_index=i,
-                            start_frame_path=start_frame,
-                            reference_info=reference_info
-                        )
-                        print(f"      ✓ 选中: {Path(end_frame).name}")
-                        print(f"      理由: {reasoning}")
-                else:
-                    # 单帧模式：直接生成一个帧（节省成本）
-                    print(f"    镜头 {i+1}: 生成尾帧...")
-                    end_frame = generator._generate_end_frame(
-                        shot=shot,
-                        shot_index=i,
-                        four_view=four_view_ref,
-                        scene_reference=scene_ref,
-                        visual_style=self.ctx.style_enforcement
-                    )
+            # v7.8.1: 暂停尾帧生成，视频使用单帧模式
+            end_frame = None
 
             complete_frames.append((start_frame, end_frame))
 
         # 保存到上下文（v7.3 格式: List[Tuple[str, Optional[str]]]）
         self.ctx.complete_frames = complete_frames
 
-        actual_end_frames = sum(1 for _, ef in complete_frames if ef)
-        self.log_info(f"生成 {len(complete_frames)} 个镜头帧 ({actual_end_frames} 个带尾帧)")
+        successful = sum(1 for sf, _ in complete_frames if sf is not None)
+        self.log_info(f"生成 {successful}/{len(complete_frames)} 个镜头帧成功")
         return complete_frames
+
+    def _get_scene_definition(self, shot):
+        """获取镜头对应的场景定义"""
+        if not self.ctx.script or not self.ctx.script.scene_definitions:
+            return None
+
+        scene_id = getattr(shot, 'scene_id', None)
+        if not scene_id:
+            return None
+
+        for scene_def in self.ctx.script.scene_definitions:
+            if scene_def.scene_id == scene_id:
+                return scene_def
+
+        return None
 
     def _get_scene_reference(self, shot):
         """获取镜头对应的场景参考"""
@@ -553,9 +658,9 @@ class ReviewAgent(BaseAgent):
         feedback_lower = feedback.lower()
 
         if "剧本" in feedback or "script" in feedback_lower:
-            return ["FullScriptAgent"]
+            return ["DirectStoryboardAgent"]
         elif "镜头" in feedback or "shot" in feedback_lower:
-            return ["BeatBreakdownAgent"]
+            return ["DirectStoryboardAgent"]
         elif "场景" in feedback or "scene" in feedback_lower:
             return ["SceneGeneratorAgent"]
         elif "角色" in feedback or "主体" in feedback or "character" in feedback_lower:
@@ -566,4 +671,4 @@ class ReviewAgent(BaseAgent):
             return ["VideoGeneratorAgent"]
         else:
             # 默认从头开始
-            return ["FullScriptAgent"]
+            return ["DirectStoryboardAgent"]

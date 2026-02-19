@@ -727,6 +727,32 @@ Choose the appropriate number based on:
 3. The narrative complexity and pacing requirements
 
 ═══════════════════════════════════════════════════════════════
+PACING DISTRIBUTION RULES (v7.7.6 - Shot Allocation)
+═══════════════════════════════════════════════════════════════
+
+⚠️ CRITICAL: Allocate shots to maximize the CORE ACTION of the story.
+
+SHOT ALLOCATION GUIDELINES:
+- Preparation/travel/transition: MAX 20% of total shots (1-2 shots max)
+- Core action/performance/main event: MIN 60% of total shots
+- Opening establishing + closing: ~20% of total shots
+
+ANTI-PATTERNS (FORBIDDEN):
+❌ 3+ consecutive shots on the same simple action (e.g., walking to a door)
+❌ Spending 30%+ of shots on character traveling/arriving
+❌ Repeating the same visual setup across multiple shots
+
+EFFICIENT STORYTELLING:
+✅ If character needs to travel, use 1 shot (time-lapse or montage style)
+✅ Start the story as close to the main event as possible
+✅ Dedicate most shots to the theme's core action
+✅ Each shot should advance the story meaningfully
+
+EXAMPLE (10-shot piano performance):
+✅ GOOD: 1 arrival + 1 backstage + 6 performance + 1 audience + 1 closing = 60% core
+❌ BAD: 3 walking + 2 door + 3 performance + 1 audience + 1 closing = 30% core
+
+═══════════════════════════════════════════════════════════════
 THREE CORE PRINCIPLES
 ═══════════════════════════════════════════════════════════════
 
@@ -910,7 +936,7 @@ CRITICAL:
 - Transition Description: MANDATORY for ALL shots, MUST pass Handshake Method verification (all 9 checks), MUST be achievable in the chosen duration
 - Characters in Shot: List character IDs appearing in this shot (comma-separated, e.g., "char_a,char_b" or "char_a" or leave empty for no characters)
 - ALL content in English
-- Subject Action: ONLY physical state, NO environment
+- Subject Action: "[Facing Direction] + [Body Pose] + [Action State]" - MUST include facing direction (e.g., "Facing audience", "Facing camera", "Facing door"), ONLY physical state, NO environment
 - Subject Camera Sync: "N/A" when Has Subject is "No"
 
 ⚠️ CHARACTER IDENTIFICATION (v7.5.2.2):
@@ -963,6 +989,14 @@ STYLE: {full_script.visual_style if full_script.visual_style else 'Professional 
   - Simple actions: {self._min_shots}-7 shots
   - Medium complexity: 7-9 shots
   - Complex narratives: 9-{self._max_shots} shots
+
+⚠️ PACING DISTRIBUTION (v7.7.6):
+- Preparation/travel/transition: MAX 20% of total shots (1-2 shots max)
+- Core action/performance/main event: MIN 60% of total shots
+- Opening establishing + closing: ~20% of total shots
+- NEVER spend 3+ consecutive shots on the same simple action (e.g., walking to a door)
+- If character needs to travel, use 1 shot (time-lapse or montage style)
+- Start the story as close to the main event as possible
 
 ⚠️ DYNAMIC DURATION (v7.6):
 - Each shot can have a custom duration between {self._min_duration} and {self._max_duration} seconds

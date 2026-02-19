@@ -432,7 +432,7 @@ QUALITY REQUIREMENTS:
 
             # v7.3: 获取对应的尾帧（智能决定）
             end_frame_path = smart_end_frames[i] if i < len(smart_end_frames) else None
-            use_end_frame = getattr(shot, 'use_end_frame', False) if hasattr(shot, 'use_end_frame') else bool(end_frame_path)
+            use_end_frame = getattr(shot, 'use_end_frame', True) if hasattr(shot, 'use_end_frame') else bool(end_frame_path)
 
             if end_frame_path:
                 print(f"    [v7.3] Using end frame constraint for shot {i+1}")
@@ -519,7 +519,10 @@ QUALITY REQUIREMENTS:
         # 如果有尾帧，则使用首尾帧约束模式
         is_transition = end_frame_path is not None
         prompt = self._build_video_prompt(shot, shot_number, script, is_transition)
-        
+
+        # 打印实际 prompt 便于调试
+        print(f"    📝 Prompt ({len(prompt)} chars): {prompt[:200]}{'...' if len(prompt) > 200 else ''}")
+
         # 获取镜头时长
         duration = self._get_shot_duration(shot)
         
