@@ -3,5 +3,6 @@
 直接生成包含主体+背景的完整首尾帧
 """
 from .generator import CompleteFrameGenerator
+from .frame_verifier import FrameVerifier
 
-__all__ = ['CompleteFrameGenerator']
+__all__ = ['CompleteFrameGenerator', 'FrameVerifier']

@@ -40,7 +40,7 @@ def parse_scene_definitions(script_content: str) -> List[SceneDefinition]:
 
     if match:
         scene_block = match.group(1).strip()
-        scene_pattern = r'SCENE_([A-Z]+):\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+?)(?=\nSCENE_|$)'
+        scene_pattern = r'SCENE_([A-Z0-9]+):\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+?)(?=\nSCENE_|$)'
         scene_matches = list(re.finditer(scene_pattern, scene_block, re.DOTALL | re.IGNORECASE))
 
         for scene_match in scene_matches:
@@ -75,9 +75,20 @@ def parse_scene_definitions(script_content: str) -> List[SceneDefinition]:
                     if line_stripped.startswith('['):
                         in_json = True
                         json_buffer = [line_stripped]
+                        # v7.8.9: 用括号计数判断 JSON 数组是否完整
+                        # 避免值中包含 ']' 时提前截断
+                        bracket_depth = line_stripped.count('[') - line_stripped.count(']')
+                        if bracket_depth <= 0:
+                            # 单行 JSON 数组，直接解析
+                            background_elements = parse_background_elements_json(
+                                '\n'.join(json_buffer)
+                            )
+                            in_json = False
+                            json_buffer = []
                     elif in_json:
                         json_buffer.append(line_stripped)
-                        if line_stripped.endswith(']'):
+                        bracket_depth += line_stripped.count('[') - line_stripped.count(']')
+                        if bracket_depth <= 0:
                             background_elements = parse_background_elements_json(
                                 '\n'.join(json_buffer)
                             )
@@ -120,12 +131,84 @@ def parse_scene_definitions(script_content: str) -> List[SceneDefinition]:
     return scene_definitions
 
 
+def _try_fix_json(json_text: str) -> str:
+    """
+    尝试修复常见的 LLM JSON 格式问题（v7.8.8）
+
+    常见问题：
+    - 尾逗号: [{"a":1},]
+    - 单引号: [{'a':1}]
+    - 未转义换行符
+    - ] 后面有多余内容
+    """
+    text = json_text.strip()
+    # 截取到最后一个 ] 为止（去掉 ] 后面的垃圾内容）
+    last_bracket = text.rfind(']')
+    if last_bracket >= 0:
+        text = text[:last_bracket + 1]
+    # 移除尾逗号: ,] → ]  ,} → }
+    text = re.sub(r',\s*]', ']', text)
+    text = re.sub(r',\s*}', '}', text)
+    # 单引号 → 双引号（简单替换，不处理嵌套引号）
+    text = text.replace("'", '"')
+    return text
+
+
 def parse_background_elements_json(json_text: str) -> List[BackgroundElement]:
-    """解析背景元素 JSON 数组"""
+    """
+    解析背景元素 JSON 数组（v7.8.8: 增强鲁棒性）
+
+    支持两种格式：
+    1. 结构化对象数组: [{"element_id":"x","description":"y","importance":"critical",...}]
+    2. 简单字符串数组: ["audience in seats","dim aisle lights",...]
+       → 自动转换为结构化对象，importance 默认 high
+
+    v7.8.8: 增加 JSON 修复策略（尾逗号、单引号、截断等）
+    """
     elements = []
+
+    # 策略1: 直接解析
+    elements_data = None
     try:
         elements_data = json.loads(json_text)
+    except (json.JSONDecodeError, ValueError):
+        pass
+
+    # 策略2: 修复常见格式问题后重试
+    if elements_data is None:
+        try:
+            fixed = _try_fix_json(json_text)
+            elements_data = json.loads(fixed)
+            print(f"    ⚠️ 背景元素 JSON 经修复后解析成功")
+        except (json.JSONDecodeError, ValueError):
+            pass
+
+    # 策略3: 用正则提取 JSON 数组
+    if elements_data is None:
+        array_match = re.search(r'\[.*\]', json_text, re.DOTALL)
+        if array_match:
+            try:
+                fixed = _try_fix_json(array_match.group(0))
+                elements_data = json.loads(fixed)
+                print(f"    ⚠️ 背景元素 JSON 经正则提取后解析成功")
+            except (json.JSONDecodeError, ValueError):
+                pass
+
+    if elements_data is None:
+        print(f"    ❌ 背景元素 JSON 解析失败（3种策略均失败）: {json_text[:200]}")
+        return elements
+
+    try:
         for elem_data in elements_data:
+            # v7.8.2: 兼容简单字符串格式
+            if isinstance(elem_data, str):
+                elem_data = {
+                    "element_id": elem_data.lower().replace(" ", "_")[:30],
+                    "category": "environment",
+                    "description": elem_data,
+                    "importance": "high",
+                }
+
             try:
                 importance = ElementImportance(str(elem_data.get('importance', 'medium')).lower())
             except ValueError:
@@ -158,8 +241,8 @@ def parse_background_elements_json(json_text: str) -> List[BackgroundElement]:
         if elements:
             critical = [e for e in elements if e.importance == ElementImportance.CRITICAL]
             print(f"    ✓ 解析 {len(elements)} 个背景元素（{len(critical)} 个 CRITICAL）")
-    except (json.JSONDecodeError, ValueError, KeyError, TypeError) as e:
-        print(f"    ❌ 背景元素 JSON 解析失败: {e}")
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        print(f"    ❌ 背景元素构建失败: {e}")
     return elements
 
 

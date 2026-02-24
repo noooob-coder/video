@@ -319,29 +319,50 @@ class SubjectAnalysisAgent(BaseAgent):
 
 
 class SceneGeneratorAgent(BaseAgent):
-    """Stage 3: 场景参考图生成 Agent"""
+    """Stage 3: 情绪板生成 Agent（v7.10: 替代多场景参考图）"""
 
     name = "SceneGeneratorAgent"
-    description = "为每个场景生成参考图"
+    description = "生成统一情绪板参考图"
     requires_confirmation = False
     dependencies = ["DirectStoryboardAgent"]
 
     async def run(self) -> Any:
-        from ..scene_generator import SceneGenerator
+        from ..mood_board_generator import MoodBoardGenerator
+        from ..models import SceneReference, MultiSceneReference
 
-        generator = SceneGenerator()
+        generator = MoodBoardGenerator()
 
-        # 生成场景参考图（同步方法）
-        scene_references = generator.generate(
-            script=self.ctx.script,
-            visual_style=self.ctx.style_enforcement
+        # 生成单一情绪板
+        mood_board = generator.generate(script=self.ctx.script)
+
+        mood_board_path = mood_board.mood_board_path
+
+        # 包装为 SceneReference（下游兼容）
+        mood_scene_ref = SceneReference(
+            scene_image_path=mood_board_path,
+            image_path=mood_board_path,
+            scene_id="mood_board",
+            scene_name="Unified Mood Board",
+            color_palette=mood_board.color_palette,
+            style_keywords=mood_board.style_keywords,
+            visual_style_guide=mood_board.visual_style_guide,
+            lighting_style=mood_board.lighting_style,
+            texture_style=mood_board.texture_style,
+            environment_description=f"Mood board for {self.ctx.theme}",
+            atmosphere="Professional cinematic atmosphere",
         )
 
-        # 保存到上下文
-        self.ctx.scene_references = scene_references
+        # 所有 shot 映射到同一个 mood_board
+        shots = self.ctx.script.shots if self.ctx.script else []
+        shot_scene_mapping = {i: "mood_board" for i in range(len(shots))}
 
-        scene_count = len(scene_references.scenes) if hasattr(scene_references, 'scenes') else 0
-        self.log_info(f"生成 {scene_count} 个场景参考图")
+        scene_references = MultiSceneReference(
+            scenes=[mood_scene_ref],
+            shot_scene_mapping=shot_scene_mapping
+        )
+
+        self.ctx.scene_references = scene_references
+        self.log_info(f"生成统一情绪板参考图: {mood_board_path}")
 
         return scene_references
 
@@ -432,11 +453,17 @@ class CompleteFrameAgent(BaseAgent):
         if self.ctx.character_definitions:
             generator._character_definitions = self.ctx.character_definitions
 
-        # v7.7.2: 读取多候选配置
+        # 读取配置（v7.7.2 多候选 + v7.8.2 帧验证共用）
         config_path = Path(__file__).parent.parent.parent / "config" / "config.yaml"
         with open(config_path, 'r', encoding='utf-8') as f:
             config = yaml.safe_load(f)
 
+        # v7.8.2: 初始化帧验证器
+        if config.get('frame_verification', {}).get('enabled', False):
+            verifier_llm = LangChainLLMProvider('frame_verifier')
+            generator.init_frame_verifier(verifier_llm)
+
+        # v7.7.2: 读取多候选配置
         multi_candidate_config = config.get('multi_candidate', {})
         use_multi_candidate = multi_candidate_config.get('enabled', False)
         num_candidates = multi_candidate_config.get('num_candidates', 1)
@@ -455,7 +482,8 @@ class CompleteFrameAgent(BaseAgent):
         session_id = datetime.now().strftime("%Y%m%d_%H%M%S")
 
         # 统计镜头信息
-        self.log_info(f"镜头总数: {total}, 尾帧生成: 已暂停（v7.8.1 单帧模式）")
+        end_frame_count = sum(1 for s in shots if getattr(s, 'use_end_frame', True))
+        self.log_info(f"镜头总数: {total}, 需要尾帧: {end_frame_count}/{total}")
 
         # v7.7.2: 根据配置显示不同的模式信息
         if use_multi_candidate and num_candidates > 1:
@@ -463,8 +491,17 @@ class CompleteFrameAgent(BaseAgent):
         else:
             self.log_info("v7.7.2: 使用单帧直接生成模式（节省成本）")
 
+        # v7.9 fix: 追踪上一镜尾帧（用于智能参考图选择 v7.7.3）
+        previous_end_frame = None
+        previous_shot = None
+
+        # v7.9: 读取 skip_end_frame 配置
+        skip_end_frame = config.get('skip_end_frame', False)
+
         for i, shot in enumerate(shots):
             use_end_frame = getattr(shot, 'use_end_frame', True)
+            if skip_end_frame:
+                use_end_frame = False
             shot_type = getattr(shot, 'shot_type', 'dynamic')
             await self.report_progress(i + 1, total, f"生成第 {i + 1} 个镜头帧 (type: {shot_type}, end_frame: {use_end_frame})")
 
@@ -508,7 +545,9 @@ class CompleteFrameAgent(BaseAgent):
                         scene_reference=scene_ref,
                         scene_definition=scene_def,
                         visual_style=self.ctx.style_enforcement,
-                        session_id=session_id
+                        session_id=session_id,
+                        previous_end_frame=previous_end_frame,
+                        previous_shot=previous_shot
                     )
                 else:
                     # 使用 GPT-5.2 选择最佳首帧
@@ -536,17 +575,43 @@ class CompleteFrameAgent(BaseAgent):
                     scene_reference=scene_ref,
                     scene_definition=scene_def,
                     visual_style=self.ctx.style_enforcement,
-                    session_id=session_id
+                    session_id=session_id,
+                    previous_end_frame=previous_end_frame,
+                    previous_shot=previous_shot
                 )
 
             # v7.8.1: 首帧生成失败时记录警告
             if start_frame is None:
                 self.log_warning(f"镜头 {i+1} 首帧生成失败")
 
-            # v7.8.1: 暂停尾帧生成，视频使用单帧模式
+            # v7.8.10: 恢复尾帧生成（v7.8.1 曾暂停）
             end_frame = None
+            if use_end_frame and start_frame is not None:
+                print(f"    镜头 {i+1}: 生成尾帧...")
+                # API 限流保护
+                time.sleep(2.0)
+                end_frame = generator._generate_end_frame(
+                    shot=shot,
+                    shot_index=i,
+                    four_view=four_view_ref,
+                    scene_reference=scene_ref,
+                    scene_definition=scene_def,
+                    visual_style=self.ctx.style_enforcement,
+                    session_id=session_id
+                )
+                if end_frame:
+                    print(f"      ✓ 尾帧生成成功")
+                else:
+                    self.log_warning(f"镜头 {i+1} 尾帧生成失败")
 
             complete_frames.append((start_frame, end_frame))
+
+            # v7.9 fix: 更新上一镜信息（用于下一镜的智能参考图选择）
+            if end_frame:
+                previous_end_frame = end_frame
+            elif start_frame:
+                previous_end_frame = start_frame
+            previous_shot = shot
 
         # 保存到上下文（v7.3 格式: List[Tuple[str, Optional[str]]]）
         self.ctx.complete_frames = complete_frames
@@ -571,18 +636,22 @@ class CompleteFrameAgent(BaseAgent):
         return None
 
     def _get_scene_reference(self, shot):
-        """获取镜头对应的场景参考"""
+        """获取镜头对应的场景参考（v7.10: 支持 mood board 模式）"""
         if not self.ctx.scene_references:
             return None
 
         scene_id = getattr(shot, 'scene_id', None)
-        if not scene_id:
-            return None
-
         scenes = getattr(self.ctx.scene_references, 'scenes', [])
-        for scene in scenes:
-            if getattr(scene, 'scene_id', None) == scene_id:
-                return scene
+
+        # 精确匹配
+        if scene_id:
+            for scene in scenes:
+                if getattr(scene, 'scene_id', None) == scene_id:
+                    return scene
+
+        # 回退：mood board 模式下只有一个场景，直接返回
+        if len(scenes) == 1:
+            return scenes[0]
 
         return None
 

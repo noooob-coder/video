@@ -128,7 +128,7 @@ class MultiCharacterFourViewGenerator(IGenerator):
         char_description = self._build_character_description(character)
 
         # 构建一次性四视图提示词
-        prompt = self._build_four_view_sheet_prompt(char_description, style_enforcement)
+        prompt = self._build_four_view_sheet_prompt(char_description)
 
         # 输出路径
         image_filename = f"{timestamp}_char_{character.character_id}_four_views.png"
@@ -136,12 +136,34 @@ class MultiCharacterFourViewGenerator(IGenerator):
 
         print(f"      Generating four-view sheet (single API call)...")
 
-        try:
-            self._image_generator.generate(prompt, str(image_path))
-            print(f"        [OK] Four-view sheet generated")
-        except Exception as e:
-            print(f"        [FAILED] Four-view sheet generation failed: {e}")
-            image_path.touch()
+        max_retries = 2
+        for attempt in range(1, max_retries + 1):
+            try:
+                if attempt > 1:
+                    print(f"      🔄 重试第 {attempt}/{max_retries} 次...")
+                self._image_generator.generate(prompt, str(image_path))
+                # 验证生成的文件有效
+                if image_path.exists() and image_path.stat().st_size > 0:
+                    print(f"        [OK] Four-view sheet generated")
+                    break
+                else:
+                    print(f"        [FAILED] Four-view sheet file is empty or missing")
+                    if image_path.exists():
+                        image_path.unlink()
+                    if attempt < max_retries:
+                        import time
+                        time.sleep(5)
+            except Exception as e:
+                error_msg = str(e)[:100]
+                print(f"        [FAILED] Four-view sheet generation failed: {error_msg}")
+                if image_path.exists():
+                    image_path.unlink()
+                if attempt < max_retries:
+                    is_timeout = 'timeout' in error_msg.lower() or 'timed out' in error_msg.lower()
+                    delay = 10 if is_timeout else 5
+                    print(f"        ⏳ 等待 {delay} 秒后重试...")
+                    import time
+                    time.sleep(delay)
 
         return str(image_path)
 
@@ -177,7 +199,7 @@ class MultiCharacterFourViewGenerator(IGenerator):
 
         return ", ".join(parts)
 
-    def _build_four_view_sheet_prompt(self, character_description: str, style_enforcement: str) -> str:
+    def _build_four_view_sheet_prompt(self, character_description: str) -> str:
         """
         构建一次性四视图生成提示词（v7.7.5.1）
 
@@ -186,7 +208,6 @@ class MultiCharacterFourViewGenerator(IGenerator):
 
         Args:
             character_description: 角色描述
-            style_enforcement: 风格强制文本
 
         Returns:
             提示词
@@ -205,7 +226,5 @@ REQUIREMENTS:
 - Ultra-realistic photography style, like professional casting reference photos
 - Same clothing, hairstyle, body proportions in every view
 
-DO NOT: anime, cartoon, illustration, stylized art, dramatic poses, text labels, multiple people.
-
-{style_enforcement}"""
+DO NOT: anime, cartoon, illustration, stylized art, dramatic poses, text labels, multiple people."""
 

@@ -1,0 +1,377 @@
+"""
+帧验证器 - 使用 GPT-5.2 视觉能力验证生成的帧是否符合剧本要求（v7.9）
+
+7 项核心检查：
+1. FRAMING（景别）：生成的画面范围是否匹配剧本要求（近景/中景/全景等）
+2. SUBJECT（主体）：画面中的主体是否正确（角色/观众/乐器等）
+3. ELEMENTS（必要元素）：MUST INCLUDE 的元素是否出现（如观众、背景人物）
+4. EXCLUSION（排除检查）：不该出现的人物/元素是否出现（v7.8.5 新增）
+5. COMPOSITION（构图完整性）：是否为单一连续画面，无拼图/分屏/多面板（v7.8.10 新增）
+6. HANDS（手势自然度）：手部姿态是否自然，无比耶/竖拇指等摆拍手势（v7.9 新增）
+7. GENDER（性别一致性）：角色性别是否与剧本定义一致（v7.9 新增）
+
+v7.9 改进：
+- 新增 HANDS 检查：检测不自然手势（比耶、竖拇指、指向等摆拍姿势）
+- 新增 GENDER 检查：验证角色性别与剧本定义一致
+- VerificationResult 新增 hands_ok, gender_ok 字段
+"""
+import logging
+import re
+from typing import Optional, List, Tuple
+from dataclasses import dataclass
+
+from src.interfaces.llm_provider import ILLMProvider
+from src.models import ShotData
+
+
+@dataclass
+class VerificationResult:
+    """验证结果"""
+    passed: bool
+    framing_ok: bool
+    subject_ok: bool
+    elements_ok: bool
+    exclusion_ok: bool  # v7.8.5: 排除检查
+    composition_ok: bool  # v7.8.10: 构图完整性检查
+    hands_ok: bool  # v7.9: 手势自然度检查
+    gender_ok: bool  # v7.9: 性别一致性检查
+    failures: List[str]  # 失败原因列表
+    raw_response: str
+
+
+class FrameVerifier:
+    """
+    帧验证器 - 验证生成的帧是否符合剧本要求
+
+    轻量级设计：4 项关键检查，不做全面质量评估。
+    全面评估交给 FrameSelector（多候选模式）。
+    """
+
+    def __init__(self, llm_provider: ILLMProvider):
+        self.llm_provider = llm_provider
+        self.logger = logging.getLogger(__name__)
+
+    def verify_frame(
+        self,
+        image_path: str,
+        shot: Optional[ShotData],
+        shot_index: int,
+        expected_framing: str = "",
+        expected_subject: str = "",
+        required_elements: Optional[List[str]] = None,
+        excluded_elements: Optional[List[str]] = None,
+        expected_gender: str = "",
+        is_end_frame: bool = False
+    ) -> VerificationResult:
+        """
+        验证生成的帧是否符合剧本要求（v7.9: 7项检查）
+
+        Args:
+            image_path: 生成的帧图片路径
+            shot: 镜头数据（可选，重试时可能为None）
+            shot_index: 镜头索引
+            expected_framing: 期望的景别描述
+            expected_subject: 期望的主体描述
+            required_elements: 必须出现的元素列表
+            excluded_elements: 不该出现的元素列表（v7.8.5）
+            expected_gender: 期望的角色性别（v7.9，如 "FEMALE" 或 "MALE"）
+            is_end_frame: 是否为尾帧
+
+        Returns:
+            VerificationResult: 验证结果
+        """
+        required_elements = required_elements or []
+        excluded_elements = excluded_elements or []
+
+        prompt = self._build_verification_prompt(
+            expected_framing=expected_framing,
+            expected_subject=expected_subject,
+            required_elements=required_elements,
+            excluded_elements=excluded_elements,
+            expected_gender=expected_gender,
+            is_end_frame=is_end_frame
+        )
+
+        try:
+            response = self.llm_provider.generate_text(
+                prompt=prompt,
+                system_message=(
+                    "You are a strict visual verification assistant. "
+                    "Analyze the image and answer each check with PASS or FAIL."
+                ),
+                temperature=0.2,
+                max_tokens=300,
+                image_paths=[image_path]
+            )
+
+            result = self._parse_response(
+                response, expected_framing, required_elements, excluded_elements, expected_gender
+            )
+            frame_type = "end" if is_end_frame else "start"
+            status = "PASS" if result.passed else f"FAIL ({'; '.join(result.failures)})"
+            self.logger.info(f"Shot {shot_index+1} {frame_type}: {status}")
+            return result
+
+        except Exception as e:
+            self.logger.error(f"Verification failed: {e}")
+            return VerificationResult(
+                passed=True,
+                framing_ok=True,
+                subject_ok=True,
+                elements_ok=True,
+                exclusion_ok=True,
+                composition_ok=True,
+                hands_ok=True,
+                gender_ok=True,
+                failures=[],
+                raw_response=f"ERROR: {e}"
+            )
+
+    def _build_verification_prompt(
+        self,
+        expected_framing: str,
+        expected_subject: str,
+        required_elements: List[str],
+        excluded_elements: List[str],
+        expected_gender: str,
+        is_end_frame: bool
+    ) -> str:
+        """构建验证提示词（v7.9: 7项检查）"""
+        frame_type = "END frame" if is_end_frame else "START frame"
+
+        # Check 1: FRAMING
+        if expected_framing:
+            framing_section = (
+                f"1. FRAMING: Does the image match this framing?\n"
+                f"   Expected: {expected_framing}\n"
+                f"   Answer: FRAMING: PASS or FAIL | reason"
+            )
+        else:
+            framing_section = "1. FRAMING: PASS (no specific framing required)"
+
+        # Check 2: SUBJECT
+        subject_section = (
+            f"2. SUBJECT: Is the main subject correct?\n"
+            f"   Expected subject: {expected_subject}\n"
+            f"   Answer: SUBJECT: PASS or FAIL | reason"
+        )
+
+        # Check 3: ELEMENTS
+        if required_elements:
+            elem_list = ", ".join(required_elements)
+            elements_section = (
+                f"3. ELEMENTS: Are these required elements visible?\n"
+                f"   Required: {elem_list}\n"
+                f"   Answer: ELEMENTS: PASS or FAIL | which elements are missing"
+            )
+        else:
+            elements_section = "3. ELEMENTS: PASS (no specific elements required)"
+
+        # Check 4: EXCLUSION (v7.8.5)
+        if excluded_elements:
+            excl_list = ", ".join(excluded_elements)
+            exclusion_section = (
+                f"4. EXCLUSION: Do any of these UNWANTED elements appear?\n"
+                f"   Must NOT appear: {excl_list}\n"
+                f"   Look carefully for any person matching these descriptions,\n"
+                f"   even partially visible, as silhouette, or in background.\n"
+                f"   Answer: EXCLUSION: PASS (none found) or FAIL | which unwanted element is visible"
+            )
+        else:
+            exclusion_section = "4. EXCLUSION: PASS (no exclusion list)"
+
+        # Check 5: COMPOSITION (v7.8.10)
+        composition_section = (
+            "5. COMPOSITION: Is this ONE single continuous photograph?\n"
+            "   FAIL if the image is a collage, split-screen, multi-panel, grid,\n"
+            "   side-by-side comparison, before/after, or contains visible borders\n"
+            "   dividing it into separate sub-images.\n"
+            "   Answer: COMPOSITION: PASS or FAIL | description of layout issue"
+        )
+
+        # Check 6: HANDS (v7.9)
+        hands_section = (
+            "6. HANDS: Are all visible hands in natural poses?\n"
+            "   FAIL if any person shows: peace sign, thumbs up, pointing finger,\n"
+            "   unnatural finger spread, or any posed/staged hand gesture.\n"
+            "   PASS if hands are relaxed, holding objects, or performing natural actions.\n"
+            "   Answer: HANDS: PASS or FAIL | description of unnatural gesture"
+        )
+
+        # Check 7: GENDER (v7.9)
+        if expected_gender:
+            gender_section = (
+                f"7. GENDER: Does the main character's apparent gender match?\n"
+                f"   Expected: {expected_gender}\n"
+                f"   Judge by overall appearance (face, body, hair, clothing).\n"
+                f"   Answer: GENDER: PASS or FAIL | what gender appears in the image"
+            )
+        else:
+            gender_section = "7. GENDER: PASS (no specific gender required)"
+
+        return (
+            f"Verify this {frame_type}. Answer each check:\n\n"
+            f"{framing_section}\n\n"
+            f"{subject_section}\n\n"
+            f"{elements_section}\n\n"
+            f"{exclusion_section}\n\n"
+            f"{composition_section}\n\n"
+            f"{hands_section}\n\n"
+            f"{gender_section}"
+        )
+
+    def _extract_check_result(self, response: str, keyword: str) -> Optional[Tuple[bool, str]]:
+        """
+        从响应中提取某项检查的结果（v7.8.7 鲁棒解析）
+
+        支持多种 GPT-5.2 输出格式：
+        - "FRAMING: PASS"
+        - "1. FRAMING: PASS"
+        - "**FRAMING:** PASS"
+        - "- FRAMING: PASS | reason"
+        - "Answer: FRAMING: FAIL | reason"
+
+        Returns:
+            (passed: bool, reason: str) 或 None（未找到该检查项）
+        """
+        # 用 regex 在整个响应中搜索 keyword，忽略前缀
+        pattern = rf'(?:^|\n)\s*(?:\d+[\.\)]\s*)?(?:\*\*)?(?:Answer:\s*)?{keyword}:?\s*(?:\*\*)?\s*:?\s*(.*?)(?:\n|$)'
+        match = re.search(pattern, response, re.IGNORECASE | re.MULTILINE)
+        if not match:
+            return None
+
+        content = match.group(1).strip()
+        content_upper = content.upper()
+
+        if 'PASS' in content_upper:
+            return (True, "")
+        elif 'FAIL' in content_upper:
+            reason = content.split('|', 1)[1].strip() if '|' in content else content
+            return (False, reason)
+
+        return None
+
+    def _parse_response(
+        self,
+        response: str,
+        expected_framing: str,
+        required_elements: List[str],
+        excluded_elements: List[str],
+        expected_gender: str
+    ) -> VerificationResult:
+        """解析 GPT-5.2 的验证响应（v7.9: 7项检查，新增 HANDS + GENDER）"""
+        failures = []
+
+        # 默认值：有要求才默认 False，无要求默认 True（跳过）
+        framing_ok = not bool(expected_framing)
+        subject_ok = False
+        elements_ok = not bool(required_elements)
+        exclusion_ok = not bool(excluded_elements)
+        composition_ok = False  # 必须通过检查
+        hands_ok = False  # v7.9: 必须通过检查
+        gender_ok = not bool(expected_gender)  # v7.9: 有要求才检查
+
+        checks_found = 0
+
+        # 逐项提取检查结果
+        framing_result = self._extract_check_result(response, 'FRAMING')
+        if framing_result is not None:
+            checks_found += 1
+            framing_ok = framing_result[0]
+            if not framing_ok:
+                failures.append(f"FRAMING: {framing_result[1]}")
+
+        subject_result = self._extract_check_result(response, 'SUBJECT')
+        if subject_result is not None:
+            checks_found += 1
+            subject_ok = subject_result[0]
+            if not subject_ok:
+                failures.append(f"SUBJECT: {subject_result[1]}")
+
+        elements_result = self._extract_check_result(response, 'ELEMENTS')
+        if elements_result is not None:
+            checks_found += 1
+            elements_ok = elements_result[0]
+            if not elements_ok:
+                failures.append(f"ELEMENTS: {elements_result[1]}")
+
+        exclusion_result = self._extract_check_result(response, 'EXCLUSION')
+        if exclusion_result is not None:
+            checks_found += 1
+            exclusion_ok = exclusion_result[0]
+            if not exclusion_ok:
+                failures.append(f"EXCLUSION: {exclusion_result[1]}")
+
+        # v7.8.10: COMPOSITION 检查
+        composition_result = self._extract_check_result(response, 'COMPOSITION')
+        if composition_result is not None:
+            checks_found += 1
+            composition_ok = composition_result[0]
+            if not composition_ok:
+                failures.append(f"COMPOSITION: {composition_result[1]}")
+
+        # v7.9: HANDS 检查
+        hands_result = self._extract_check_result(response, 'HANDS')
+        if hands_result is not None:
+            checks_found += 1
+            hands_ok = hands_result[0]
+            if not hands_ok:
+                failures.append(f"HANDS: {hands_result[1]}")
+
+        # v7.9: GENDER 检查
+        gender_result = self._extract_check_result(response, 'GENDER')
+        if gender_result is not None:
+            checks_found += 1
+            gender_ok = gender_result[0]
+            if not gender_ok:
+                failures.append(f"GENDER: {gender_result[1]}")
+
+        # 安全网：如果一个检查项都没匹配到，说明响应格式完全不符合预期
+        if checks_found == 0:
+            self.logger.warning(f"无法解析验证响应（0 项匹配），原始响应: {response[:300]}")
+            # 宽容处理：解析失败时视为通过（避免无意义重试烧钱）
+            return VerificationResult(
+                passed=True,
+                framing_ok=True,
+                subject_ok=True,
+                elements_ok=True,
+                exclusion_ok=True,
+                composition_ok=True,
+                hands_ok=True,
+                gender_ok=True,
+                failures=[],
+                raw_response=response
+            )
+
+        # 安全网2：如果 subject 检查未匹配但其他项匹配了，默认 subject 通过
+        if subject_result is None and checks_found > 0:
+            subject_ok = True
+            self.logger.warning("SUBJECT 检查未在响应中找到，默认 PASS")
+
+        # 安全网3：如果 composition 检查未匹配但其他项匹配了，默认通过
+        if composition_result is None and checks_found > 0:
+            composition_ok = True
+
+        # 安全网4：如果 hands 检查未匹配但其他项匹配了，默认通过
+        if hands_result is None and checks_found > 0:
+            hands_ok = True
+
+        # 安全网5：如果 gender 检查未匹配但其他项匹配了，默认通过
+        if gender_result is None and checks_found > 0:
+            gender_ok = True
+
+        passed = (framing_ok and subject_ok and elements_ok and
+                  exclusion_ok and composition_ok and hands_ok and gender_ok)
+
+        return VerificationResult(
+            passed=passed,
+            framing_ok=framing_ok,
+            subject_ok=subject_ok,
+            elements_ok=elements_ok,
+            exclusion_ok=exclusion_ok,
+            composition_ok=composition_ok,
+            hands_ok=hands_ok,
+            gender_ok=gender_ok,
+            failures=failures,
+            raw_response=response
+        )

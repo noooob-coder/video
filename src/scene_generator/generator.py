@@ -107,7 +107,7 @@ class SceneGenerator(IGenerator):
             scene_references.append(scene_ref)
 
         # 建立镜头到场景的映射（基于 shot.scene_id）
-        for i, shot in enumerate(script.shots[:9]):
+        for i, shot in enumerate(script.shots):
             if shot.scene_id:
                 shot_scene_mapping[i] = shot.scene_id
             else:
@@ -421,11 +421,11 @@ OUTPUT: One professional PHOTOREALISTIC cinematic scene reference image."""
                 'id': 'scene_0',
                 'name': f"Scene for {script.theme}",
                 'description': script.theme,
-                'shot_indices': list(range(9)),
+                'shot_indices': list(range(len(script.shots) if script.shots else 0)),
                 'environments': [script.theme]
             }]
 
-        for i, shot in enumerate(script.shots[:9]):
+        for i, shot in enumerate(script.shots):
             env = getattr(shot, 'environment', '') or ''
 
             # 提取场景关键特征用于去重
@@ -453,7 +453,7 @@ OUTPUT: One professional PHOTOREALISTIC cinematic scene reference image."""
                 'id': 'scene_0',
                 'name': f"Scene for {script.theme}",
                 'description': script.theme,
-                'shot_indices': list(range(9)),
+                'shot_indices': list(range(len(script.shots) if script.shots else 0)),
                 'environments': [script.theme]
             }]
 
@@ -562,9 +562,10 @@ OUTPUT: One professional PHOTOREALISTIC cinematic scene reference image."""
             for shot_idx in scene_info['shot_indices']:
                 mapping[shot_idx] = scene_info['id']
 
-        # 确保所有9个镜头都有映射
+        # 确保所有镜头都有映射
         default_scene_id = unique_scenes[0]['id'] if unique_scenes else 'scene_0'
-        for i in range(9):
+        total_shots = len(script.shots) if script.shots else 0
+        for i in range(total_shots):
             if i not in mapping:
                 mapping[i] = default_scene_id
 

@@ -8,9 +8,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is an AI-powered video generation system that transforms text themes into professional-quality short videos through a Multi-Agent pipeline. The system uses multiple AI models (GPT-5.2, Gemini 3 Pro Image Preview 4K, Doubao SeeDance 1.5 Pro) to generate scripts, mood boards, character references, hero frames, and final videos.
+This is an AI-powered video generation system that transforms text themes into professional-quality short videos through a Multi-Agent pipeline. The system uses multiple AI models (GPT-5.2, Gemini 3 Pro Image Preview, Doubao SeeDance 1.5 Pro) to generate scripts, mood boards, character references, hero frames, and final videos.
 
-**Current Version**: v7.8 (Single-Stage Direct Storyboard Generation)
+**Current Version**: v7.10 (Unified Mood Board + FrameVerifier 7-Check)
 
 ## Core Architecture
 
@@ -30,18 +30,33 @@ Stage 1: DirectStoryboardAgent (CRAG-enhanced, single-stage) [v7.8 NEW]
 Stage 2: CameraRigAgent (professional equipment specs)
     ↓
 Stage 3+4: Parallel Generation
-         ├── SceneGeneratorAgent (use pre-defined scenes with background_people field)
-         │   └── Uses Gemini 3 Pro Image Preview 4K [v7.7.4]
+         ├── SceneGeneratorAgent → MoodBoardGenerator (v7.10: single mood board)
+         │   ├── Replaces per-scene reference images with ONE unified mood board
+         │   ├── Extracts scene_definitions + key locations + key props into prompt
+         │   └── Uses Gemini 3 Pro Image Preview
          └── FourViewAgent (multi-character four-views) [v7.7.5.1 ONE-SHOT]
               ├── For each character: one-shot four-view sheet (front/left/right/back)
               ├── Single API call per character (75% cost reduction vs v7.7.4)
               ├── Better consistency (all views generated together)
-              └── Uses Gemini 3 Pro Image Preview 4K [v7.7.5.1]
+              └── Uses Gemini 3 Pro Image Preview [v7.7.5.1]
     ↓
-Stage 5: CompleteFrameAgent [v7.7.5.1 ENHANCED - Optimized Prompts]
-         ├── Each shot uses its assigned scene_id to get correct scene reference
+Stage 5: CompleteFrameAgent [v7.10 Unified Mood Board Reference]
+         ├── All shots use single mood board as scene reference (v7.10)
+         ├── Fallback: when scene_id mismatch and only 1 scene, use that scene
          ├── Multi-character independent four-views for consistency
-         ├── Uses Gemini 3 Pro Image Preview 4K [v7.7.5.1]
+         ├── Uses Gemini 3 Pro Image Preview
+         ├── **v7.9 Professional Prompt Simplification**: 280-400 words → 60-80 words
+         │   ├── Removed: Style/HANDS/COMPOSITION negative constraint blocks (~80 words of "NO" statements)
+         │   ├── Positive-only language (image models respond better to positive instructions)
+         │   ├── Opening line covers style+composition+ratio: "Photorealistic cinematic photograph, 16:9, single continuous frame."
+         │   ├── Hand constraint: "Natural relaxed hands." (3 words vs 30)
+         │   ├── Framing instructions shortened (e.g., "Extreme close-up. Subject fills entire frame.")
+         │   ├── Exclusion lines use positive scene descriptions instead of "do NOT" constraints
+         │   ├── Reference guidance: one short sentence per type
+         │   └── Quality control delegated to FrameVerifier 7-check system (FRAMING/SUBJECT/ELEMENTS/EXCLUSION/COMPOSITION/HANDS/GENDER)
+         ├── **v7.7.6 Character Identity Injection**:
+         │   ├── Character definitions injected into frame prompts (age, gender, appearance, clothing)
+         │   └── Ensures character identity consistency across all shots
          ├── **Intelligent Reference Image Selection** [v7.7.3]:
          │   ├── Next shot's start frame can reference previous shot's end frame
          │   ├── Conditions: same scene + same characters + not first shot
@@ -63,7 +78,82 @@ Stage 6: VideoGeneratorAgent + VideoMergerAgent
 
 **IMPORTANT**: 工作流固定为写实+电影级风格，不再需要风格选择步骤。StyleDecisionAgent已被移除，风格在AgentContext初始化时自动设置。
 
-**v7.8 Key Features (Single-Stage Direct Storyboard Generation)** ⚠️ CURRENT:
+**v7.10 Key Features (Unified Mood Board + FrameVerifier 7-Check)** ⚠️ CURRENT:
+- **统一情绪板替代多场景参考图**：
+  - SceneGeneratorAgent 改用 MoodBoardGenerator，生成 1 张情绪板（替代 N 张独立场景参考图）
+  - 解决同一场地（如剧院）在不同参考图中色调/建筑风格/灯光完全不同的问题
+  - 情绪板 prompt 综合所有 scene_definitions 的场景名、描述、氛围、灯光
+  - 结果包装为 MultiSceneReference（1 个 SceneReference，scene_id="mood_board"）
+  - 所有 shot 映射到同一个 mood_board scene_id
+- **CompleteFrameAgent 场景回退**：
+  - 新增回退逻辑：当 scene_id 匹配不到且只有 1 个场景时，直接返回该场景
+  - 确保 mood board 模式下所有 shot 都能拿到参考图
+- **FrameVerifier 升级到 7 项检查**（从 v7.9 的 5 项）：
+  - 原有：FRAMING / SUBJECT / ELEMENTS / EXCLUSION / COMPOSITION
+  - 新增：HANDS（手势自然度）/ GENDER（性别一致性）
+  - 初始化 print 修正为 "7-check verification"
+- **MoodBoardGenerator 精简**（v7.10）：
+  - 移除未使用的 LLM provider（LangChainLLMProvider、PromptManager）
+  - 移除硬编码 stub 方法（_analyze_emotions、_generate_style_guide、_extract_style_elements）
+  - generate() 简化为：生成图片 → 构建 MoodBoard 对象
+- **previous_end_frame 传递修复**：
+  - CompleteFrameAgent 循环中正确追踪和传递 previous_end_frame / previous_shot
+  - 修复 v7.7.3 智能参考图选择被绕过的问题
+- **代码质量修复**：
+  - `import re` 从方法内部移到文件顶部（消除 6 处重复）
+  - 正则表达式 `\bempty\s+(?:room|stage|hall|street)` 补全尾部 `\b`
+
+**v7.9 Key Features (Professional Prompt Simplification)**:
+- **Prompt 从 280-400 词精简到 60-80 词**：
+  - 移除 Style 块（3 行 11 个 "NO" 语句）
+  - 移除 HANDS 块（30 词否定约束 → 3 词 "Natural relaxed hands."）
+  - 移除 COMPOSITION 块（30 词否定约束 → 开头一句覆盖）
+  - 开头统一为 `Photorealistic cinematic photograph, 16:9, single continuous frame.`
+- **全面正面语言**：图像模型对正面指令响应更好，否定约束反而引起注意
+  - 景别指令精简（如 `"Extreme close-up. Subject fills entire frame."` 替代 25 词版本）
+  - 观众排除：正面描述相机朝向（替代 5 句 "do NOT"）
+  - 乐器排除：正面描述画面内容（替代 3 句否定约束）
+  - 参考图指导：一句话（替代 30+ 词指令）
+- **质量控制策略转变**：从 prompt 约束转向 FrameVerifier 后验检查
+  - FrameVerifier 7 项检查：FRAMING / SUBJECT / ELEMENTS / EXCLUSION / COMPOSITION / HANDS / GENDER
+  - 验证失败自动重试（最多 5 次），追踪最佳帧
+  - prompt 负责"画什么"，verifier 负责"画对了吗"
+- **v7.8.10 底层修复保留**：
+  - 尾帧生成已恢复（不再 hardcode None）
+  - 角色一致性修复（大小写匹配、群体角色过滤、性别强调）
+  - 非角色镜头场景参考修复
+  - FrameVerifier COMPOSITION 检查
+
+**v7.8.1 Key Features (CompactPromptBuilder + Prompt Optimization)**:
+- **CompactPromptBuilder**: 视频提示词大幅精简
+  - 只保留画面描述 + 动作变化 + 镜头运动 + 风格约束
+  - 移除所有指令性/规则性内容（视频模型不理解）
+  - 目标 <300 字符自然语言描述
+  - optical_rig 不再传入视频 prompt（视频模型不理解设备型号）
+- **CompleteFrameGenerator v7.7.5 Prompt Simplification**: 图像提示词精简
+  - 从 300-500 词缩减到 60-100 词
+  - 去掉图像模型不需要的字段：tri_axis、narrative_intent、camera_offset
+  - 合并冗余字段：relationship → visual_desc, frame_intention → subject_action
+  - optical_rig 通过 `_convert_optical_rig_to_effect()` 转换为视觉效果描述
+  - 风格约束从 30 行缩减到 2 句
+  - 参考图约束精简（参考图已作为 image input 传入）
+- **v7.7.6 Character Identity Injection**: 角色身份注入
+  - CompleteFrameGenerator 新增 `_character_definitions` 属性
+  - 从角色定义提取外观描述注入到帧 prompt（年龄、性别、外貌、服装）
+  - 确保角色身份在所有镜头中保持一致
+- **Start/End Subject Action Format**: 动作格式增强
+  - 新格式：`[Facing Direction] + [Body Pose] + [Action State]`
+  - 增加朝向信息，提升方向一致性
+- **Empty File Protection**: 空文件防护
+  - 四视图生成失败时不再创建空文件
+  - 所有参考图路径检查增加文件大小验证（`st_size > 0`）
+  - 防止空文件导致的级联失败
+- **Four-View Retry Mechanism**: 四视图重试机制
+  - 超时或失败后自动重试（最多 2 次）
+  - 超时错误等待 10 秒后重试，其他错误等待 5 秒
+  - 去掉冗余的 style_enforcement 注入（prompt 本身已包含风格约束）
+
+**v7.8 Key Features (Single-Stage Direct Storyboard Generation)**:
 - **Single-Stage Architecture**: 合并 Stage 1a (FullScriptGenerator) + Stage 1b (BeatBreakdownGenerator) 为单阶段 DirectStoryboardGenerator
   - 消除散文叙事导致的镜头分配偏置
   - 单次 LLM 调用直接从主题生成场景定义 + 角色定义 + 分镜表格
@@ -164,7 +254,7 @@ Stage 6: VideoGeneratorAgent + VideoMergerAgent
   - 保留核心字段：subject, environment, duration, optical_rig, tri_axis_movement, narrative_intent, visual_description, start/end_frame_intention, start/end_subject_action, reference_anchor, use_end_frame, transition_description, characters_in_shot, has_subject_in_shot, director_note
 - **Fallback Mechanism**: 多级容错机制
   - LLM fallback链：GPT-5.2 → GPT-4o → DeepSeek
-  - 图像生成 fallback链：Gemini 3 Pro Image Preview 4K → DALL-E 3
+  - 图像生成 fallback链：Gemini 3 Pro Image Preview → DALL-E 3
   - 视频生成 fallback链：Doubao SeeDance 1.5 Pro → Veo 3.1 Pro
   - 智能重试策略：指数退避、错误类型判断
 - **Quality Impact**: 简化数据模型不影响核心质量，移除的字段使用率低
@@ -187,9 +277,8 @@ Stage 6: VideoGeneratorAgent + VideoMergerAgent
   - Adaptive aspect ratio (16:9 or 9:16)
   - Audio generation enabled
   - No watermark
-- **Gemini 3 Pro Image Preview 4K Integration**: High-quality image generation
-  - Model: [A]gemini-3-pro-image-preview-4k
-  - 4K resolution (3840x2160 or adaptive based on aspect ratio)
+- **Gemini 3 Pro Image Preview Integration**: High-quality image generation
+  - Model: [A]gemini-3-pro-image-preview (configurable 1K/2K/4K)
   - 16:9 aspect ratio for cinematic quality
   - Prompt optimization modes: detailed, balanced, minimal
   - Comprehensive negative prompts for physical realism
@@ -371,7 +460,7 @@ Stage 6: VideoGeneratorAgent + VideoMergerAgent
 - `NewVideoGenerator`: Image-to-video generation from start+end frames (Doubao SeeDance 1.5 Pro)
 
 **Legacy Modules** (kept for fallback):
-- `MoodBoardGenerator`: Color palette and style reference (used in direct generation workflow)
+- `MoodBoardGenerator`: Unified mood board generation (v7.10: replaces per-scene references, used by SceneGeneratorAgent)
 - `CharacterViewGenerator`: Three-view reference (replaced by FourViewGenerator)
 - `HeroFrameGenerator`: Single hero frame generation (replaced by CompleteFrameGenerator)
 
@@ -432,8 +521,8 @@ python -m compileall src
 - **Multi-source support**: OpenAI, Google, DeepSeek, Local, Gemini (via mmw.ink), Volcengine (火山引擎)
 - **Module-specific models**: Each module can use different models
 - **Text generation**: GPT-5.2 for all text tasks (script, analysis, selection)
-- **Image generation**: Gemini 3 Pro Image Preview 4K (4K resolution, 16:9 aspect ratio)
-- **Image editing**: Gemini 3 Pro Image Preview 4K (for reference-based generation)
+- **Image generation**: Gemini 3 Pro Image Preview (configurable 1K/2K/4K, 16:9 aspect ratio)
+- **Image editing**: Gemini 3 Pro Image Preview (for reference-based generation)
 - **Video generation**: Doubao SeeDance 1.5 Pro (火山引擎豆包, 4-12s duration, adaptive ratio)
 
 ### Environment Variables (.env)
@@ -603,7 +692,26 @@ shot_generation:
 
 ## Version History Context
 
-- **v7.8** (Current): Single-Stage Direct Storyboard Generation
+- **v7.10** (Current): Unified Mood Board + FrameVerifier 7-Check
+  - **统一情绪板**: SceneGeneratorAgent 改用 MoodBoardGenerator，1 张情绪板替代 N 张独立场景参考图
+  - **解决视觉错乱**: 同一场地在不同参考图中风格不一致的问题
+  - **FrameVerifier 7 项检查**: 新增 HANDS（手势自然度）+ GENDER（性别一致性）
+  - **MoodBoardGenerator 精简**: 移除未使用的 LLM provider 和硬编码 stub 方法
+  - **previous_end_frame 修复**: CompleteFrameAgent 正确传递上一镜尾帧
+  - **代码质量**: import re 去重、正则 \b 补全
+  - **Code Changes**:
+    - `src/agents/video_agents.py` — SceneGeneratorAgent 改用 MoodBoardGenerator，CompleteFrameAgent 场景回退 + previous_end_frame 传递
+    - `src/mood_board_generator/generator.py` — 精简 generate()，移除 stub 方法和未使用依赖
+    - `src/complete_frame_generator/generator.py` — FrameVerifier print 修正，import re 去重，正则修复
+- **v7.9** (Previous): Professional Prompt Simplification
+  - **Prompt 精简**: 280-400 词 → 60-80 词，移除 Style/HANDS/COMPOSITION 否定约束块
+  - **正面语言**: 所有约束改为正面描述（图像模型对正面指令响应更好）
+  - **质量控制转变**: prompt 负责"画什么"，FrameVerifier 7 项检查负责"画对了吗"
+  - **v7.8.10 底层修复**: 尾帧恢复、角色一致性、非角色镜头场景参考、COMPOSITION 检查
+  - **Code Changes**:
+    - `src/complete_frame_generator/generator.py` — 重写 prompt 模板和辅助方法
+  - **Zero Cost Impact**: 不增加 API 调用，prompt token 减少 ~60%
+- **v7.8** (Previous): Single-Stage Direct Storyboard Generation
   - **Single-Stage Architecture**: 合并 FullScriptGenerator + BeatBreakdownGenerator 为 DirectStoryboardGenerator
   - **`<PLANNING>` Block**: 替代散文叙事的思维链，消除镜头分配偏置
   - **20-Column Shot Table**: 移除 5 个废弃字段（sound_design, camera_start_offset, movement_rhythm, subject_camera_sync, shot_type）
@@ -654,8 +762,8 @@ shot_generation:
     - 每个角色的四视图保持原始分辨率
     - 不会因合并而压缩或损失细节
   - **Model Update**: 更新图像生成模型
-    - 从 qwen-image-plus 切换到 Gemini 3 Pro Image Preview 4K
-    - 4K 分辨率，更高的图像质量
+    - 从 qwen-image-plus 切换到 Gemini 3 Pro Image Preview
+    - 可配置分辨率（1K/2K/4K），更高的图像质量
   - **Code Changes**: 修改 MultiCharacterFourViewGenerator 和 CompleteFrameGenerator
   - **Documentation**: 创建 docs/v7.7.4_changelog.md
 - **v7.7.3** (Previous): Intelligent Reference Image Selection - Previous End Frame Support
@@ -728,7 +836,7 @@ shot_generation:
     - 保留核心字段：所有高频使用字段
   - **Fallback Mechanism**: 多级容错机制
     - LLM fallback链：GPT-5.2 → GPT-4o → DeepSeek
-    - 图像生成 fallback链：Gemini 3 Pro Image Preview 4K → DALL-E 3
+    - 图像生成 fallback链：Gemini 3 Pro Image Preview → DALL-E 3
     - 视频生成 fallback链：Doubao SeeDance 1.5 Pro → Veo 3.1 Pro
     - 智能重试策略：指数退避、错误类型判断
   - **Quality Impact**: 简化数据模型不影响核心质量，移除的字段使用率低
@@ -743,9 +851,8 @@ shot_generation:
     - Supports 4-12 second duration range
     - Adaptive aspect ratio (16:9 or 9:16)
     - Audio generation enabled
-  - **Gemini 3 Pro Image Preview 4K**: High-quality image generation
-    - Model: [A]gemini-3-pro-image-preview-4k
-    - 4K resolution (3840x2160 or adaptive)
+  - **Gemini 3 Pro Image Preview**: High-quality image generation
+    - Model: [A]gemini-3-pro-image-preview (configurable 1K/2K/4K)
     - 16:9 aspect ratio, HD quality
     - Prompt optimization modes available
   - **Flexible Total Duration**: Total video length = sum of all shot durations

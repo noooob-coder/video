@@ -207,11 +207,20 @@ class DirectStoryboardGenerator(IGenerator):
                 if scene_ids_used:
                     print(f"    场景分配: {scene_ids_used}")
 
-                # 验证场景引用一致性
+                # 验证场景引用一致性（v7.8.2: 未定义场景触发重试）
                 defined_ids = {s.scene_id for s in scene_definitions}
                 undefined = scene_ids_used - defined_ids
                 if undefined:
                     print(f"  ⚠️ 镜头引用了未定义的场景: {undefined}（已定义: {defined_ids}）")
+                    last_error = (
+                        f"Shot table references undefined scene_ids: {undefined}. "
+                        f"Only these scene_ids are defined in SCENE_DEFINITIONS: {defined_ids}. "
+                        f"You MUST define ALL scenes used in the shot table inside ===SCENE_DEFINITIONS===...===END_SCENES===. "
+                        f"Add the missing scene(s) with full SCENE_IDENTITY, NARRATIVE_ROLE, and BACKGROUND_ELEMENTS."
+                    )
+                    if attempt < max_retries:
+                        shots = []  # 清空，触发重试
+                        continue
 
                 self._validate_physics(shots)
 
@@ -555,14 +564,18 @@ YOU MUST OUTPUT IN THIS EXACT ORDER:
 
 1. <PLANNING> block (your thinking, will be discarded)
 
-2. SCENE_DEFINITIONS block:
+2. SCENE_DEFINITIONS block (define ALL scenes used in shot table!):
 ===SCENE_DEFINITIONS===
 SCENE_A: [scene_id_with_timeofday] | [interior/exterior] | [Description]
 SCENE_IDENTITY: [What makes this scene unique]
 NARRATIVE_ROLE: [Why this scene exists]
 BACKGROUND_ELEMENTS:
-[JSON array of elements]
+[{"element_id":"example_element","category":"people|furniture|lighting|environment","description":"what it looks like","importance":"critical|high|medium"}]
 ===END_SCENES===
+
+⚠️ BACKGROUND_ELEMENTS must be a JSON array of OBJECTS (not strings).
+⚠️ Every scene_id used in the shot table MUST have a matching SCENE definition above.
+⚠️ People/crowds visible in a scene (e.g., audience, pedestrians) should be "importance":"critical".
 
 3. CHARACTER_DEFINITIONS block:
 ===CHARACTER_DEFINITIONS===
