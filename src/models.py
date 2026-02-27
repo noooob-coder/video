@@ -122,6 +122,8 @@ class CharacterDefinition(BaseModel):
     clothing: str = Field(default="", description="服装描述")
     distinctive_features: List[str] = Field(default_factory=list, description="显著特征（疤痕、纹身、配饰等）")
     personality_traits: List[str] = Field(default_factory=list, description="性格特点（用于表情/姿态参考）")
+    # v7.10: 群体角色标记（由 LLM 在生成时标记，群体角色不生成四视图）
+    is_group: bool = Field(default=False, description="是否为群体角色（观众、路人、人群等），群体角色不生成四视图")
     # 四视图相关
     four_view_path: Optional[str] = Field(default=None, description="该角色的四视图路径")
     # v7.2 新增：详细文字描述（用于视频生成时的角色一致性）

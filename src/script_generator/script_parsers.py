@@ -248,12 +248,14 @@ def parse_background_elements_json(json_text: str) -> List[BackgroundElement]:
 
 def parse_character_definitions(script_content: str) -> List[CharacterDefinition]:
     """
-    从 LLM 输出中解析角色定义
+    从 LLM 输出中解析角色定义（v7.10: 支持 is_group 标记）
 
     支持格式：
     ===CHARACTER_DEFINITIONS===
-    CHAR_A: Name | Role | Gender | Age | Appearance | Clothing | Features
+    CHAR_A: Name | Role | Gender | Age | Appearance | Clothing | Features | Group(yes/no)
     ===END_CHARACTERS===
+
+    第 8 个字段 Group 为可选，缺省时通过 role 字段自动推断。
     """
     character_definitions = []
 
@@ -287,21 +289,37 @@ def parse_character_definitions(script_content: str) -> List[CharacterDefinition
                     age = char_match.group(5).strip()
                     appearance = char_match.group(6).strip()
                     clothing = char_match.group(7).strip()
-                    features_str = char_match.group(8).strip()
+                    rest = char_match.group(8).strip()
+
+                    # v7.10: 尝试拆分第 8 个字段 Features | Group(yes/no)
+                    is_group = False
+                    parts = rest.split('|')
+                    if len(parts) >= 2:
+                        features_str = parts[0].strip()
+                        group_str = parts[1].strip().lower()
+                        is_group = group_str in ('yes', 'true', 'group', '1')
+                    else:
+                        features_str = rest
+
+                    # 自动推断：role 为 group/crowd/ensemble/extras → is_group
+                    if not is_group and role in ('group', 'crowd', 'ensemble', 'extras'):
+                        is_group = True
 
                     distinctive_features = [f.strip() for f in features_str.split(',') if f.strip()]
 
                     character_definitions.append(CharacterDefinition(
                         character_id=char_id,
                         name=name,
-                        role=role if role in ['main', 'supporting', 'background'] else 'main',
+                        role=role if role in ['main', 'supporting', 'background', 'group'] else 'main',
                         gender=gender,
                         age=age,
                         appearance=appearance,
                         clothing=clothing,
-                        distinctive_features=distinctive_features
+                        distinctive_features=distinctive_features,
+                        is_group=is_group
                     ))
-                    print(f"    ✓ 角色: {name} ({role}, {gender}, {age})")
+                    group_tag = " [GROUP]" if is_group else ""
+                    print(f"    ✓ 角色: {name} ({role}, {gender}, {age}){group_tag}")
                 except Exception as e:
                     print(f"    ❌ 角色解析失败: {line[:50]}... - {e}")
 

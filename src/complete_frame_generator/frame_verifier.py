@@ -1,19 +1,25 @@
 """
-帧验证器 - 使用 GPT-5.2 视觉能力验证生成的帧是否符合剧本要求（v7.9）
+帧验证器 - 使用 GPT-5.2 视觉能力验证生成的帧是否符合剧本要求（v7.10.1）
 
-7 项核心检查：
-1. FRAMING（景别）：生成的画面范围是否匹配剧本要求（近景/中景/全景等）
-2. SUBJECT（主体）：画面中的主体是否正确（角色/观众/乐器等）
-3. ELEMENTS（必要元素）：MUST INCLUDE 的元素是否出现（如观众、背景人物）
-4. EXCLUSION（排除检查）：不该出现的人物/元素是否出现（v7.8.5 新增）
-5. COMPOSITION（构图完整性）：是否为单一连续画面，无拼图/分屏/多面板（v7.8.10 新增）
-6. HANDS（手势自然度）：手部姿态是否自然，无比耶/竖拇指等摆拍手势（v7.9 新增）
-7. GENDER（性别一致性）：角色性别是否与剧本定义一致（v7.9 新增）
+8 项核心检查，分为硬性/软性两级：
 
-v7.9 改进：
-- 新增 HANDS 检查：检测不自然手势（比耶、竖拇指、指向等摆拍姿势）
-- 新增 GENDER 检查：验证角色性别与剧本定义一致
-- VerificationResult 新增 hands_ok, gender_ok 字段
+硬性检查（必须全过才算 PASS，失败触发 retry）：
+1. FRAMING（景别）：生成的画面范围是否匹配剧本要求
+2. SUBJECT（主体）：画面中的主体是否正确
+3. ELEMENTS（必要元素）：MUST INCLUDE 的元素是否出现
+4. EXCLUSION（排除检查）：不该出现的人物/元素是否出现
+5. COMPOSITION（构图完整性）：是否为单一连续画面
+6. GENDER（性别一致性）：角色性别是否与剧本定义一致
+
+软性检查（失败只记录 warning，不触发 retry）：
+7. HANDS（手势自然度）：手部姿态是否自然
+8. ACTION（动作准确性）：主体动作是否与剧本描述一致
+
+v7.10.1 改进：
+- 硬性/软性分级：HANDS 和 ACTION 降级为软性检查
+- 软性检查失败不影响 passed 判定，不触发 retry
+- 避免因图像模型难以精确控制的细节项反复 retry 导致角色外观漂移
+- VerificationResult 新增 soft_warnings 字段
 """
 import logging
 import re
@@ -35,7 +41,10 @@ class VerificationResult:
     composition_ok: bool  # v7.8.10: 构图完整性检查
     hands_ok: bool  # v7.9: 手势自然度检查
     gender_ok: bool  # v7.9: 性别一致性检查
-    failures: List[str]  # 失败原因列表
+    action_ok: bool  # v7.10: 动作准确性检查
+    ethnicity_ok: bool  # v7.10.2: 种族/肤色一致性检查
+    failures: List[str]  # 硬性失败原因列表（触发 retry）
+    soft_warnings: List[str]  # 软性警告列表（仅记录，不触发 retry）
     raw_response: str
 
 
@@ -61,10 +70,12 @@ class FrameVerifier:
         required_elements: Optional[List[str]] = None,
         excluded_elements: Optional[List[str]] = None,
         expected_gender: str = "",
+        expected_action: str = "",
+        expected_ethnicity: str = "",
         is_end_frame: bool = False
     ) -> VerificationResult:
         """
-        验证生成的帧是否符合剧本要求（v7.9: 7项检查）
+        验证生成的帧是否符合剧本要求（v7.10: 8项检查）
 
         Args:
             image_path: 生成的帧图片路径
@@ -74,7 +85,8 @@ class FrameVerifier:
             expected_subject: 期望的主体描述
             required_elements: 必须出现的元素列表
             excluded_elements: 不该出现的元素列表（v7.8.5）
-            expected_gender: 期望的角色性别（v7.9，如 "FEMALE" 或 "MALE"）
+            expected_gender: 期望的角色性别（v7.9）
+            expected_action: 期望的主体动作描述（v7.10）
             is_end_frame: 是否为尾帧
 
         Returns:
@@ -89,6 +101,8 @@ class FrameVerifier:
             required_elements=required_elements,
             excluded_elements=excluded_elements,
             expected_gender=expected_gender,
+            expected_action=expected_action,
+            expected_ethnicity=expected_ethnicity,
             is_end_frame=is_end_frame
         )
 
@@ -100,15 +114,18 @@ class FrameVerifier:
                     "Analyze the image and answer each check with PASS or FAIL."
                 ),
                 temperature=0.2,
-                max_tokens=300,
+                max_tokens=400,
                 image_paths=[image_path]
             )
 
             result = self._parse_response(
-                response, expected_framing, required_elements, excluded_elements, expected_gender
+                response, expected_framing, required_elements, excluded_elements,
+                expected_gender, expected_action, expected_ethnicity
             )
             frame_type = "end" if is_end_frame else "start"
             status = "PASS" if result.passed else f"FAIL ({'; '.join(result.failures)})"
+            if result.soft_warnings:
+                status += f" [soft: {'; '.join(result.soft_warnings)}]"
             self.logger.info(f"Shot {shot_index+1} {frame_type}: {status}")
             return result
 
@@ -123,7 +140,10 @@ class FrameVerifier:
                 composition_ok=True,
                 hands_ok=True,
                 gender_ok=True,
+                action_ok=True,
+                ethnicity_ok=True,
                 failures=[],
+                soft_warnings=[],
                 raw_response=f"ERROR: {e}"
             )
 
@@ -134,9 +154,11 @@ class FrameVerifier:
         required_elements: List[str],
         excluded_elements: List[str],
         expected_gender: str,
+        expected_action: str,
+        expected_ethnicity: str,
         is_end_frame: bool
     ) -> str:
-        """构建验证提示词（v7.9: 7项检查）"""
+        """构建验证提示词（v7.10: 8项检查，新增 ACTION）"""
         frame_type = "END frame" if is_end_frame else "START frame"
 
         # Check 1: FRAMING
@@ -209,6 +231,29 @@ class FrameVerifier:
         else:
             gender_section = "7. GENDER: PASS (no specific gender required)"
 
+        # Check 8: ACTION (v7.10)
+        if expected_action:
+            action_section = (
+                f"8. ACTION: Is the subject performing the correct action?\n"
+                f"   Expected action: {expected_action}\n"
+                f"   Check body posture, hand position, and interaction with objects.\n"
+                f"   For example: 'playing piano' means fingers actively on piano KEYS (not resting on piano lid/body).\n"
+                f"   Answer: ACTION: PASS or FAIL | what action the subject is actually performing"
+            )
+        else:
+            action_section = "8. ACTION: PASS (no specific action required)"
+
+        # Check 9: ETHNICITY (v7.10.2)
+        if expected_ethnicity:
+            ethnicity_section = (
+                f"9. ETHNICITY: Does the main character's apparent ethnicity/skin tone match?\n"
+                f"   Expected: {expected_ethnicity}\n"
+                f"   Judge by skin tone, facial features, and overall appearance.\n"
+                f"   Answer: ETHNICITY: PASS or FAIL | what ethnicity/skin tone appears in the image"
+            )
+        else:
+            ethnicity_section = "9. ETHNICITY: PASS (no specific ethnicity required)"
+
         return (
             f"Verify this {frame_type}. Answer each check:\n\n"
             f"{framing_section}\n\n"
@@ -217,7 +262,9 @@ class FrameVerifier:
             f"{exclusion_section}\n\n"
             f"{composition_section}\n\n"
             f"{hands_section}\n\n"
-            f"{gender_section}"
+            f"{gender_section}\n\n"
+            f"{action_section}\n\n"
+            f"{ethnicity_section}"
         )
 
     def _extract_check_result(self, response: str, keyword: str) -> Optional[Tuple[bool, str]]:
@@ -257,9 +304,11 @@ class FrameVerifier:
         expected_framing: str,
         required_elements: List[str],
         excluded_elements: List[str],
-        expected_gender: str
+        expected_gender: str,
+        expected_action: str,
+        expected_ethnicity: str = ""
     ) -> VerificationResult:
-        """解析 GPT-5.2 的验证响应（v7.9: 7项检查，新增 HANDS + GENDER）"""
+        """解析 GPT-5.2 的验证响应（v7.10: 8项检查，新增 ACTION）"""
         failures = []
 
         # 默认值：有要求才默认 False，无要求默认 True（跳过）
@@ -270,6 +319,7 @@ class FrameVerifier:
         composition_ok = False  # 必须通过检查
         hands_ok = False  # v7.9: 必须通过检查
         gender_ok = not bool(expected_gender)  # v7.9: 有要求才检查
+        action_ok = not bool(expected_action)  # v7.10: 有要求才检查
 
         checks_found = 0
 
@@ -310,21 +360,39 @@ class FrameVerifier:
             if not composition_ok:
                 failures.append(f"COMPOSITION: {composition_result[1]}")
 
-        # v7.9: HANDS 检查
+        # v7.10.1: HANDS 检查（软性 — 失败只记录 warning，不触发 retry）
+        soft_warnings = []
         hands_result = self._extract_check_result(response, 'HANDS')
         if hands_result is not None:
             checks_found += 1
             hands_ok = hands_result[0]
             if not hands_ok:
-                failures.append(f"HANDS: {hands_result[1]}")
+                soft_warnings.append(f"HANDS: {hands_result[1]}")
 
-        # v7.9: GENDER 检查
+        # v7.9: GENDER 检查（硬性）
         gender_result = self._extract_check_result(response, 'GENDER')
         if gender_result is not None:
             checks_found += 1
             gender_ok = gender_result[0]
             if not gender_ok:
                 failures.append(f"GENDER: {gender_result[1]}")
+
+        # v7.10.1: ACTION 检查（软性 — 失败只记录 warning，不触发 retry）
+        action_result = self._extract_check_result(response, 'ACTION')
+        if action_result is not None:
+            checks_found += 1
+            action_ok = action_result[0]
+            if not action_ok:
+                soft_warnings.append(f"ACTION: {action_result[1]}")
+
+        # v7.10.2: ETHNICITY 检查（硬性 — 种族/肤色一致性）
+        ethnicity_ok = True  # 默认通过（需要外部传入期望值才检查）
+        ethnicity_result = self._extract_check_result(response, 'ETHNICITY')
+        if ethnicity_result is not None:
+            checks_found += 1
+            ethnicity_ok = ethnicity_result[0]
+            if not ethnicity_ok:
+                failures.append(f"ETHNICITY: {ethnicity_result[1]}")
 
         # 安全网：如果一个检查项都没匹配到，说明响应格式完全不符合预期
         if checks_found == 0:
@@ -339,7 +407,10 @@ class FrameVerifier:
                 composition_ok=True,
                 hands_ok=True,
                 gender_ok=True,
+                action_ok=True,
+                ethnicity_ok=True,
                 failures=[],
+                soft_warnings=[],
                 raw_response=response
             )
 
@@ -360,8 +431,17 @@ class FrameVerifier:
         if gender_result is None and checks_found > 0:
             gender_ok = True
 
+        # 安全网6：如果 action 检查未匹配但其他项匹配了，默认通过
+        if action_result is None and checks_found > 0:
+            action_ok = True
+
+        # 安全网7：如果 ethnicity 检查未匹配但其他项匹配了，默认通过
+        if ethnicity_result is None and checks_found > 0:
+            ethnicity_ok = True
+
+        # v7.10.2: passed 只看硬性检查（HANDS/ACTION 为软性，不影响判定）
         passed = (framing_ok and subject_ok and elements_ok and
-                  exclusion_ok and composition_ok and hands_ok and gender_ok)
+                  exclusion_ok and composition_ok and gender_ok and ethnicity_ok)
 
         return VerificationResult(
             passed=passed,
@@ -372,6 +452,9 @@ class FrameVerifier:
             composition_ok=composition_ok,
             hands_ok=hands_ok,
             gender_ok=gender_ok,
+            action_ok=action_ok,
+            ethnicity_ok=ethnicity_ok,
             failures=failures,
+            soft_warnings=soft_warnings,
             raw_response=response
         )

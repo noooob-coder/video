@@ -226,12 +226,19 @@ modules:
     temperature: 0.3
     max_tokens: 800
 
-  # 帧验证器 (v7.8.2 新增)
+  # 帧验证器 (v7.8.2 新增, v7.10.2: 9项检查需要更多 tokens)
   frame_verifier:
     source: "openai"
     model: "gpt-5.2"
     temperature: 0.2
-    max_tokens: 300
+    max_tokens: 400
+
+  # 动作重写器 (v7.10 新增) — 将动作描述转换为视觉状态描述
+  action_rewriter:
+    source: "openai"
+    model: "gpt-5.2"
+    temperature: 0.2
+    max_tokens: 80
 
 # ===========================================
 # 图像生成配置 (文生图) - Gemini 3 Pro Image Preview
@@ -322,9 +329,22 @@ frame_verification:
   enabled: true                 # 是否启用帧验证（推荐开启）
   retry_delay: 2.0              # 重试间隔（秒）
   hard_limit: 5                 # 每帧最大重试次数（5次足够，超过说明模型能力不足）
+  consecutive_fail_threshold: 3 # 连续相同失败N次后放弃该检查项，降低难度继续重试
   # 说明：
   # - 使用 GPT-5.2 vision 验证生成的帧是否符合剧本要求
-  # - 7 项检查：景别/主体/必要元素/排除/构图/手势/性别 (v7.9)
+  # - 8 项检查：景别/主体/必要元素/排除/构图/手势/性别/动作 (v7.10)
+
+# ===========================================
+# 动作重写配置 (v7.10 新增)
+# ===========================================
+action_rewriting:
+  enabled: true                 # 是否启用动作→视觉状态重写（推荐开启）
+  # 说明：
+  # - 使用 LLM 将叙事性动作描述转换为图像模型可理解的视觉状态描述
+  # - 例如 "playing piano" → "fingers pressing black and white keys, torso leaning forward"
+  # - 泛化方案：无需为每个主题硬编码规则，LLM 自动适配任何动作
+  # - 失败时静默回退到关键词匹配（_get_hands_description）
+  # - 成本：每帧 ~$0.001（GPT-5.2, ~80 tokens output）
 
 # ===========================================
 # 尾帧生成配置 (v7.9 新增)

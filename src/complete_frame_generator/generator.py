@@ -51,6 +51,7 @@ v7.1 改进：
 - 支持动态分镜数量
 """
 from typing import Optional, List, Union, Tuple
+import os
 import re
 import yaml
 from pathlib import Path
@@ -60,11 +61,39 @@ from ..models import Script, ShotData, FourView, SceneReference, MultiSceneRefer
 from ..core import PromptManager, ImageGenerator
 from ..interfaces import IGenerator
 from ..utils import StateTracker  # v7.5.2: 状态追踪系统
+from ..utils.crowd_detection import (  # v7.10: 群体检测共享模块
+    is_crowd_character,
+    normalize_group_direction,
+    CROWD_ENVIRONMENT_KEYWORDS,
+    NON_CHARACTER_PATTERNS,
+    AUDIENCE_SHOT_PATTERNS,
+    INSTRUMENT_DETAIL_PATTERNS,
+)
 from .frame_verifier import FrameVerifier, VerificationResult  # v7.8.2: 帧验证器
+from .action_rewriter import ActionRewriter  # v7.10: 动作→视觉状态重写器
 
 
 class CompleteFrameGenerator(IGenerator):
     """完整帧生成器 - 直接生成主体+背景的完整帧（v7.5.2 状态追踪模式）"""
+
+    # v7.10: 人群关键词映射 — 使用共享模块 crowd_detection.CROWD_ENVIRONMENT_KEYWORDS
+    _CROWD_KEYWORDS = CROWD_ENVIRONMENT_KEYWORDS
+
+    # Prompt 模板常量（避免散落在方法中的硬编码字符串）
+    _PROMPT_PREFIX = "Photorealistic cinematic photograph, 16:9, single continuous frame."
+    _PROMPT_PREFIX_END = "Photorealistic cinematic photograph (end frame), 16:9, single continuous frame."
+    _END_FRAME_CONSISTENCY = "Same environment, lighting, and colors as start frame. Only pose and position change."
+    _FACING_KEYWORDS = ['facing', 'toward', 'looking at', 'turned to']
+
+    # 焦距/光圈阈值（用于 _extract_framing_instruction 和 _convert_optical_rig_to_effect）
+    _FOCAL_DEFAULT = 50
+    _FOCAL_MACRO_MIN = 50       # >= 此值 + macro/close-up 关键词 → 极近景
+    _FOCAL_WIDE_MAX = 35        # <= 此值 + wide 关键词 → 广角全景
+    _FOCAL_TELEPHOTO_MIN = 100  # >= 此值 → 长焦压缩
+    _FOCAL_MEDIUM_RANGE = (35, 85)  # 中景焦距范围
+    _FOCAL_WIDE_ANGLE_MAX = 24  # <= 此值 → 广角透视效果
+    _APERTURE_SHALLOW = 2.0     # <= 此值 → 浅景深（背景虚化）
+    _APERTURE_MODERATE = 4.0    # <= 此值 → 中等景深
 
     def __init__(self, config_path: Optional[str] = None):
         """
@@ -98,14 +127,23 @@ class CompleteFrameGenerator(IGenerator):
         # v7.7.6: 角色定义（由 CompleteFrameAgent 注入）
         self._character_definitions = None
 
+        # v7.10: 动作重写器（延迟初始化，需要 LLMProvider）
+        self._action_rewriter = None
+
         # v7.8.2: 帧验证器（延迟初始化，需要 LLMProvider）
         self._frame_verifier = None
         self._verification_config = self.config.get('frame_verification', {})
         self._verification_enabled = self._verification_config.get('enabled', False)
         self._verification_hard_limit = self._verification_config.get('hard_limit', 20)
         self._verification_retry_delay = self._verification_config.get('retry_delay', 2.0)
+        self._consecutive_fail_threshold = self._verification_config.get('consecutive_fail_threshold', 3)
 
         print("  [OK] CompleteFrameGenerator initialized (v7.9 Prompt精简)")
+
+    @staticmethod
+    def _is_valid_file(path: Optional[str]) -> bool:
+        """检查文件路径是否有效（存在且非空）"""
+        return bool(path) and os.path.exists(path) and os.path.getsize(path) > 0
 
     def init_frame_verifier(self, llm_provider) -> None:
         """
@@ -117,9 +155,21 @@ class CompleteFrameGenerator(IGenerator):
         """
         if self._verification_enabled:
             self._frame_verifier = FrameVerifier(llm_provider)
-            print("    [OK] FrameVerifier initialized (7-check verification)")
-        else:
-            print("    [INFO] FrameVerifier disabled by config")
+            print("    [OK] FrameVerifier initialized (8-check verification)")
+
+    def init_action_rewriter(self, llm_provider) -> None:
+        """
+        初始化动作重写器（v7.10）
+        由 CompleteFrameAgent 在注入 LLMProvider 后调用
+
+        将叙事性动作描述转换为图像模型可理解的视觉状态描述，
+        替代硬编码的关键词匹配方案，实现跨主题泛化。
+
+        Args:
+            llm_provider: ILLMProvider 实例
+        """
+        self._action_rewriter = ActionRewriter(llm_provider)
+        print("    [OK] ActionRewriter initialized (action → visual state)")
 
     def _extract_verification_params(
         self,
@@ -202,10 +252,16 @@ class CompleteFrameGenerator(IGenerator):
                     char_id_clean = char_id.strip() if isinstance(char_id, str) else char_id
                     char_def = char_dict.get(char_id_clean) or char_dict.get(char_id_clean.lower())
                     if char_def and char_def.gender:
-                        name_lower = (char_def.name or '').lower()
-                        if not any(kw in name_lower for kw in ['audience', 'crowd', '观众', '群体']):
+                        # v7.10.2: 使用共享方法判断群体角色（替代硬编码关键词）
+                        if not self._is_crowd_character(char_def):
                             expected_gender = char_def.gender.upper()
                             break
+
+        # 6. v7.10: 提取期望动作（用于 ACTION 检查）
+        if is_end_frame:
+            expected_action = getattr(shot, 'end_subject_action', '') or ''
+        else:
+            expected_action = getattr(shot, 'start_subject_action', '') or ''
 
         return {
             'expected_framing': expected_framing,
@@ -213,6 +269,7 @@ class CompleteFrameGenerator(IGenerator):
             'required_elements': required_elements,
             'excluded_elements': excluded_elements,
             'expected_gender': expected_gender,
+            'expected_action': expected_action,
         }
 
     def generate(
@@ -297,7 +354,7 @@ class CompleteFrameGenerator(IGenerator):
             # 添加请求间延迟以避免 API 限流（除了第一个请求）
             if i > 0:
                 import time
-                delay = 2.0  # 2秒延迟
+                delay = self._verification_retry_delay
                 print(f"    ⏳ 等待 {delay} 秒以避免 API 限流...")
                 time.sleep(delay)
 
@@ -328,7 +385,7 @@ class CompleteFrameGenerator(IGenerator):
                 print(f"    Generating end frame for shot {i+1}...")
                 # 在生成尾帧前也添加延迟
                 import time
-                delay = 2.0
+                delay = self._verification_retry_delay
                 print(f"    ⏳ 等待 {delay} 秒以避免 API 限流...")
                 time.sleep(delay)
 
@@ -339,7 +396,9 @@ class CompleteFrameGenerator(IGenerator):
                     scene_reference=current_scene,
                     scene_definition=scene_def,
                     visual_style=visual_style,
-                    session_id=session_id
+                    session_id=session_id,
+                    previous_end_frame=previous_end_frame,
+                    previous_shot=previous_shot
                 )
                 if end_frame:
                     print(f"    [OK] Shot {i+1} end frame done")
@@ -394,7 +453,6 @@ class CompleteFrameGenerator(IGenerator):
         Returns:
             参考图路径列表（最多3张）
         """
-        import os
         reference_images = []
 
         # v7.7.3: 优先级1 - 检查是否可以使用上一镜尾帧
@@ -409,7 +467,7 @@ class CompleteFrameGenerator(IGenerator):
             # 判断是否满足使用上一镜尾帧的条件
             same_scene = current_scene_id and previous_scene_id and current_scene_id == previous_scene_id
             same_characters = current_characters == previous_characters
-            end_frame_exists = os.path.exists(previous_end_frame) and os.path.getsize(previous_end_frame) > 0 if previous_end_frame else False
+            end_frame_exists = self._is_valid_file(previous_end_frame) if previous_end_frame else False
 
             can_use_previous_frame = same_scene and same_characters and end_frame_exists
 
@@ -429,34 +487,45 @@ class CompleteFrameGenerator(IGenerator):
                 if reasons:
                     print(f"    ℹ️  不使用上一镜尾帧：{', '.join(reasons)}")
 
-        # 优先级2：添加角色参考图（按 characters_in_shot 顺序）
+        # 优先级2：添加角色参考图（按 characters_in_shot 顺序，v7.10: 跳过群体角色）
         characters_in_shot = getattr(shot, 'characters_in_shot', [])
+        char_dict = {c.character_id: c for c in self._character_definitions} if self._character_definitions else {}
         if characters_in_shot and multi_character_four_view:
             # 如果已经使用了上一镜尾帧，最多再添加2个角色四视图
             max_char_refs = 3 - len(reference_images)
             for char_id in characters_in_shot[:max_char_refs]:
+                # v7.10: 跳过群体角色的四视图
+                char_id_clean = char_id.strip() if isinstance(char_id, str) else char_id
+                char_def = char_dict.get(char_id_clean) or char_dict.get(char_id_clean.lower())
+                if char_def and self._is_crowd_character(char_def):
+                    print(f"    跳过群体角色 {char_id} 的四视图")
+                    continue
                 char_four_view_path = multi_character_four_view.get_four_view_path(char_id)
-                if char_four_view_path and os.path.exists(char_four_view_path) and os.path.getsize(char_four_view_path) > 0:
+                if char_four_view_path and self._is_valid_file(char_four_view_path):
                     reference_images.append(char_four_view_path)
                     print(f"    添加角色 {char_id} 的四视图: {os.path.basename(char_four_view_path)}")
 
         # 优先级3：如果还有空位，添加场景参考图
         if len(reference_images) < 3 and scene_reference:
             scene_path = scene_reference.image_path or getattr(scene_reference, 'scene_image_path', None)
-            if scene_path and os.path.exists(scene_path) and os.path.getsize(scene_path) > 0:
+            if scene_path and self._is_valid_file(scene_path):
                 reference_images.append(scene_path)
                 print(f"    添加场景参考图: {os.path.basename(scene_path)}")
 
         # v7.7.6 回退逻辑：如果没有角色参考图（characters_in_shot 为空或未匹配），
-        # 但镜头有主体（has_subject），则添加所有角色四视图作为回退
+        # 但镜头有主体（has_subject），则添加非群体角色的四视图作为回退
         has_character_ref = any(
             ref != (scene_reference.image_path if scene_reference else None)
             and ref != (getattr(scene_reference, 'scene_image_path', None) if scene_reference else None)
             for ref in reference_images
         )
-        if not has_character_ref and multi_character_four_view and getattr(shot, 'has_subject_in_shot', True):
+        if not has_character_ref and multi_character_four_view and getattr(shot, 'has_subject_in_shot', True) and self._is_character_subject(shot):
             for char_id, char_path in multi_character_four_view.individual_four_views.items():
-                if os.path.exists(char_path) and os.path.getsize(char_path) > 0 and len(reference_images) < 3:
+                # v7.10: 回退时也跳过群体角色
+                char_def = char_dict.get(char_id) or char_dict.get(char_id.lower())
+                if char_def and self._is_crowd_character(char_def):
+                    continue
+                if self._is_valid_file(char_path) and len(reference_images) < 3:
                     reference_images.append(char_path)
                     print(f"    回退：添加角色 {char_id} 的四视图（characters_in_shot 为空）")
 
@@ -491,6 +560,11 @@ class CompleteFrameGenerator(IGenerator):
 
         return None
 
+    # v7.10: 群体角色检测 — 委托给共享模块 crowd_detection
+    def _is_crowd_character(self, char_def) -> bool:
+        """判断角色定义是否为群体/观众角色（v7.10 共享方法）"""
+        return is_crowd_character(char_def)
+
     def _get_character_description_for_shot(self, shot: ShotData) -> str:
         """
         根据镜头中的角色列表，查找角色定义并构建简洁的外观描述（v7.7.6）
@@ -507,9 +581,13 @@ class CompleteFrameGenerator(IGenerator):
 
         characters_in_shot = getattr(shot, 'characters_in_shot', [])
 
-        # 如果 characters_in_shot 为空，且镜头有主体，使用所有角色定义
-        if not characters_in_shot and getattr(shot, 'has_subject_in_shot', True):
-            characters_in_shot = [c.character_id for c in self._character_definitions]
+        # 如果 characters_in_shot 为空，且镜头有主体且是角色镜头，回退到第一个非群体角色
+        # v7.10.2 fix: 不再注入所有角色（多角色场景中会导致不相关角色被注入）
+        if not characters_in_shot and getattr(shot, 'has_subject_in_shot', True) and self._is_character_subject(shot):
+            for c in self._character_definitions:
+                if not self._is_crowd_character(c):
+                    characters_in_shot = [c.character_id]
+                    break
 
         if not characters_in_shot:
             return ""
@@ -523,12 +601,8 @@ class CompleteFrameGenerator(IGenerator):
             # v7.8.10: 大小写不敏感匹配（剧本中可能是 CHAR_A 或 char_a）
             char_def = char_dict.get(char_id) or char_dict.get(char_id.lower())
             if char_def:
-                # v7.8.10: 跳过群体角色（audience/crowd 等），它们不是具体角色
-                role_lower = (char_def.role or '').lower()
-                if role_lower in ['background', 'chorus', 'extra']:
-                    continue
-                name_lower = (char_def.name or '').lower()
-                if any(kw in name_lower for kw in ['audience', 'crowd', '观众', '群体']):
+                # v7.10: 跳过群体角色（audience/crowd 等），它们不是具体角色
+                if self._is_crowd_character(char_def):
                     continue
 
                 # v7.8.10: 性别前置 + 强化关键特征（图像模型容易忽略后面的描述）
@@ -557,29 +631,26 @@ class CompleteFrameGenerator(IGenerator):
         """
         获取指定镜头对应的场景参考
 
-        Args:
-            scene_reference: 场景参考（单场景或多场景）
-            shot: 镜头数据
-            shot_index: 镜头索引
-
-        Returns:
-            SceneReference: 该镜头对应的场景参考
+        v7.10: mood board 模式下 scene_reference 直接是 SceneReference，
+        所有镜头共享同一张情绪板。兼容旧的 MultiSceneReference 模式。
         """
         if scene_reference is None:
             return None
 
+        # v7.10: mood board 模式 — 直接返回
+        if isinstance(scene_reference, SceneReference):
+            return scene_reference
+
         if isinstance(scene_reference, MultiSceneReference):
-            # 优先使用 shot.scene_id 匹配
+            # 兼容旧的多场景模式
             scene_id = getattr(shot, 'scene_id', None)
             if scene_id and hasattr(scene_reference, 'get_scene_by_id'):
                 scene = scene_reference.get_scene_by_id(scene_id)
                 if scene:
                     return scene
-            # 回退到索引匹配
             return scene_reference.get_scene_for_shot(shot_index)
-        else:
-            # 单场景模式，所有镜头使用同一场景
-            return scene_reference
+
+        return None
 
     def _generate_start_frame(
         self,
@@ -754,7 +825,9 @@ class CompleteFrameGenerator(IGenerator):
         scene_reference: Optional[SceneReference] = None,
         scene_definition: Optional['SceneDefinition'] = None,
         visual_style: Optional[str] = None,
-        session_id: Optional[str] = None
+        session_id: Optional[str] = None,
+        previous_end_frame: Optional[str] = None,
+        previous_shot: Optional[ShotData] = None
     ) -> Optional[str]:
         """
         生成尾帧（v7.3 智能首尾帧）
@@ -817,12 +890,14 @@ class CompleteFrameGenerator(IGenerator):
             # 判断是否为多角色四视图
             if isinstance(four_view, MultiCharacterFourView):
                 if is_char_shot:
-                    # 使用智能选择逻辑
+                    # 使用智能选择逻辑（v7.10.2: 传递上一镜尾帧用于连续性参考）
                     reference_images = self._select_reference_images_for_shot(
                         shot=shot,
                         shot_index=shot_index,
                         multi_character_four_view=four_view,
-                        scene_reference=scene_reference
+                        scene_reference=scene_reference,
+                        previous_end_frame=previous_end_frame,
+                        previous_shot=previous_shot
                     )
                 else:
                     # v7.8.10: 非角色镜头跳过角色四视图，但保留场景参考图（环境一致性）
@@ -905,6 +980,57 @@ class CompleteFrameGenerator(IGenerator):
             print(f"      [FAILED] End frame generation failed: {e}")
             return None
 
+    def _extract_scene_elements(
+        self,
+        environment: str,
+        scene_definition=None,
+        scene_reference=None,
+        is_end_frame: bool = False
+    ) -> tuple:
+        """
+        提取场景必要元素和额外元素（v7.10 重构：首帧/尾帧共用）
+
+        从 background_elements、scene_reference、environment 三层提取，
+        返回 (scene_must_include, scene_extras) 两个字符串。
+        """
+        scene_must_include = ""
+        scene_extras = ""
+
+        if scene_definition and scene_definition.has_background_elements():
+            from src.models import ElementImportance
+            critical = []
+            high = []
+            for elem in scene_definition.background_elements:
+                if elem.importance == ElementImportance.CRITICAL:
+                    critical.append(elem.description)
+                elif elem.importance == ElementImportance.HIGH:
+                    high.append(elem.description)
+            if critical:
+                scene_must_include = "\nMUST INCLUDE: " + ". ".join(critical[:2]) + "."
+            if high:
+                scene_extras = "\nAlso include: " + ". ".join(high[:2]) + "."
+        else:
+            if scene_definition:
+                frame_label = "尾帧：" if is_end_frame else ""
+                print(f"      ⚠️ {frame_label}场景 {getattr(scene_definition, 'scene_id', '?')} 无 background_elements（可能 JSON 解析失败）")
+            if scene_reference:
+                background_people = getattr(scene_reference, 'background_people', 'NONE') or 'NONE'
+                if background_people.upper() != 'NONE' and background_people.strip():
+                    scene_must_include = f"\nMUST INCLUDE: {background_people}."
+
+        # 安全网：从 environment 字段自动检测人群关键词
+        if not scene_must_include or not any(kw in scene_must_include.lower() for kw in ['audience', 'crowd', 'spectator', 'people', 'viewer']):
+            env_lower = environment.lower()
+            for kw, desc in self._CROWD_KEYWORDS.items():
+                if kw in env_lower:
+                    if scene_must_include:
+                        scene_must_include += f" {desc}."
+                    else:
+                        scene_must_include = f"\nMUST INCLUDE: {desc}."
+                    break
+
+        return scene_must_include, scene_extras
+
     def _build_frame_prompt(
         self,
         subject: str,
@@ -932,65 +1058,17 @@ class CompleteFrameGenerator(IGenerator):
         # 合并 frame_intention 和 subject_action
         action_desc = subject_action or frame_intention or "Natural pose appropriate to the scene"
         if subject_action and frame_intention and subject_action != frame_intention:
-            has_facing = any(kw in subject_action.lower() for kw in ['facing', 'toward', 'looking at', 'turned to'])
+            has_facing = any(kw in subject_action.lower() for kw in self._FACING_KEYWORDS)
             if not has_facing and frame_intention:
                 action_desc = f"{subject_action}. {frame_intention}"
             else:
                 action_desc = subject_action
 
-        # v7.7.5.1: 从 background_elements 提取场景必要元素，按重要性分层
-        scene_must_include = ""
-        scene_extras = ""
-        if scene_definition and scene_definition.has_background_elements():
-            from src.models import ElementImportance
-            critical = []
-            high = []
-            for elem in scene_definition.background_elements:
-                if elem.importance == ElementImportance.CRITICAL:
-                    critical.append(elem.description)
-                elif elem.importance == ElementImportance.HIGH:
-                    high.append(elem.description)
-            if critical:
-                # v7.9: 最多取 2 个 CRITICAL 元素，防止 prompt 膨胀
-                scene_must_include = "\nMUST INCLUDE: " + ". ".join(critical[:2]) + "."
-            if high:
-                scene_extras = "\nAlso include: " + ". ".join(high[:2]) + "."
-        else:
-            # v7.8.8: 诊断日志 — background_elements 为空
-            if scene_definition:
-                print(f"      ⚠️ 场景 {getattr(scene_definition, 'scene_id', '?')} 无 background_elements（可能 JSON 解析失败）")
-            if scene_reference:
-                background_people = getattr(scene_reference, 'background_people', 'NONE') or 'NONE'
-                if background_people.upper() != 'NONE' and background_people.strip():
-                    scene_must_include = f"\nMUST INCLUDE: {background_people}."
+        # v7.10: 提取场景必要元素（共享方法）
+        scene_must_include, scene_extras = self._extract_scene_elements(
+            environment, scene_definition, scene_reference, is_end_frame=False
+        )
 
-        # v7.8.8: 安全网 — 从 environment 字段自动检测人群关键词（扩展版）
-        # 如果 MUST INCLUDE 还没有覆盖人群元素，但 environment 明确提到了，自动补上
-        # v7.8.9: 移除 'packed'/'seated' 单独匹配（误触发率高），改用精确短语
-        if not scene_must_include or not any(kw in scene_must_include.lower() for kw in ['audience', 'crowd', 'spectator', 'people', 'viewer']):
-            env_lower = environment.lower()
-            crowd_keywords = {
-                'audience': 'audience visible in the background',
-                'crowd': 'crowd visible in the background',
-                'spectator': 'spectators visible in the background',
-                'congregation': 'congregation visible in the background',
-                'onlooker': 'onlookers visible in the background',
-                'viewer': 'viewers visible in the background',
-                'listener': 'listeners visible in the background',
-                'people watching': 'people watching visible in the background',
-                'people seated': 'seated people visible in the background',
-                'filled with people': 'people visible in the background',
-                'packed audience': 'packed audience visible in the background',
-                'packed crowd': 'packed crowd visible in the background',
-                'seated audience': 'seated audience visible in the background',
-            }
-            for kw, desc in crowd_keywords.items():
-                if kw in env_lower:
-                    if scene_must_include:
-                        scene_must_include += f" {desc}."
-                    else:
-                        scene_must_include = f"\nMUST INCLUDE: {desc}."
-                    break
         character_line = ""
         if is_character_shot and character_desc:
             character_line = f"\nCHARACTER: {character_desc}"
@@ -1006,12 +1084,12 @@ class CompleteFrameGenerator(IGenerator):
 
             subject_lower = subject.lower()
 
-            if any(re.search(p, subject_lower) for p in [r'\baudience\b', r'\bcrowd\b', r'\bspectator\b', r'\bviewer\b', r'\blistener\b']):
+            if any(re.search(p, subject_lower) for p in AUDIENCE_SHOT_PATTERNS):
                 exclusion_line = (
                     "\nAudience reaction shot. Camera facing audience seats, "
                     "showing faces and expressions. Stage is behind the camera."
                 )
-            elif any(re.search(p, subject_lower) for p in [r'\bpiano interior\b', r'\bhammer\b', r'\bstring\b', r'\binstrument\b']):
+            elif any(re.search(p, subject_lower) for p in INSTRUMENT_DETAIL_PATTERNS):
                 exclusion_line = (
                     "\nInstrument detail shot. Extreme close-up of mechanics only: "
                     "hammers, strings, and keys filling the frame."
@@ -1027,49 +1105,142 @@ class CompleteFrameGenerator(IGenerator):
         else:
             ref_guidance = "\nReference: environment and lighting only."
 
-        return f"""Photorealistic cinematic photograph, 16:9, single continuous frame.{framing_line}{character_line}
+        # v7.10: 动作→视觉状态重写（LLM泛化方案），回退到关键词匹配
+        action_desc = self._normalize_audience_direction(action_desc)
+        action_desc, hands_desc = self._rewrite_action(action_desc, subject, environment)
+
+        # 组装动作行：避免 hands_desc 为空时产生多余空格
+        action_line = action_desc
+        if hands_desc:
+            action_line = f"{action_desc}. {hands_desc}"
+        camera_part = f" {camera_effect}." if camera_effect else ""
+
+        return f"""{self._PROMPT_PREFIX}{framing_line}{character_line}
 {subject} in {environment}.{scene_must_include}{scene_extras}{exclusion_line}
-{action_desc}. Natural relaxed hands.{f" {camera_effect}." if camera_effect else ""}{ref_guidance}"""
+{action_line}.{camera_part}{ref_guidance}"""
+
+    # v7.10: 方向归一化 — 委托给共享模块 crowd_detection.normalize_group_direction
+    # 泛化：覆盖所有群体名词（audience/crowd/judges/students/fans/...）
+
+    def _normalize_audience_direction(self, text: str) -> str:
+        """将'面向群体'类表述替换为'面向镜头'（v7.10 泛化版）"""
+        return normalize_group_direction(text)
+
+    def _rewrite_action(
+        self,
+        action_desc: str,
+        subject: str,
+        environment: str,
+        is_end_frame: bool = False
+    ) -> tuple:
+        """
+        动作→视觉状态重写（v7.10 泛化方案）
+
+        优先使用 ActionRewriter（LLM 重写），失败或未启用时回退到
+        _get_hands_description（关键词匹配）。
+
+        Returns:
+            (rewritten_action, hands_desc): 重写后的动作描述 + 手部描述
+            - ActionRewriter 启用时：action 被重写为视觉状态，hands_desc 为空（已包含在重写结果中）
+            - 回退时：action 不变，hands_desc 由关键词匹配生成
+        """
+        if self._action_rewriter and action_desc:
+            rewritten = self._action_rewriter.rewrite(
+                action=action_desc,
+                subject=subject,
+                environment=environment,
+                is_end_frame=is_end_frame
+            )
+            # 重写成功且结果与原始不同 → 使用重写结果，不再需要单独的 hands_desc
+            if rewritten and rewritten != action_desc:
+                return rewritten, ""
+
+        # 回退：使用关键词匹配的 hands 描述
+        hands_desc = self._get_hands_description(action_desc, subject)
+        return action_desc, hands_desc
+
+    def _get_hands_description(self, action_desc: str, subject: str) -> str:
+        """
+        根据动作描述智能生成手部指令（v7.10）
+
+        乐器演奏/手部操作时用具体描述，其他情况用 "Natural relaxed hands."
+        """
+        combined = f"{action_desc} {subject}".lower()
+
+        # 键盘类乐器：手指在琴键上
+        if any(kw in combined for kw in ['piano', 'keyboard', 'organ', 'synthesizer']):
+            if any(kw in combined for kw in ['play', 'perform', 'press', 'finger']):
+                return "Fingers actively pressing piano keys on the keyboard."
+
+        # 弦乐器：左手按弦，右手持弓/拨弦
+        if any(kw in combined for kw in ['violin', 'cello', 'viola', 'bass']):
+            if any(kw in combined for kw in ['play', 'perform', 'bow']):
+                return "Left hand on fingerboard, right hand holding bow on strings."
+
+        # 吉他类
+        if any(kw in combined for kw in ['guitar', 'ukulele']):
+            if any(kw in combined for kw in ['play', 'perform', 'strum', 'pick']):
+                return "Left hand on fretboard, right hand strumming or picking strings."
+
+        # 鼓类
+        if any(kw in combined for kw in ['drum', 'percussion']):
+            if any(kw in combined for kw in ['play', 'perform', 'hit', 'beat']):
+                return "Hands gripping drumsticks, striking drum surface."
+
+        # 指挥
+        if any(kw in combined for kw in ['conduct', 'baton']):
+            return "Hands raised in conducting gesture, one hand holding baton."
+
+        # 写字/打字
+        if any(kw in combined for kw in ['write', 'writing', 'type', 'typing']):
+            return "Hands actively engaged in writing or typing motion."
+
+        return "Natural relaxed hands."
 
     def _is_character_subject(self, shot: ShotData) -> bool:
         """
-        判断镜头主体是否为角色人物（v7.8.6: 优先使用 characters_in_shot）
+        判断镜头主体是否为角色人物（v7.10.1: subject 关键词优先于 characters_in_shot）
 
         判断优先级：
-        1. characters_in_shot 非空 → 角色镜头（最可靠，来自剧本结构化数据）
-        2. characters_in_shot 为空 → 关键词兜底判断
+        0. subject 字段包含观众/人群关键词 → 直接判定为非角色镜头
+           （防止 LLM 在观众镜头的 Characters in Shot 中误填主角 ID）
+        1. characters_in_shot 非空 → 检查是否包含真实角色（排除群体角色）
+        2. characters_in_shot 为空 → 默认视为角色镜头
 
         非角色主体示例：audience, crowd, piano interior, hammers, strings, environment
         用于决定是否传入角色参考图和注入 CHARACTER 行
         """
-        # 优先级1：使用 characters_in_shot 结构化字段（最可靠）
-        characters_in_shot = getattr(shot, 'characters_in_shot', []) or []
-        if characters_in_shot:
-            return True
-
-        # 优先级2：characters_in_shot 为空，用关键词兜底
+        # v7.10.1: 优先级0 — subject 关键词优先判断
+        # 解决 LLM 在观众镜头的 Characters in Shot 中误填主角 ID 导致
+        # 主角四视图被传入、排除逻辑被跳过的问题
         subject = getattr(shot, 'subject', '') or ''
         subject_lower = subject.lower()
-
-        # v7.9: 全部使用词边界正则，避免子串误匹配
-        # 例如 'string' 误匹配 'strong'，'spectator' 误匹配 'spectacular'
-        non_character_patterns = [
-            r'\baudience\b', r'\bcrowd\b', r'\bspectator\b', r'\bviewer\b', r'\blistener\b',
-            r'\bpiano interior\b', r'\bpiano hammers\b', r'\bpiano strings\b',
-            r'\binstrument detail\b', r'\binstrument close\b',
-            r'\blandscape\b', r'\bcityscape\b', r'\bskyline\b',
-            r'\bempty\s+(?:room|stage|hall|street)\b',
-        ]
-        has_non_char_kw = any(re.search(p, subject_lower) for p in non_character_patterns)
+        has_non_char_kw = any(re.search(p, subject_lower) for p in NON_CHARACTER_PATTERNS)
         if has_non_char_kw:
-            # 再检查 subject 中是否包含角色名（如 "Audience applauding + Adrian bowing"）
+            # 再检查 subject 中是否同时包含角色名（如 "Adrian bowing to audience"）
             if self._character_definitions:
                 for char_def in self._character_definitions:
                     if char_def.name and re.search(r'\b' + re.escape(char_def.name.lower()) + r'\b', subject_lower):
                         return True
             return False
 
-        # 没有非角色关键词，默认视为角色镜头
+        # 优先级1：使用 characters_in_shot 结构化字段
+        characters_in_shot = getattr(shot, 'characters_in_shot', []) or []
+        if characters_in_shot and self._character_definitions:
+            char_dict = {c.character_id: c for c in self._character_definitions}
+            has_real_character = False
+            for char_id in characters_in_shot:
+                char_id_clean = char_id.strip() if isinstance(char_id, str) else char_id
+                char_def = char_dict.get(char_id_clean) or char_dict.get(char_id_clean.lower())
+                if char_def and not self._is_crowd_character(char_def):
+                    has_real_character = True
+                    break
+            return has_real_character
+        elif characters_in_shot:
+            # 没有角色定义可查，保持原逻辑
+            return True
+
+        # 优先级2：characters_in_shot 为空，默认视为角色镜头
         return True
 
     def _sanitize_text_for_non_character_shot(self, text: str) -> str:
@@ -1104,26 +1275,26 @@ class CompleteFrameGenerator(IGenerator):
         rig_lower = (optical_rig or '').lower()
         combined = desc_lower + ' ' + rig_lower
 
-        focal = 50  # 默认
+        focal = self._FOCAL_DEFAULT
         focal_match = re.search(r'(\d+)\s*mm', rig_lower)
         if focal_match:
             focal = int(focal_match.group(1))
 
         # 微距/极近景
         if 'macro' in combined or 'tight' in combined or ('close' in combined and 'up' in combined):
-            if focal >= 50:
+            if focal >= self._FOCAL_MACRO_MIN:
                 return "Extreme close-up. Subject fills entire frame."
         # 广角/全景
-        if ('wide' in combined or 'establishing' in combined or 'reveal' in combined) and focal <= 35:
+        if ('wide' in combined or 'establishing' in combined or 'reveal' in combined) and focal <= self._FOCAL_WIDE_MAX:
             return "Wide shot. Full environment, subject within the larger scene."
         # Jib/升降全景
         if 'jib' in rig_lower or 'crane' in rig_lower:
             return "High angle wide. Elevated perspective, full environment from above."
         # 长焦压缩
-        if focal >= 100 or 'telephoto' in combined or 'compressed' in combined:
+        if focal >= self._FOCAL_TELEPHOTO_MIN or 'telephoto' in combined or 'compressed' in combined:
             return "Telephoto. Compressed perspective, shallow depth of field."
         # 中景
-        if 'medium' in combined and focal >= 35 and focal <= 85:
+        if 'medium' in combined and focal >= self._FOCAL_MEDIUM_RANGE[0] and focal <= self._FOCAL_MEDIUM_RANGE[1]:
             return "Medium shot. Waist/chest up, environment visible."
 
         return ""
@@ -1143,18 +1314,18 @@ class CompleteFrameGenerator(IGenerator):
         aperture_match = re.search(r'[tf](\d+\.?\d*)', rig_lower)
         if aperture_match:
             aperture = float(aperture_match.group(1))
-            if aperture <= 2.0:
+            if aperture <= self._APERTURE_SHALLOW:
                 return "blurred background, sharp subject"
-            elif aperture <= 4.0:
+            elif aperture <= self._APERTURE_MODERATE:
                 return "slightly blurred background"
 
         # 焦距 → 透视感
         focal_match = re.search(r'(\d+)\s*mm', rig_lower)
         if focal_match:
             focal = int(focal_match.group(1))
-            if focal <= 24:
+            if focal <= self._FOCAL_WIDE_ANGLE_MAX:
                 return "wide-angle, expansive space"
-            elif focal > 85:
+            elif focal > self._FOCAL_MEDIUM_RANGE[1]:
                 return "compressed perspective, blurred background"
 
         return ""
@@ -1187,7 +1358,7 @@ class CompleteFrameGenerator(IGenerator):
         # 合并 frame_intention 和 subject_action（同首帧逻辑）
         action_desc = subject_action or frame_intention or "Natural pose after completing the transition"
         if subject_action and frame_intention and subject_action != frame_intention:
-            has_facing = any(kw in subject_action.lower() for kw in ['facing', 'toward', 'looking at', 'turned to'])
+            has_facing = any(kw in subject_action.lower() for kw in self._FACING_KEYWORDS)
             if not has_facing and frame_intention:
                 action_desc = f"{subject_action}. {frame_intention}"
             else:
@@ -1198,58 +1369,10 @@ class CompleteFrameGenerator(IGenerator):
         if transition_desc:
             transition_line = f"\nTRANSITION: {transition_desc}. End frame shows the RESULT of this change."
 
-        # v7.7.5.1: 从 background_elements 提取场景必要元素（同首帧逻辑）
-        scene_must_include = ""
-        scene_extras = ""
-        if scene_definition and scene_definition.has_background_elements():
-            from src.models import ElementImportance
-            critical = []
-            high = []
-            for elem in scene_definition.background_elements:
-                if elem.importance == ElementImportance.CRITICAL:
-                    critical.append(elem.description)
-                elif elem.importance == ElementImportance.HIGH:
-                    high.append(elem.description)
-            if critical:
-                # v7.9: 最多取 2 个 CRITICAL 元素，防止 prompt 膨胀
-                scene_must_include = "\nMUST INCLUDE: " + ". ".join(critical[:2]) + "."
-            if high:
-                scene_extras = "\nAlso include: " + ". ".join(high[:2]) + "."
-        else:
-            # v7.8.8: 诊断日志 — background_elements 为空
-            if scene_definition:
-                print(f"      ⚠️ 尾帧：场景 {getattr(scene_definition, 'scene_id', '?')} 无 background_elements（可能 JSON 解析失败）")
-            if scene_reference:
-                background_people = getattr(scene_reference, 'background_people', 'NONE') or 'NONE'
-                if background_people.upper() != 'NONE' and background_people.strip():
-                    scene_must_include = f"\nMUST INCLUDE: {background_people}."
-
-        # v7.8.8: 安全网 — 从 environment 字段自动检测人群关键词（扩展版，同首帧逻辑）
-        # v7.8.9: 移除 'packed'/'seated' 单独匹配（误触发率高），改用精确短语
-        if not scene_must_include or not any(kw in scene_must_include.lower() for kw in ['audience', 'crowd', 'spectator', 'people', 'viewer']):
-            env_lower = environment.lower()
-            crowd_keywords = {
-                'audience': 'audience visible in the background',
-                'crowd': 'crowd visible in the background',
-                'spectator': 'spectators visible in the background',
-                'congregation': 'congregation visible in the background',
-                'onlooker': 'onlookers visible in the background',
-                'viewer': 'viewers visible in the background',
-                'listener': 'listeners visible in the background',
-                'people watching': 'people watching visible in the background',
-                'people seated': 'seated people visible in the background',
-                'filled with people': 'people visible in the background',
-                'packed audience': 'packed audience visible in the background',
-                'packed crowd': 'packed crowd visible in the background',
-                'seated audience': 'seated audience visible in the background',
-            }
-            for kw, desc in crowd_keywords.items():
-                if kw in env_lower:
-                    if scene_must_include:
-                        scene_must_include += f" {desc}."
-                    else:
-                        scene_must_include = f"\nMUST INCLUDE: {desc}."
-                    break
+        # v7.10: 提取场景必要元素（共享方法）
+        scene_must_include, scene_extras = self._extract_scene_elements(
+            environment, scene_definition, scene_reference, is_end_frame=True
+        )
 
         # v7.8.2: 角色身份行（仅角色镜头注入）
         character_line = ""
@@ -1270,12 +1393,12 @@ class CompleteFrameGenerator(IGenerator):
 
             subject_lower = subject.lower()
 
-            if any(re.search(p, subject_lower) for p in [r'\baudience\b', r'\bcrowd\b', r'\bspectator\b', r'\bviewer\b', r'\blistener\b']):
+            if any(re.search(p, subject_lower) for p in AUDIENCE_SHOT_PATTERNS):
                 exclusion_line = (
                     "\nAudience reaction shot. Camera facing audience seats, "
                     "showing faces and expressions. Stage is behind the camera."
                 )
-            elif any(re.search(p, subject_lower) for p in [r'\bpiano interior\b', r'\bhammer\b', r'\bstring\b', r'\binstrument\b']):
+            elif any(re.search(p, subject_lower) for p in INSTRUMENT_DETAIL_PATTERNS):
                 exclusion_line = (
                     "\nInstrument detail shot. Extreme close-up of mechanics only: "
                     "hammers, strings, and keys filling the frame."
@@ -1291,10 +1414,20 @@ class CompleteFrameGenerator(IGenerator):
         else:
             ref_guidance = "\nReference: environment and lighting only."
 
-        return f"""Photorealistic cinematic photograph (end frame), 16:9, single continuous frame.{framing_line}{character_line}
+        # v7.10: 动作→视觉状态重写（LLM泛化方案），回退到关键词匹配
+        action_desc = self._normalize_audience_direction(action_desc)
+        action_desc, hands_desc = self._rewrite_action(action_desc, subject, environment, is_end_frame=True)
+
+        # 组装动作行：避免 hands_desc 为空时产生多余空格
+        action_line = action_desc
+        if hands_desc:
+            action_line = f"{action_desc}. {hands_desc}"
+        camera_part = f" {camera_effect}." if camera_effect else ""
+
+        return f"""{self._PROMPT_PREFIX_END}{framing_line}{character_line}
 {subject} in {environment}.{scene_must_include}{scene_extras}{exclusion_line}
-{action_desc}.{transition_line} Natural relaxed hands.{f" {camera_effect}." if camera_effect else ""}{ref_guidance}
-Same environment, lighting, and colors as start frame. Only pose and position change."""
+{action_line}.{transition_line}{camera_part}{ref_guidance}
+{self._END_FRAME_CONSISTENCY}"""
 
     def _retry_with_feedback(
         self,
@@ -1345,19 +1478,10 @@ Same environment, lighting, and colors as start frame. Only pose and position ch
 
             print(f"      🔄 重试 {attempt} ({frame_type} frame)...")
 
-            # 构建修正 prompt：原始 prompt + 失败反馈
-            # v7.8.5: 过滤掉已放弃的检查项
-            active_failures = [f for f in failures if not any(d in f for d in dropped_checks)]
-            if active_failures:
-                feedback = "\n".join(f"- {f}" for f in active_failures)
-                corrected_prompt = (
-                    f"{original_prompt}\n\n"
-                    f"CRITICAL CORRECTION (attempt {attempt+1} — previous attempt failed):\n"
-                    f"{feedback}\n"
-                    f"You MUST fix these issues in this generation."
-                )
-            else:
-                corrected_prompt = original_prompt
+            # v7.10.2: 图像模型不理解元指令（CRITICAL CORRECTION 等），
+            # 追加反馈文本只会增加 token 消耗，不会改善生成结果。
+            # 直接使用原始 prompt 重新生成（不同随机种子 → 不同结果）。
+            corrected_prompt = original_prompt
 
             # 生成新文件名
             retry_filename = f"{session_id}_shot{shot_index+1:02d}_{frame_type}_retry{attempt}.png"
@@ -1426,12 +1550,12 @@ Same environment, lighting, and colors as start frame. Only pose and position ch
                             consecutive_same = 1
                             last_failure_key = current_key
 
-                        if consecutive_same >= 3 and retry_result.failures:
+                        if consecutive_same >= self._consecutive_fail_threshold and retry_result.failures:
                             # 连续3次相同失败，放弃最难修复的检查项
                             drop = retry_result.failures[0].split(":")[0].strip()
                             dropped_checks.add(drop)
                             consecutive_same = 0
-                            print(f"      ⚡ 连续 3 次相同失败，放弃 [{drop}] 检查，降低难度继续重试")
+                            print(f"      ⚡ 连续 {self._consecutive_fail_threshold} 次相同失败，放弃 [{drop}] 检查，降低难度继续重试")
 
                         # 更新失败原因用于下次重试
                         failures = retry_result.failures

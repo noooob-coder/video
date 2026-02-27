@@ -9,6 +9,8 @@ from pathlib import Path
 
 from .base import BaseAgent
 from .context import AgentContext
+from ..models import SceneReference
+from ..utils.crowd_detection import is_crowd_character  # v7.10: 共享群体检测
 
 logger = logging.getLogger(__name__)
 
@@ -328,7 +330,6 @@ class SceneGeneratorAgent(BaseAgent):
 
     async def run(self) -> Any:
         from ..mood_board_generator import MoodBoardGenerator
-        from ..models import SceneReference, MultiSceneReference
 
         generator = MoodBoardGenerator()
 
@@ -337,7 +338,7 @@ class SceneGeneratorAgent(BaseAgent):
 
         mood_board_path = mood_board.mood_board_path
 
-        # 包装为 SceneReference（下游兼容）
+        # v7.10: 统一情绪板模式 — 所有镜头共享同一张参考图，无需 shot_scene_mapping
         mood_scene_ref = SceneReference(
             scene_image_path=mood_board_path,
             image_path=mood_board_path,
@@ -352,19 +353,11 @@ class SceneGeneratorAgent(BaseAgent):
             atmosphere="Professional cinematic atmosphere",
         )
 
-        # 所有 shot 映射到同一个 mood_board
-        shots = self.ctx.script.shots if self.ctx.script else []
-        shot_scene_mapping = {i: "mood_board" for i in range(len(shots))}
-
-        scene_references = MultiSceneReference(
-            scenes=[mood_scene_ref],
-            shot_scene_mapping=shot_scene_mapping
-        )
-
-        self.ctx.scene_references = scene_references
+        # 单场景模式：直接存储 SceneReference，不再包装为 MultiSceneReference
+        self.ctx.scene_references = mood_scene_ref
         self.log_info(f"生成统一情绪板参考图: {mood_board_path}")
 
-        return scene_references
+        return mood_scene_ref
 
 
 class FourViewAgent(BaseAgent):
@@ -383,13 +376,23 @@ class FourViewAgent(BaseAgent):
             return await self._generate_single_subject_front_view()
 
     async def _generate_multi_character_front_views(self) -> Any:
-        """为多个角色生成正面图（仅主角）"""
+        """为多个角色生成正面图（仅真实角色，跳过群体/观众）"""
         from ..multi_character_generator import MultiCharacterFourViewGenerator
 
         generator = MultiCharacterFourViewGenerator()
 
-        # 暂时只为主角（第一个角色）生成四视图
-        main_character = self.ctx.character_definitions[:1]
+        # v7.10: 过滤掉群体角色，只为真实角色生成四视图（使用共享模块）
+        real_characters = [
+            c for c in self.ctx.character_definitions
+            if not is_crowd_character(c)
+        ]
+
+        if not real_characters:
+            self.log_info("所有角色均为群体角色，跳过四视图生成")
+            return None
+
+        # 暂时只为主角（第一个真实角色）生成四视图
+        main_character = real_characters[:1]
 
         multi_char_four_view = generator.generate(
             character_definitions=main_character,
@@ -462,6 +465,11 @@ class CompleteFrameAgent(BaseAgent):
         if config.get('frame_verification', {}).get('enabled', False):
             verifier_llm = LangChainLLMProvider('frame_verifier')
             generator.init_frame_verifier(verifier_llm)
+
+        # v7.10: 初始化动作重写器（action → visual state）
+        if config.get('action_rewriting', {}).get('enabled', False):
+            rewriter_llm = LangChainLLMProvider('action_rewriter')
+            generator.init_action_rewriter(rewriter_llm)
 
         # v7.7.2: 读取多候选配置
         multi_candidate_config = config.get('multi_candidate', {})
@@ -636,24 +644,22 @@ class CompleteFrameAgent(BaseAgent):
         return None
 
     def _get_scene_reference(self, shot):
-        """获取镜头对应的场景参考（v7.10: 支持 mood board 模式）"""
+        """获取镜头对应的场景参考（v7.10: mood board 模式，所有镜头共享同一张）"""
         if not self.ctx.scene_references:
             return None
 
-        scene_id = getattr(shot, 'scene_id', None)
-        scenes = getattr(self.ctx.scene_references, 'scenes', [])
+        # v7.10: scene_references 直接是 SceneReference（mood board 模式）
+        if isinstance(self.ctx.scene_references, SceneReference):
+            return self.ctx.scene_references
 
-        # 精确匹配
+        # 兼容旧的 MultiSceneReference 模式
+        scenes = getattr(self.ctx.scene_references, 'scenes', [])
+        scene_id = getattr(shot, 'scene_id', None)
         if scene_id:
             for scene in scenes:
                 if getattr(scene, 'scene_id', None) == scene_id:
                     return scene
-
-        # 回退：mood board 模式下只有一个场景，直接返回
-        if len(scenes) == 1:
-            return scenes[0]
-
-        return None
+        return scenes[0] if scenes else None
 
 
 class VideoGeneratorAgent(BaseAgent):

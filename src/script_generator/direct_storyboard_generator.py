@@ -548,6 +548,8 @@ CRITICAL:
 - Use End Frame: ALWAYS "Yes"
 - Transition Description: MANDATORY, must pass Handshake Method
 - Characters in Shot: character IDs (e.g., "char_a,char_b")
+  ⚠️ For audience/crowd/spectator reaction shots: leave EMPTY or use the crowd character ID only.
+  Do NOT put main character IDs in audience reaction shots — this causes the main character to appear in the frame.
 - ALL content in English
 - Subject Action: "[Facing Direction] + [Body Pose] + [Action State]"
 """
@@ -579,8 +581,12 @@ BACKGROUND_ELEMENTS:
 
 3. CHARACTER_DEFINITIONS block:
 ===CHARACTER_DEFINITIONS===
-CHAR_A: [Name] | [Role] | [Gender] | [Age] | [Appearance] | [Clothing] | [Features]
+CHAR_A: [Name] | [Role] | [Gender] | [Age] | [Appearance] | [Clothing] | [Features] | [Group: yes/no]
 ===END_CHARACTERS===
+
+⚠️ Only define INDIVIDUAL named characters (protagonist, antagonist, supporting) with Group: no.
+⚠️ If you MUST reference a crowd/group (audience, pedestrians, fans, etc.), set Group: yes — they will NOT get reference images.
+⚠️ Prefer putting crowds in SCENE_DEFINITIONS background_elements instead of CHARACTER_DEFINITIONS.
 
 4. Shot table (20-column Markdown table)
 

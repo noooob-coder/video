@@ -10,7 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 This is an AI-powered video generation system that transforms text themes into professional-quality short videos through a Multi-Agent pipeline. The system uses multiple AI models (GPT-5.2, Gemini 3 Pro Image Preview, Doubao SeeDance 1.5 Pro) to generate scripts, mood boards, character references, hero frames, and final videos.
 
-**Current Version**: v7.10 (Unified Mood Board + FrameVerifier 7-Check)
+**Current Version**: v7.10 (Unified Mood Board + FrameVerifier 8-Check)
 
 ## Core Architecture
 
@@ -49,11 +49,11 @@ Stage 5: CompleteFrameAgent [v7.10 Unified Mood Board Reference]
          │   ├── Removed: Style/HANDS/COMPOSITION negative constraint blocks (~80 words of "NO" statements)
          │   ├── Positive-only language (image models respond better to positive instructions)
          │   ├── Opening line covers style+composition+ratio: "Photorealistic cinematic photograph, 16:9, single continuous frame."
-         │   ├── Hand constraint: "Natural relaxed hands." (3 words vs 30)
+         │   ├── Hand constraint: smart hands description (instrument-aware, v7.10)
          │   ├── Framing instructions shortened (e.g., "Extreme close-up. Subject fills entire frame.")
          │   ├── Exclusion lines use positive scene descriptions instead of "do NOT" constraints
          │   ├── Reference guidance: one short sentence per type
-         │   └── Quality control delegated to FrameVerifier 7-check system (FRAMING/SUBJECT/ELEMENTS/EXCLUSION/COMPOSITION/HANDS/GENDER)
+         │   └── Quality control delegated to FrameVerifier 8-check system (FRAMING/SUBJECT/ELEMENTS/EXCLUSION/COMPOSITION/HANDS/GENDER/ACTION)
          ├── **v7.7.6 Character Identity Injection**:
          │   ├── Character definitions injected into frame prompts (age, gender, appearance, clothing)
          │   └── Ensures character identity consistency across all shots
@@ -78,30 +78,40 @@ Stage 6: VideoGeneratorAgent + VideoMergerAgent
 
 **IMPORTANT**: 工作流固定为写实+电影级风格，不再需要风格选择步骤。StyleDecisionAgent已被移除，风格在AgentContext初始化时自动设置。
 
-**v7.10 Key Features (Unified Mood Board + FrameVerifier 7-Check)** ⚠️ CURRENT:
+**v7.10 Key Features (Crowd Detection + ActionRewriter + Unified Mood Board)** ⚠️ CURRENT:
+- **群体角色检测共享模块** (`src/utils/crowd_detection.py`)：
+  - 统一的群体/人群检测逻辑，供 CompleteFrameGenerator、FourViewAgent 等模块共用
+  - `CROWD_CHARACTER_KEYWORDS`（40+ 关键词）、`CROWD_CHARACTER_ROLES`（9 种角色类型）
+  - `CROWD_ENVIRONMENT_KEYWORDS`（25+ 环境关键词 → MUST INCLUDE 映射）
+  - `NON_CHARACTER_PATTERNS`（16 种非角色主体正则模式）
+  - `is_crowd_character(char_def)`: 三级优先级检测（is_group → role → keywords）
+  - `normalize_group_direction(text)`: 方向归一化（"facing audience/crowd/judges/..." → "facing camera"）
+  - 覆盖演出、街道、教室、体育、宗教、商业等多种场景
+- **CharacterDefinition 新增 `is_group` 字段**：
+  - LLM 在生成角色定义时显式标记群体角色（最高优先级）
+  - `script_parsers.py` 支持可选第 8 字段 `Group(yes/no)`
+  - 自动推断：role 为 group/crowd/ensemble/extras → is_group=True
+  - 群体角色不生成四视图，不注入角色外观描述
+- **ActionRewriter（LLM 泛化动作重写）**：
+  - 将叙事性动作描述转换为图像模型可理解的视觉状态描述
+  - 替代硬编码关键词匹配，实现跨主题泛化（不限于钢琴/小提琴等特定场景）
+  - 缓存机制避免重复 LLM 调用，失败时回退到关键词匹配
+  - 由 CompleteFrameAgent 注入 LLMProvider 后延迟初始化
 - **统一情绪板替代多场景参考图**：
   - SceneGeneratorAgent 改用 MoodBoardGenerator，生成 1 张情绪板（替代 N 张独立场景参考图）
-  - 解决同一场地（如剧院）在不同参考图中色调/建筑风格/灯光完全不同的问题
+  - 解决同一场地在不同参考图中色调/建筑风格/灯光完全不同的问题
   - 情绪板 prompt 综合所有 scene_definitions 的场景名、描述、氛围、灯光
-  - 结果包装为 MultiSceneReference（1 个 SceneReference，scene_id="mood_board"）
-  - 所有 shot 映射到同一个 mood_board scene_id
-- **CompleteFrameAgent 场景回退**：
-  - 新增回退逻辑：当 scene_id 匹配不到且只有 1 个场景时，直接返回该场景
-  - 确保 mood board 模式下所有 shot 都能拿到参考图
-- **FrameVerifier 升级到 7 项检查**（从 v7.9 的 5 项）：
+  - 结果直接存储为 SceneReference（scene_id="mood_board"），所有 shot 共享
+- **FrameVerifier 升级到 8 项检查**（从 v7.9 的 5 项）：
   - 原有：FRAMING / SUBJECT / ELEMENTS / EXCLUSION / COMPOSITION
-  - 新增：HANDS（手势自然度）/ GENDER（性别一致性）
-  - 初始化 print 修正为 "7-check verification"
-- **MoodBoardGenerator 精简**（v7.10）：
-  - 移除未使用的 LLM provider（LangChainLLMProvider、PromptManager）
-  - 移除硬编码 stub 方法（_analyze_emotions、_generate_style_guide、_extract_style_elements）
-  - generate() 简化为：生成图片 → 构建 MoodBoard 对象
-- **previous_end_frame 传递修复**：
-  - CompleteFrameAgent 循环中正确追踪和传递 previous_end_frame / previous_shot
-  - 修复 v7.7.3 智能参考图选择被绕过的问题
-- **代码质量修复**：
-  - `import re` 从方法内部移到文件顶部（消除 6 处重复）
-  - 正则表达式 `\bempty\s+(?:room|stage|hall|street)` 补全尾部 `\b`
+  - v7.9 新增：HANDS（手势自然度）/ GENDER（性别一致性）
+  - v7.10 新增：ACTION（动作准确性）— 验证主体动作与剧本一致
+- **智能 hands 描述**：根据动作上下文智能生成（乐器演奏/指挥/写字等），回退到 "Natural relaxed hands."
+- **代码质量**：
+  - 消除 crowd_detection 相关的代码重复（6+ 处硬编码关键词列表 → 共享模块）
+  - `import re` 从方法内部移到文件顶部
+  - 正则表达式补全尾部 `\b`
+  - MoodBoardGenerator 移除未使用的 LLM provider 和 stub 方法
 
 **v7.9 Key Features (Professional Prompt Simplification)**:
 - **Prompt 从 280-400 词精简到 60-80 词**：
@@ -115,7 +125,7 @@ Stage 6: VideoGeneratorAgent + VideoMergerAgent
   - 乐器排除：正面描述画面内容（替代 3 句否定约束）
   - 参考图指导：一句话（替代 30+ 词指令）
 - **质量控制策略转变**：从 prompt 约束转向 FrameVerifier 后验检查
-  - FrameVerifier 7 项检查：FRAMING / SUBJECT / ELEMENTS / EXCLUSION / COMPOSITION / HANDS / GENDER
+  - FrameVerifier 8 项检查：FRAMING / SUBJECT / ELEMENTS / EXCLUSION / COMPOSITION / HANDS / GENDER / ACTION
   - 验证失败自动重试（最多 5 次），追踪最佳帧
   - prompt 负责"画什么"，verifier 负责"画对了吗"
 - **v7.8.10 底层修复保留**：
@@ -469,6 +479,12 @@ Stage 6: VideoGeneratorAgent + VideoMergerAgent
 - `BackgroundFrameGenerator`: Pure environment frames
 - `FrameCompositor`: Merge subject + background via img2img (didn't work well)
 
+**Crowd Detection** (`src/utils/crowd_detection.py`) [v7.10 NEW]:
+- Shared module for crowd/group character detection, used by CompleteFrameGenerator and FourViewAgent
+- `is_crowd_character(char_def)`: 3-tier priority detection (is_group field → role field → name keywords)
+- `normalize_group_direction(text)`: "facing [group noun]" → "facing camera" (photography convention)
+- Constants: `CROWD_CHARACTER_KEYWORDS` (40+), `CROWD_CHARACTER_ROLES`, `CROWD_ENVIRONMENT_KEYWORDS`, `NON_CHARACTER_PATTERNS`
+
 **Video Processing** (`src/utils/video_merger.py`):
 - Primary: moviepy (Python library)
 - Fallback: ffmpeg command-line
@@ -692,21 +708,23 @@ shot_generation:
 
 ## Version History Context
 
-- **v7.10** (Current): Unified Mood Board + FrameVerifier 7-Check
+- **v7.10** (Current): Unified Mood Board + FrameVerifier 8-Check
   - **统一情绪板**: SceneGeneratorAgent 改用 MoodBoardGenerator，1 张情绪板替代 N 张独立场景参考图
   - **解决视觉错乱**: 同一场地在不同参考图中风格不一致的问题
-  - **FrameVerifier 7 项检查**: 新增 HANDS（手势自然度）+ GENDER（性别一致性）
+  - **FrameVerifier 8 项检查**: 新增 HANDS + GENDER + ACTION（动作准确性：验证手在正确位置执行正确动作）
+  - **智能 hands 描述**: 根据动作上下文生成（弹钢琴→手指在琴键上，拉小提琴→左手按弦右手持弓）
   - **MoodBoardGenerator 精简**: 移除未使用的 LLM provider 和硬编码 stub 方法
   - **previous_end_frame 修复**: CompleteFrameAgent 正确传递上一镜尾帧
   - **代码质量**: import re 去重、正则 \b 补全
   - **Code Changes**:
     - `src/agents/video_agents.py` — SceneGeneratorAgent 改用 MoodBoardGenerator，CompleteFrameAgent 场景回退 + previous_end_frame 传递
     - `src/mood_board_generator/generator.py` — 精简 generate()，移除 stub 方法和未使用依赖
-    - `src/complete_frame_generator/generator.py` — FrameVerifier print 修正，import re 去重，正则修复
+    - `src/complete_frame_generator/generator.py` — 智能 hands 描述、ACTION 验证参数、import re 去重、正则修复
+    - `src/complete_frame_generator/frame_verifier.py` — 新增 ACTION 检查（第 8 项），action_ok 字段
 - **v7.9** (Previous): Professional Prompt Simplification
   - **Prompt 精简**: 280-400 词 → 60-80 词，移除 Style/HANDS/COMPOSITION 否定约束块
   - **正面语言**: 所有约束改为正面描述（图像模型对正面指令响应更好）
-  - **质量控制转变**: prompt 负责"画什么"，FrameVerifier 7 项检查负责"画对了吗"
+  - **质量控制转变**: prompt 负责"画什么"，FrameVerifier 8 项检查负责"画对了吗"
   - **v7.8.10 底层修复**: 尾帧恢复、角色一致性、非角色镜头场景参考、COMPOSITION 检查
   - **Code Changes**:
     - `src/complete_frame_generator/generator.py` — 重写 prompt 模板和辅助方法
@@ -932,7 +950,6 @@ shot_generation:
 - `docs/script_generation_prompt_v3.5.md`: Prompt structure
 - `docs/tri_axis_camera_movements.md`: Camera movement library
 - `docs/camera_rig_system.md`: Equipment specifications
-- `docs/style_decision_workflow.md`: Style management system
 - `docs/agent_retry_mechanism.md`: Agent retry mechanism guide (v7.3.3)
 - `docs/v7.7.3_changelog.md`: v7.7.3 智能参考图选择系统变更日志
 - `docs/v7.7.2_changelog.md`: v7.7.2 可配置多候选模式变更日志

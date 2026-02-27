@@ -4,5 +4,6 @@
 """
 from .generator import CompleteFrameGenerator
 from .frame_verifier import FrameVerifier
+from .action_rewriter import ActionRewriter
 
-__all__ = ['CompleteFrameGenerator', 'FrameVerifier']
+__all__ = ['CompleteFrameGenerator', 'FrameVerifier', 'ActionRewriter']
