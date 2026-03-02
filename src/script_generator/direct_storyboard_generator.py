@@ -15,7 +15,7 @@ from typing import Optional, List, Tuple
 from langchain_core.messages import SystemMessage, HumanMessage
 
 from ..interfaces import IGenerator, ILLMProvider, IScriptParser
-from ..models import Script, FullScript, ReviewStatus
+from ..models import Script, FullScript, ReviewStatus, FrameShotData, VideoShotData
 from ..core import LangChainLLMProvider, ConfigManager
 from .stage3_script.script_parser import SmartScriptParser
 from .script_parsers import parse_scene_definitions, parse_character_definitions
@@ -242,6 +242,10 @@ class DirectStoryboardGenerator(IGenerator):
                 f"\n\n输出预览:\n{raw_output[:500]}..."
             )
 
+        # v7.12: 将 ShotData 转换为 FrameShotData 和 VideoShotData
+        frame_shots = self._convert_to_frame_shots(shots)
+        video_shots = self._convert_to_video_shots(shots)
+
         # 构造 Script
         script = Script(
             theme=theme,
@@ -251,13 +255,67 @@ class DirectStoryboardGenerator(IGenerator):
             character_definitions=character_definitions,
             scenes=scenes,
             shots=shots,
+            frame_shots=frame_shots,
+            video_shots=video_shots,
             review_status=ReviewStatus.PENDING,
             script_type="storyboard_single_section",
             total_shots=len(shots)
         )
 
         print(f"  ✅ 直接分镜生成完成（{len(scene_definitions)} 个场景，{len(character_definitions)} 个角色，{len(shots)} 个镜头）")
+        print(f"     - FrameShotData: {len(frame_shots)} 个（用于分镜图）")
+        print(f"     - VideoShotData: {len(video_shots)} 个（用于视频）")
         return full_script, script
+
+    def _convert_to_frame_shots(self, shots: List) -> List[FrameShotData]:
+        """将 ShotData 转换为 FrameShotData（用于分镜图生成）"""
+        frame_shots = []
+        for shot in shots:
+            frame_shot = FrameShotData(
+                shot_number=shot.shot_number,
+                scene_id=shot.scene_id,
+                subject=shot.subject,
+                environment=shot.environment,
+                visual_description=shot.visual_description,
+                optical_rig=shot.optical_rig,
+                start_frame_intention=shot.start_frame_intention,
+                start_subject_action=shot.start_subject_action,
+                shot_size=getattr(shot, 'shot_size', "") or "",
+                camera_angle=getattr(shot, 'camera_angle', "") or "",
+                subject_pose=getattr(shot, 'subject_pose', "") or "",
+                subject_position=getattr(shot, 'subject_position', "") or "",
+                subject_state=getattr(shot, 'subject_state', "") or "",
+                appendage_state=getattr(shot, 'appendage_state', "") or "",
+                lighting_detail=getattr(shot, 'lighting_detail', "") or "",
+                atmosphere=getattr(shot, 'atmosphere', "") or "",
+                background_detail=getattr(shot, 'background_detail', "") or "",
+                prop_state=getattr(shot, 'prop_state', "") or "",
+                composition_hint=getattr(shot, 'composition_hint', "") or "",
+                characters_in_shot=shot.characters_in_shot,
+                has_subject_in_shot=shot.has_subject_in_shot
+            )
+            frame_shots.append(frame_shot)
+        return frame_shots
+
+    def _convert_to_video_shots(self, shots: List) -> List[VideoShotData]:
+        """将 ShotData 转换为 VideoShotData（用于视频生成）"""
+        video_shots = []
+        for shot in shots:
+            video_shot = VideoShotData(
+                shot_number=shot.shot_number,
+                duration=shot.duration,
+                tri_axis_movement=shot.tri_axis_movement,
+                subject=shot.subject,
+                environment=shot.environment,
+                visual_description=shot.visual_description,
+                subject_environment_relationship=shot.subject_environment_relationship,
+                start_subject_action=shot.start_subject_action,
+                end_subject_action=shot.end_subject_action,
+                narrative_intent=shot.narrative_intent,
+                reference_anchor=shot.reference_anchor
+            )
+            video_shots.append(video_shot)
+        return video_shots
 
     def _validate_output_format(self, raw_output: str) -> Optional[str]:
         """验证 LLM 输出是否包含必要的格式元素，返回 None 表示通过，否则返回错误描述"""
@@ -616,7 +674,15 @@ DURATION: Each shot {self._min_duration}-{self._max_duration} seconds (integer).
 OUTPUT: <PLANNING> → SCENE_DEFINITIONS → CHARACTER_DEFINITIONS → 20-column Markdown table.
 
 ⚠️⚠️⚠️ MANDATORY TABLE HEADER (copy EXACTLY, do NOT rename columns):
-| No. | Scene ID | Subject | Environment | Subject-Environment Relationship | Duration | Optical Rig | Tri-Axis Movement | Narrative Intent | Visual Description | Start Frame Intention | End Frame Intention | Start Subject Action | End Subject Action | Reference Anchor | Director's Note | Has Subject | Use End Frame | Transition Description | Characters in Shot |
+| No. | Scene ID | Subject | Environment | Duration | Shot Size | Camera Angle | Subject Pose | Subject Position | Subject State | Appendage State | Lighting Detail | Atmosphere | Background Detail | Prop State | Composition Hint | Visual Description | Start Frame Intention | Start Subject Action | Characters in Shot |
+
+CRITICAL (v7.12 - Start Frame Only):
+- Shot Size: Frame scale (Extreme Wide Shot, Wide Shot, Full Shot, Medium Shot, Close-Up, Extreme Close-Up)
+- Camera Angle: Viewpoint (Eye Level, High Angle, Low Angle, Dutch Angle, Bird's Eye, Worm's Eye)
+- Subject Pose: Body posture (standing, sitting, crouching, walking, jumping, dancing, playing instrument, etc.)
+- Subject Position: Position in frame (left, right, center, foreground, background, stage-left, stage-right, etc.)
+- Subject State: Universal state (human: expression, animal: demeanor, object: state)
+- Appendage State: Limb/appendage position (human hands, animal limbs, robot arm, etc.)
 
 Begin now.
 """)

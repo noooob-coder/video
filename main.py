@@ -1,6 +1,11 @@
 """
-AI 视频生成系统 v7.3.4 (写实+电影级风格)
+AI 视频生成系统 v7.11 (写实+电影级风格)
 主程序入口
+
+v7.11 变更：
+- 分离架构：分镜帧剧本 (FrameShotData) + 视频剧本 (VideoShotData)
+- 新增分镜细节字段：facing_direction, expression, hand_position, lighting_detail 等
+- 解析时自动拆分到 frame_shots 和 video_shots
 """
 import asyncio
 import sys
@@ -27,7 +32,7 @@ def print_banner():
     banner = """
 ╔══════════════════════════════════════════════════════════════╗
 ║                                                              ║
-║     🎬 AI 视频生成系统 v7.3.4 (写实+电影级)                  ║
+║     🎬 AI 视频生成系统 v7.11 (写实+电影级)                  ║
 ║                                                              ║
 ║     特性:                                                    ║
 ║     • 固定写实+电影级风格                                    ║
@@ -46,7 +51,7 @@ def print_pipeline_info():
     info = """
 📋 执行流水线 (写实+电影级风格):
 
-   Stage 1: DirectStoryboardAgent   - 直接分镜生成 (v7.8 单阶段) [确认点]
+   Stage 1: DirectStoryboardAgent   - 直接分镜生成 (v7.11 分离架构) [确认点]
    Stage 2: CameraRigAgent          - 摄影器材选择
    Stage 3: SceneGeneratorAgent     - 场景参考图 ─┐
    Stage 4: FourViewAgent           - 角色正面图生成 ─┴─ 并行 (多角色)
@@ -158,7 +163,7 @@ def main():
     if len(sys.argv) > 1:
         # 命令行模式
         import argparse
-        parser = argparse.ArgumentParser(description="AI 视频生成系统 v7.3.4 (写实+电影级)")
+        parser = argparse.ArgumentParser(description="AI 视频生成系统 v7.11 (写实+电影级)")
         parser.add_argument("theme", help="视频主题")
         parser.add_argument("--requests", "-r", default="", help="特殊要求")
         parser.add_argument("--auto-approve", "-y", action="store_true", help="自动批准所有确认点")

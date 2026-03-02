@@ -241,40 +241,43 @@ modules:
     max_tokens: 80
 
 # ===========================================
-# 图像生成配置 (文生图) - Gemini 3 Pro Image Preview
+# 图像生成配置 (文生图) - Nano-Banana API
 # 用于: 三视图、情绪板图像、分镜图、关键帧
 # ===========================================
 image_generation:
-  provider: "gemini"  # 使用 Gemini API
-  base_url: "https://api.mmw.ink"
-  api_key_env: "GEMINI_API_KEY"
-  model: "[A]gemini-3-pro-image-preview"  # 使用 Gemini 3 Pro Image Preview 模型
-  image_size: "1K"  # 图像尺寸: "1K", "2K", "4K"
-  aspect_ratio: "16:9"  # 宽高比: "16:9", "9:16", "1:1", "4:3", "3:4"
-  timeout: 600  # 10分钟超时
+  provider: "openai"  # 使用 OpenAI 兼容 API
+  base_url: "https://ai.t8star.cn/v1"
+  api_key_env: "NANOBANANA_API_KEY"
+  api_key_env_list:          # 多 key 轮询负载均衡
+    - "NANOBANANA_API_KEY"
+    - "NANOBANANA_API_KEY_2"
+  model: "gemini-3.1-flash-image-preview"
+  image_size: [1792, 1008]  # 精确 16:9 宽高比（1792/1008=16/9）
+  aspect_ratio: "16:9"
+  timeout: 600
 
   # 特殊用途的尺寸配置
-  character_view_size: "1K"  # 角色四视图
-  mood_board_size: "1K"      # 情绪板
+  character_view_size: "1K"
+  mood_board_size: "1K"
 
   # Prompt优化配置
-  prompt_mode: "balanced"  # "detailed" (完整版), "balanced" (推荐, 减少50%), "minimal" (最小版, 减少70%)
-  # balanced模式: 保留核心功能，去除冗余，适合大多数场景
-  # minimal模式: 极简版本，适合简单场景或API限制严格的情况
-  # detailed模式: 完整详细版本，适合复杂场景需要精确控制
+  prompt_mode: "balanced"
 
 # ===========================================
-# 图生图配置 - Gemini 3 Pro Image Preview
+# 图生图配置 - Nano-Banana API (Chat Completions)
 # 用于: 基于参考图生成新图像
 # ===========================================
 image_edit:
-  provider: "gemini"  # 使用 Gemini API
-  base_url: "https://api.mmw.ink"
-  api_key_env: "GEMINI_API_KEY"
-  model: "[A]gemini-3-pro-image-preview"  # 使用 Gemini 3 Pro Image Preview 模型
-  image_size: "1K"  # 图像尺寸: "1K", "2K", "4K"
-  aspect_ratio: "16:9"  # 宽高比: "16:9", "9:16", "1:1", "4:3", "3:4"
-  timeout: 600  # 10分钟超时
+  provider: "nanobanana_chat"  # 使用 chat completions 格式
+  base_url: "https://ai.t8star.cn/v1"
+  api_key_env: "NANOBANANA_API_KEY"
+  api_key_env_list:          # 多 key 轮询负载均衡
+    - "NANOBANANA_API_KEY"
+    - "NANOBANANA_API_KEY_2"
+  model: "gemini-3.1-flash-image-preview"
+  image_size: [1792, 1024]  # 16:9 宽高比（与 image_generation 一致）
+  aspect_ratio: "16:9"
+  timeout: 600
 
 # ===========================================
 # 视频生成配置 (图生视频) - 火山引擎豆包 SeeDance 1.5 Pro

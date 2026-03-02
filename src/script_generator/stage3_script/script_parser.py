@@ -449,6 +449,37 @@ class SmartScriptParser(IScriptParser):
                         # Characters in Shot
                         elif 'characters' in col_lower and 'shot' in col_lower:
                             header_indices['characters_in_shot'] = col_idx
+                        # v7.11 新增：分镜细节字段
+                        # Shot Size
+                        elif 'shot' in col_lower and 'size' in col_lower:
+                            header_indices['shot_size'] = col_idx
+                        # Camera Angle
+                        elif 'camera' in col_lower and 'angle' in col_lower:
+                            header_indices['camera_angle'] = col_idx
+                        # Facing Direction
+                        elif 'facing' in col_lower and 'direction' in col_lower:
+                            header_indices['facing_direction'] = col_idx
+                        # Expression
+                        elif 'expression' in col_lower:
+                            header_indices['expression'] = col_idx
+                        # Hand Position
+                        elif 'hand' in col_lower and 'position' in col_lower:
+                            header_indices['hand_position'] = col_idx
+                        # Lighting Detail
+                        elif 'lighting' in col_lower and 'detail' in col_lower:
+                            header_indices['lighting_detail'] = col_idx
+                        # Atmosphere
+                        elif col_lower == 'atmosphere':
+                            header_indices['atmosphere'] = col_idx
+                        # Background Detail
+                        elif 'background' in col_lower and 'detail' in col_lower:
+                            header_indices['background_detail'] = col_idx
+                        # Prop State
+                        elif 'prop' in col_lower and 'state' in col_lower:
+                            header_indices['prop_state'] = col_idx
+                        # Composition Hint
+                        elif 'composition' in col_lower and 'hint' in col_lower:
+                            header_indices['composition_hint'] = col_idx
                         # Lighting (映射到 visual 的补充)
                         elif 'lighting' in col_lower and 'visual' not in header_indices:
                             header_indices['visual'] = col_idx
@@ -534,6 +565,18 @@ class SmartScriptParser(IScriptParser):
                             # 解析逗号分隔的角色ID列表
                             characters_in_shot = [c.strip() for c in characters_in_shot_str.split(',') if c.strip()]
 
+                        # v7.11 新增：分镜细节字段解析
+                        shot_size = columns[header_indices.get('shot_size', -1)] if 'shot_size' in header_indices and header_indices['shot_size'] < len(columns) else ""
+                        camera_angle = columns[header_indices.get('camera_angle', -1)] if 'camera_angle' in header_indices and header_indices['camera_angle'] < len(columns) else ""
+                        facing_direction = columns[header_indices.get('facing_direction', -1)] if 'facing_direction' in header_indices and header_indices['facing_direction'] < len(columns) else ""
+                        expression = columns[header_indices.get('expression', -1)] if 'expression' in header_indices and header_indices['expression'] < len(columns) else ""
+                        hand_position = columns[header_indices.get('hand_position', -1)] if 'hand_position' in header_indices and header_indices['hand_position'] < len(columns) else ""
+                        lighting_detail = columns[header_indices.get('lighting_detail', -1)] if 'lighting_detail' in header_indices and header_indices['lighting_detail'] < len(columns) else ""
+                        atmosphere = columns[header_indices.get('atmosphere', -1)] if 'atmosphere' in header_indices and header_indices['atmosphere'] < len(columns) else ""
+                        background_detail = columns[header_indices.get('background_detail', -1)] if 'background_detail' in header_indices and header_indices['background_detail'] < len(columns) else ""
+                        prop_state = columns[header_indices.get('prop_state', -1)] if 'prop_state' in header_indices and header_indices['prop_state'] < len(columns) else ""
+                        composition_hint = columns[header_indices.get('composition_hint', -1)] if 'composition_hint' in header_indices and header_indices['composition_hint'] < len(columns) else ""
+
                         shot = ShotData(
                             shot_number=shot_number,
                             scene_id=scene_id,  # v6.3 新增
@@ -561,7 +604,18 @@ class SmartScriptParser(IScriptParser):
                             use_end_frame=use_end_frame,
                             transition_description=transition_description,
                             # v7.5.2.2 新增：Characters in Shot
-                            characters_in_shot=characters_in_shot
+                            characters_in_shot=characters_in_shot,
+                            # v7.11 新增：分镜细节字段
+                            shot_size=shot_size,
+                            camera_angle=camera_angle,
+                            facing_direction=facing_direction,
+                            expression=expression,
+                            hand_position=hand_position,
+                            lighting_detail=lighting_detail,
+                            atmosphere=atmosphere,
+                            background_detail=background_detail,
+                            prop_state=prop_state,
+                            composition_hint=composition_hint
                         )
                         shots.append(shot)
                         print(f"      [DEBUG] ✓ 成功解析镜头 {shot_number}")

@@ -10,21 +10,22 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 This is an AI-powered video generation system that transforms text themes into professional-quality short videos through a Multi-Agent pipeline. The system uses multiple AI models (GPT-5.2, Gemini 3 Pro Image Preview, Doubao SeeDance 1.5 Pro) to generate scripts, mood boards, character references, hero frames, and final videos.
 
-**Current Version**: v7.10 (Unified Mood Board + FrameVerifier 8-Check)
+**Current Version**: v7.12 (分离架构：分镜帧剧本 + 视频剧本，首帧专用)
 
 ## Core Architecture
 
-### Pipeline Flow (v7.8 - Single-Stage Direct Storyboard)
+### Pipeline Flow (v7.12 - 分离架构：分镜帧 + 视频)
 
 ```
-Stage 1: DirectStoryboardAgent (CRAG-enhanced, single-stage) [v7.8 NEW]
+Stage 1: DirectStoryboardAgent (CRAG-enhanced, 分离架构) [v7.12 NEW]
          ├── <PLANNING> block for structured thinking (replaces prose narrative)
          ├── Define SCENE_DEFINITIONS (scene_a, scene_b...) with BACKGROUND_ELEMENTS
          ├── Define CHARACTER_DEFINITIONS (char_a, char_b...)
-         ├── Generate 5-12 shot storyboard table (20 columns) directly
+         ├── Generate 5-12 shot storyboard table (19 columns) directly
+         │   └── 首帧专用：Shot Size, Camera Angle, Subject Pose/Position/State, Appendage State
          ├── Duration field: 4-12 seconds integer (LLM decides per shot)
          ├── Shot count determined by content complexity (simple: 5-7, medium: 7-9, complex: 9-12)
-         ├── Handshake Method compact verification (9 checks)
+         ├── 自动拆分为 FrameShotData (19字段) + VideoShotData (11字段)
          └── Pacing Distribution: MAX 20% prep, MIN 60% core action
     ↓
 Stage 2: CameraRigAgent (professional equipment specs)
@@ -708,17 +709,19 @@ shot_generation:
 
 ## Version History Context
 
-- **v7.10** (Current): Unified Mood Board + FrameVerifier 8-Check
-  - **统一情绪板**: SceneGeneratorAgent 改用 MoodBoardGenerator，1 张情绪板替代 N 张独立场景参考图
-  - **解决视觉错乱**: 同一场地在不同参考图中风格不一致的问题
-  - **FrameVerifier 8 项检查**: 新增 HANDS + GENDER + ACTION（动作准确性：验证手在正确位置执行正确动作）
-  - **智能 hands 描述**: 根据动作上下文生成（弹钢琴→手指在琴键上，拉小提琴→左手按弦右手持弓）
-  - **MoodBoardGenerator 精简**: 移除未使用的 LLM provider 和硬编码 stub 方法
-  - **previous_end_frame 修复**: CompleteFrameAgent 正确传递上一镜尾帧
-  - **代码质量**: import re 去重、正则 \b 补全
+- **v7.12** (Current): 分离架构 - 分镜帧剧本 + 视频剧本，首帧专用
+  - **数据分离**: FrameShotData (19字段，首帧专用) + VideoShotData (11字段，保留尾帧)
+  - **首帧专用表格**: 19 列，移除尾帧相关字段
+  - **泛化字段设计**: expression/hand_position → subject_state/appendage_state
+    - subject_state: 人→表情，动物→神态，物体→状态
+    - appendage_state: 人手/动物肢体/机械臂等
   - **Code Changes**:
-    - `src/agents/video_agents.py` — SceneGeneratorAgent 改用 MoodBoardGenerator，CompleteFrameAgent 场景回退 + previous_end_frame 传递
-    - `src/mood_board_generator/generator.py` — 精简 generate()，移除 stub 方法和未使用依赖
+    - `src/models.py` — 新增 FrameShotData, VideoShotData，Script 添加 frame_shots/video_shots
+    - `src/script_generator/direct_storyboard_generator.py` — 19列表格，新字段拆分逻辑
+
+- **v7.11**: 分离架构初版（已合并到 v7.12）
+
+- **v7.10**: Unified Mood Board + FrameVerifier 8-Check
     - `src/complete_frame_generator/generator.py` — 智能 hands 描述、ACTION 验证参数、import re 去重、正则修复
     - `src/complete_frame_generator/frame_verifier.py` — 新增 ACTION 检查（第 8 项），action_ok 字段
 - **v7.9** (Previous): Professional Prompt Simplification

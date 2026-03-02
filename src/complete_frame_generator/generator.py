@@ -63,7 +63,7 @@ from ..interfaces import IGenerator
 from ..utils import StateTracker  # v7.5.2: 状态追踪系统
 from ..utils.crowd_detection import (  # v7.10: 群体检测共享模块
     is_crowd_character,
-    normalize_group_direction,
+    # v7.10.3: 移除 normalize_group_direction 导入（不再使用）
     CROWD_ENVIRONMENT_KEYWORDS,
     NON_CHARACTER_PATTERNS,
     AUDIENCE_SHOT_PATTERNS,
@@ -80,8 +80,9 @@ class CompleteFrameGenerator(IGenerator):
     _CROWD_KEYWORDS = CROWD_ENVIRONMENT_KEYWORDS
 
     # Prompt 模板常量（避免散落在方法中的硬编码字符串）
-    _PROMPT_PREFIX = "Photorealistic cinematic photograph, 16:9, single continuous frame."
-    _PROMPT_PREFIX_END = "Photorealistic cinematic photograph (end frame), 16:9, single continuous frame."
+    # v7.10.3: 强化 16:9 比例约束，确保所有生成图片比例一致
+    _PROMPT_PREFIX = "Photorealistic cinematic photograph. CRITICAL: Output image MUST be exactly 16:9 aspect ratio (widescreen). Single continuous frame."
+    _PROMPT_PREFIX_END = "Photorealistic cinematic photograph (end frame). CRITICAL: Output image MUST be exactly 16:9 aspect ratio (widescreen). Single continuous frame."
     _END_FRAME_CONSISTENCY = "Same environment, lighting, and colors as start frame. Only pose and position change."
     _FACING_KEYWORDS = ['facing', 'toward', 'looking at', 'turned to']
 
@@ -263,6 +264,26 @@ class CompleteFrameGenerator(IGenerator):
         else:
             expected_action = getattr(shot, 'start_subject_action', '') or ''
 
+        # 7. v7.10.2: 提取期望种族/肤色（角色镜头时，取主角色的种族）
+        expected_ethnicity = ""
+        if is_char_shot and self._character_definitions:
+            characters_in_shot = getattr(shot, 'characters_in_shot', []) or []
+            if characters_in_shot:
+                char_dict = {c.character_id: c for c in self._character_definitions}
+                for char_id in characters_in_shot:
+                    char_id_clean = char_id.strip() if isinstance(char_id, str) else char_id
+                    char_def = char_dict.get(char_id_clean) or char_dict.get(char_id_clean.lower())
+                    if char_def and not self._is_crowd_character(char_def):
+                        ethnicity = getattr(char_def, 'ethnicity', '') or ''
+                        if ethnicity:
+                            expected_ethnicity = ethnicity
+                            break
+
+        # 8. v7.10.3: 提取期望朝向（从动作描述中检测 "facing audience/crowd" 等）
+        expected_facing = ""
+        if expected_action and self._FACING_AUDIENCE_PATTERN.search(expected_action):
+            expected_facing = expected_action  # 将包含朝向信息的动作描述作为期望朝向
+
         return {
             'expected_framing': expected_framing,
             'expected_subject': expected_subject,
@@ -270,6 +291,9 @@ class CompleteFrameGenerator(IGenerator):
             'excluded_elements': excluded_elements,
             'expected_gender': expected_gender,
             'expected_action': expected_action,
+            'expected_ethnicity': expected_ethnicity,
+            'expected_facing': expected_facing,
+            'is_character_shot': is_char_shot,
         }
 
     def generate(
@@ -802,7 +826,8 @@ class CompleteFrameGenerator(IGenerator):
                             shot_index=shot_index,
                             session_id=timestamp,
                             is_end_frame=False,
-                            verification_params=v_params
+                            verification_params=v_params,
+                            original_image_path=str(image_path)
                         )
                         if retry_frame:
                             return retry_frame
@@ -965,7 +990,8 @@ class CompleteFrameGenerator(IGenerator):
                             shot_index=shot_index,
                             session_id=timestamp,
                             is_end_frame=True,
-                            verification_params=v_params
+                            verification_params=v_params,
+                            original_image_path=str(image_path)
                         )
                         if retry_frame:
                             return retry_frame
@@ -1084,15 +1110,24 @@ class CompleteFrameGenerator(IGenerator):
 
             subject_lower = subject.lower()
 
+            # v7.10.3: 强化排除约束 — 明确禁止主角/表演者出现在非角色镜头中
             if any(re.search(p, subject_lower) for p in AUDIENCE_SHOT_PATTERNS):
                 exclusion_line = (
-                    "\nAudience reaction shot. Camera facing audience seats, "
-                    "showing faces and expressions. Stage is behind the camera."
+                    "\nCRITICAL: Audience reaction shot. Camera is positioned IN the audience area, "
+                    "facing the seated spectators. The stage and any performers are BEHIND the camera "
+                    "and MUST NOT appear in this frame. Show ONLY audience members' faces and reactions."
                 )
             elif any(re.search(p, subject_lower) for p in INSTRUMENT_DETAIL_PATTERNS):
                 exclusion_line = (
-                    "\nInstrument detail shot. Extreme close-up of mechanics only: "
-                    "hammers, strings, and keys filling the frame."
+                    "\nCRITICAL: Instrument detail shot. Extreme close-up of mechanics ONLY: "
+                    "hammers, strings, keys, or instrument parts filling the entire frame. "
+                    "No human figures, hands, or performers visible."
+                )
+            else:
+                # 通用非角色镜头排除
+                exclusion_line = (
+                    "\nCRITICAL: This shot focuses on environment/objects only. "
+                    "No main characters or performers should appear in this frame."
                 )
 
         # v7.8.2: 景别行（最高优先级）
@@ -1106,7 +1141,11 @@ class CompleteFrameGenerator(IGenerator):
             ref_guidance = "\nReference: environment and lighting only."
 
         # v7.10: 动作→视觉状态重写（LLM泛化方案），回退到关键词匹配
-        action_desc = self._normalize_audience_direction(action_desc)
+        # v7.10.3: 移除 _normalize_audience_direction 调用
+        # 原因："facing audience" 不等于 "facing camera"
+        # - 当镜头在观众席时，两者相同
+        # - 当镜头在侧面/后面时，主角应面向舞台前方（观众方向），而非镜头
+        # 保留原始描述，让图像模型根据场景语义理解朝向
         action_desc, hands_desc = self._rewrite_action(action_desc, subject, environment)
 
         # 组装动作行：避免 hands_desc 为空时产生多余空格
@@ -1115,16 +1154,66 @@ class CompleteFrameGenerator(IGenerator):
             action_line = f"{action_desc}. {hands_desc}"
         camera_part = f" {camera_effect}." if camera_effect else ""
 
+        # v7.10.3: 主体可见性约束（角色镜头必须看到主角）
+        presence_line = ""
+        if is_character_shot:
+            presence_line = "\nCRITICAL: The main subject MUST be clearly visible and present within the frame. Do NOT generate an empty scene without the subject."
+
+        # v7.10.3: 朝向指导（基于动作描述中的朝向信息）
+        facing_line = self._extract_facing_guidance(action_desc, environment)
+
         return f"""{self._PROMPT_PREFIX}{framing_line}{character_line}
 {subject} in {environment}.{scene_must_include}{scene_extras}{exclusion_line}
-{action_line}.{camera_part}{ref_guidance}"""
+{action_line}.{facing_line}{presence_line}{camera_part}{ref_guidance}"""
 
-    # v7.10: 方向归一化 — 委托给共享模块 crowd_detection.normalize_group_direction
-    # 泛化：覆盖所有群体名词（audience/crowd/judges/students/fans/...）
+    # v7.10.3: 移除 _normalize_audience_direction 方法
+    # 原因："facing audience" 不应自动替换为 "facing camera"
+    # 当镜头在侧面/后面时，主角应面向舞台前方（观众方向），而非镜头
 
-    def _normalize_audience_direction(self, text: str) -> str:
-        """将'面向群体'类表述替换为'面向镜头'（v7.10 泛化版）"""
-        return normalize_group_direction(text)
+    # v7.10.3: 朝向关键词模式
+    _FACING_AUDIENCE_PATTERN = re.compile(
+        r'\bfacing\s+(?:the\s+)?(?:audience|crowd|spectators?|viewers?|listeners?|judges?|congregation)',
+        re.IGNORECASE
+    )
+    _STAGE_PERFORMANCE_KEYWORDS = [
+        'stage', 'concert', 'recital', 'performance', 'auditorium', 'theater',
+        'theatre', 'hall', 'podium', 'platform', 'arena', 'venue'
+    ]
+
+    def _extract_facing_guidance(self, action_desc: str, environment: str) -> str:
+        """
+        根据动作描述和场景环境生成朝向指导（v7.10.3）
+
+        当动作包含 "facing audience/crowd" 且场景为表演/舞台环境时，
+        添加明确的空间朝向指导，避免图像模型将 "facing audience" 误解为 "facing camera"。
+
+        核心原则：
+        - "facing audience" = 面向观众席方向（舞台前方）
+        - 这不一定等于面向镜头（镜头可能在侧面或后方）
+        - 用空间描述替代模糊的群体名词
+        """
+        if not action_desc:
+            return ""
+
+        # 检测是否包含 "facing audience/crowd" 类表述
+        if not self._FACING_AUDIENCE_PATTERN.search(action_desc):
+            return ""
+
+        # 检测是否为表演/舞台场景
+        env_lower = (environment or '').lower()
+        is_stage = any(kw in env_lower for kw in self._STAGE_PERFORMANCE_KEYWORDS)
+
+        if is_stage:
+            return (
+                "\nFACING DIRECTION: Subject faces TOWARD the audience seating area "
+                "(the front of the stage). Subject's body and face oriented toward "
+                "where the audience sits, NOT toward the camera."
+            )
+        else:
+            return (
+                "\nFACING DIRECTION: Subject faces toward the group of people described. "
+                "Subject's body and face oriented toward them, NOT toward the camera."
+            )
 
     def _rewrite_action(
         self,
@@ -1393,15 +1482,24 @@ class CompleteFrameGenerator(IGenerator):
 
             subject_lower = subject.lower()
 
+            # v7.10.3: 强化排除约束 — 明确禁止主角/表演者出现在非角色镜头中（同首帧逻辑）
             if any(re.search(p, subject_lower) for p in AUDIENCE_SHOT_PATTERNS):
                 exclusion_line = (
-                    "\nAudience reaction shot. Camera facing audience seats, "
-                    "showing faces and expressions. Stage is behind the camera."
+                    "\nCRITICAL: Audience reaction shot. Camera is positioned IN the audience area, "
+                    "facing the seated spectators. The stage and any performers are BEHIND the camera "
+                    "and MUST NOT appear in this frame. Show ONLY audience members' faces and reactions."
                 )
             elif any(re.search(p, subject_lower) for p in INSTRUMENT_DETAIL_PATTERNS):
                 exclusion_line = (
-                    "\nInstrument detail shot. Extreme close-up of mechanics only: "
-                    "hammers, strings, and keys filling the frame."
+                    "\nCRITICAL: Instrument detail shot. Extreme close-up of mechanics ONLY: "
+                    "hammers, strings, keys, or instrument parts filling the entire frame. "
+                    "No human figures, hands, or performers visible."
+                )
+            else:
+                # 通用非角色镜头排除
+                exclusion_line = (
+                    "\nCRITICAL: This shot focuses on environment/objects only. "
+                    "No main characters or performers should appear in this frame."
                 )
 
         # v7.8.2: 景别行（最高优先级）
@@ -1415,7 +1513,7 @@ class CompleteFrameGenerator(IGenerator):
             ref_guidance = "\nReference: environment and lighting only."
 
         # v7.10: 动作→视觉状态重写（LLM泛化方案），回退到关键词匹配
-        action_desc = self._normalize_audience_direction(action_desc)
+        # v7.10.3: 移除 _normalize_audience_direction 调用（同首帧，保留原始朝向描述）
         action_desc, hands_desc = self._rewrite_action(action_desc, subject, environment, is_end_frame=True)
 
         # 组装动作行：避免 hands_desc 为空时产生多余空格
@@ -1424,9 +1522,17 @@ class CompleteFrameGenerator(IGenerator):
             action_line = f"{action_desc}. {hands_desc}"
         camera_part = f" {camera_effect}." if camera_effect else ""
 
+        # v7.10.3: 主体可见性约束（同首帧逻辑）
+        presence_line = ""
+        if is_character_shot:
+            presence_line = "\nCRITICAL: The main subject MUST be clearly visible and present within the frame. Do NOT generate an empty scene without the subject."
+
+        # v7.10.3: 朝向指导（同首帧逻辑）
+        facing_line = self._extract_facing_guidance(action_desc, environment)
+
         return f"""{self._PROMPT_PREFIX_END}{framing_line}{character_line}
 {subject} in {environment}.{scene_must_include}{scene_extras}{exclusion_line}
-{action_line}.{transition_line}{camera_part}{ref_guidance}
+{action_line}.{facing_line}{presence_line}{transition_line}{camera_part}{ref_guidance}
 {self._END_FRAME_CONSISTENCY}"""
 
     def _retry_with_feedback(
@@ -1437,7 +1543,8 @@ class CompleteFrameGenerator(IGenerator):
         shot_index: int,
         session_id: str,
         is_end_frame: bool = False,
-        verification_params: Optional[dict] = None
+        verification_params: Optional[dict] = None,
+        original_image_path: Optional[str] = None
     ) -> Optional[str]:
         """
         验证失败后持续重试直到通过（v7.8.5: 连续失败检测）
@@ -1491,7 +1598,15 @@ class CompleteFrameGenerator(IGenerator):
             time.sleep(self._verification_retry_delay)
 
             try:
-                if len(reference_images) >= 2:
+                # v7.10.3: 重试时使用图片修改（基于原始图片），而不是重新文生图
+                if original_image_path and Path(original_image_path).exists():
+                    # 基于原始图片进行修改
+                    self._image_generator.generate_with_reference(
+                        prompt=corrected_prompt,
+                        reference_image_path=original_image_path,
+                        output_path=str(retry_path)
+                    )
+                elif len(reference_images) >= 2:
                     self._image_generator.generate_with_multiple_references(
                         prompt=corrected_prompt,
                         reference_image_paths=reference_images,

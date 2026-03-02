@@ -483,7 +483,8 @@ class CompleteFrameAgent(BaseAgent):
             frame_selector = FrameSelector(llm_provider)
 
         complete_frames = []
-        shots = self.ctx.script.shots if hasattr(self.ctx.script, 'shots') else []
+        # v7.11: 优先使用 frame_shots，否则回退到 shots
+        shots = self.ctx.script.frame_shots if hasattr(self.ctx.script, 'frame_shots') and self.ctx.script.frame_shots else (self.ctx.script.shots if hasattr(self.ctx.script, 'shots') else [])
         total = len(shots)
 
         # 统一 session_id（确保文件命名一致）

@@ -81,15 +81,24 @@ class NewVideoGenerator:
         print(f"  使用四宫格模式（每个四宫格包含连续序列）")
         
         # 调试信息
-        print(f"  剧本信息: shots={len(script.shots) if script.shots else 0}, scenes={len(script.scenes) if script.scenes else 0}")
-        
+        # v7.11: 优先使用 video_shots
+        video_shots_count = len(script.video_shots) if hasattr(script, 'video_shots') and script.video_shots else 0
+        shots_count = len(script.shots) if hasattr(script, 'shots') and script.shots else 0
+        scenes_count = len(script.scenes) if hasattr(script, 'scenes') and script.scenes else 0
+        print(f"  剧本信息: video_shots={video_shots_count}, shots={shots_count}, scenes={scenes_count}")
+
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        
+
         # Step 1: 为每个四宫格生成独立视频
         individual_videos = []
-        
-        # 使用 script.shots（结构化数据）而不是 script.scenes（字符串）
-        shots_to_use = list(script.shots) if script.shots else list(script.scenes)
+
+        # v7.11: 优先使用 video_shots，然后是 shots，最后是 scenes
+        if hasattr(script, 'video_shots') and script.video_shots:
+            shots_to_use = list(script.video_shots)
+        elif hasattr(script, 'shots') and script.shots:
+            shots_to_use = list(script.shots)
+        else:
+            shots_to_use = list(script.scenes) if hasattr(script, 'scenes') and script.scenes else []
         
         # 确保镜头数量匹配
         if len(shots_to_use) < len(quad_grids):

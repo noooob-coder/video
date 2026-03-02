@@ -307,6 +307,19 @@ class ShotData(BaseModel):
     start_subject_action: str = Field(default="", description="起始帧主体动作（主体姿态+动作状态）")
     end_subject_action: str = Field(default="", description="结束帧主体动作（主体姿态+动作状态）")
 
+    # v7.12 新增：分镜细节字段
+    shot_size: str = Field(default="", description="景别")
+    camera_angle: str = Field(default="", description="视角")
+    subject_pose: str = Field(default="", description="主体姿态")
+    subject_position: str = Field(default="", description="主体位置")
+    subject_state: str = Field(default="", description="主体状态（人：表情，动物：神态，物体：状态）")
+    appendage_state: str = Field(default="", description="末端状态（人手/动物肢体/机械臂等的位置和动作）")
+    lighting_detail: str = Field(default="", description="光影细节")
+    atmosphere: str = Field(default="", description="氛围描述")
+    background_detail: str = Field(default="", description="背景细节")
+    prop_state: str = Field(default="", description="道具状态")
+    composition_hint: str = Field(default="", description="构图提示")
+
     # 一致性控制
     reference_anchor: str = Field(..., description="一致性锚点（仅用于视频生成，如 'Lock Target: Subject face using SoulID'）")
     use_end_frame: bool = Field(default=True, description="是否使用尾帧约束（v7.3.4强制为True）")
@@ -320,22 +333,62 @@ class ShotData(BaseModel):
     director_note: str = Field(default="", description="导演备注")
 
 
+class FrameShotData(BaseModel):
+    """分镜帧剧本 (v7.12 新增) - 用于生成高质量分镜图（首帧）"""
+    shot_number: int = Field(..., description="镜头编号")
+    scene_id: str = Field(default="", description="场景ID")
+    subject: str = Field(..., description="主体定义")
+    environment: str = Field(..., description="环境定义")
+    visual_description: str = Field(..., description="视觉描述")
+    optical_rig: str = Field(..., description="虚拟器材配置")
+    start_frame_intention: str = Field(..., description="起始帧意图")
+    start_subject_action: str = Field(default="", description="起始帧主体动作")
+    shot_size: str = Field(default="", description="景别")
+    camera_angle: str = Field(default="", description="视角")
+    subject_pose: str = Field(default="", description="主体姿态")
+    subject_position: str = Field(default="", description="主体位置")
+    subject_state: str = Field(default="", description="主体状态（人：表情，动物：神态，物体：状态）")
+    appendage_state: str = Field(default="", description="末端状态（人手/动物肢体/机械臂等）")
+    lighting_detail: str = Field(default="", description="光影细节")
+    atmosphere: str = Field(default="", description="氛围描述")
+    background_detail: str = Field(default="", description="背景细节")
+    prop_state: str = Field(default="", description="道具状态")
+    composition_hint: str = Field(default="", description="构图提示")
+    characters_in_shot: List[str] = Field(default_factory=list, description="角色ID列表")
+    has_subject_in_shot: bool = Field(default=True, description="是否有明确主体")
+
+
+class VideoShotData(BaseModel):
+    """视频剧本 (v7.12 新增) - 用于生成视频片段"""
+    shot_number: int = Field(..., description="镜头编号")
+    duration: int = Field(..., description="镜头时长")
+    tri_axis_movement: str = Field(..., description="三轴运动")
+    subject: str = Field(..., description="主体定义")
+    environment: str = Field(..., description="环境定义")
+    visual_description: str = Field(..., description="视觉描述")
+    subject_environment_relationship: str = Field(default="", description="主体-环境关系")
+    start_subject_action: str = Field(default="", description="起始帧动作描述")
+    end_subject_action: str = Field(default="", description="结束帧动作描述")
+    narrative_intent: str = Field(default="", description="叙事意图")
+    reference_anchor: str = Field(default="", description="一致性锚点")
+
+
 class Script(BaseModel):
-    """剧本模型 - v7.1 动态分镜架构"""
+    """剧本模型 - v7.12 分离架构"""
     theme: str = Field(..., description="主题")
     style: Optional[str] = Field(default="", description="风格")
-    visual_style: Optional[str] = Field(default="", description="视觉风格（用户指定的风格）")
-    content: str = Field(..., description="剧本内容（45秒左右，连贯叙述）")
-    # v6.3 新增：场景定义列表（从 FullScript 继承）
+    visual_style: Optional[str] = Field(default="", description="视觉风格")
+    content: str = Field(..., description="剧本内容")
     scene_definitions: List[SceneDefinition] = Field(default_factory=list, description="场景定义列表")
-    # v7.0 新增：角色定义列表（从 FullScript 继承）
     character_definitions: List[CharacterDefinition] = Field(default_factory=list, description="角色定义列表")
-    scenes: List[str] = Field(default_factory=list, description="解析出的场景列表（兼容旧版）")
-    shots: List[ShotData] = Field(default_factory=list, description="结构化镜头数据")
+    scenes: List[str] = Field(default_factory=list, description="场景列表")
+    frame_shots: List[FrameShotData] = Field(default_factory=list, description="分镜帧剧本列表")
+    video_shots: List[VideoShotData] = Field(default_factory=list, description="视频剧本列表")
+    shots: List[ShotData] = Field(default_factory=list, description="[Deprecated] 结构化镜头数据")
     has_main_character: bool = Field(default=False, description="是否包含主体角色")
-    character_views: Optional[CharacterView] = Field(default=None, description="角色三视图（兼容性）")
-    four_view: Optional[FourView] = Field(default=None, description="四视图参考（v6.0 单角色）")
-    multi_character_four_view: Optional[MultiCharacterFourView] = Field(default=None, description="多角色四视图参考（v7.0）")
+    character_views: Optional[CharacterView] = Field(default=None, description="角色三视图")
+    four_view: Optional[FourView] = Field(default=None, description="四视图参考")
+    multi_character_four_view: Optional[MultiCharacterFourView] = Field(default=None, description="多角色四视图参考")
     camera_rig: Optional[CameraRigConfig] = Field(default=None, description="摄影器材配置")
     review_status: ReviewStatus = Field(default=ReviewStatus.PENDING, description="审核状态")
     review_feedback: Optional[str] = Field(default=None, description="审核反馈")
@@ -344,7 +397,11 @@ class Script(BaseModel):
     sections: List[Dict] = Field(default_factory=list, description="分段信息")
 
     def get_shot_count(self) -> int:
-        """获取实际镜头数量（v7.1 动态分镜）"""
+        """获取实际镜头数量（v7.12 优先使用 frame_shots）"""
+        if self.frame_shots:
+            return len(self.frame_shots)
+        if self.video_shots:
+            return len(self.video_shots)
         if self.shots:
             return len(self.shots)
         return self.total_shots
