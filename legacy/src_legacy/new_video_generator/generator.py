@@ -321,10 +321,7 @@ STORY THEME: {script.theme}
         
         # 添加摄像机运动
         prompt += self._add_camera_movement_section(shot, is_transition=False)
-        
-        # 添加导演备注
-        prompt += self._add_director_note_section(shot)
-        
+
         # 添加摄影器材
         prompt += self._add_camera_rig_section(script)
         
@@ -747,46 +744,11 @@ QUALITY REQUIREMENTS:
             if is_transition:
                 section += "\n- CRITICAL: Camera movement must guide the transition from START to END frame"
                 section += "\n- Use camera motion to create natural flow between the two keyframes"
-        
-        narrative_intent = self._extract_field(shot, 'narrative_intent')
-        if narrative_intent:
-            section += f"\n\nNARRATIVE INTENT: {narrative_intent}"
-            section += "\n- Ensure the camera movement supports and reinforces this narrative intent"
-            
-            if is_transition:
-                section += "\n- CRITICAL: The transition from START to END frame must fulfill this narrative intent"
-        
-        # 添加 End Frame Intention（结束帧意图）- 在所有模式下都使用
-        end_frame_intention = self._extract_field(shot, 'end_frame_intention')
-        if end_frame_intention:
-            section += f"\n\nEND FRAME INTENTION (TARGET STATE):\n{end_frame_intention}"
-            
-            if is_transition:
-                section += "\n\nCRITICAL TRANSITION REQUIREMENTS:"
-                section += "\n- The END frame shows this specific state/composition"
-                section += "\n- Your video MUST smoothly transition from START frame to achieve this END state"
-                section += "\n- All motion (camera + subject) should naturally lead to this end state"
-                section += "\n- Maintain physical plausibility: no teleportation or impossible jumps"
-            else:
-                section += "\n\nCRITICAL VIDEO END STATE:"
-                section += "\n- The video MUST conclude with the subject and environment in this exact state"
-                section += "\n- Plan the camera movement and action progression to reach this end state"
-                section += "\n- The final frame of the video should match this intention precisely"
-                section += "\n- This ensures continuity with the next shot"
-        
-        # 添加 Reference Anchor（一致性锚点）
-        reference_anchor = self._extract_field(shot, 'reference_anchor')
-        if reference_anchor:
-            section += f"\n\nREFERENCE ANCHOR (CONSISTENCY):\n{reference_anchor}"
-            section += "\n\nCRITICAL CONSISTENCY REQUIREMENTS:"
-            section += "\n- MUST maintain the specified features across the entire shot"
-            section += "\n- Use the specified consistency method (SoulID, Character Reference, etc.)"
-            section += "\n- Preserve subject identity and appearance throughout the video"
-            section += "\n- Ensure locked features remain consistent from frame to frame"
-            
-            if is_transition:
-                section += "\n- CRITICAL: Maintain consistency while transitioning from START to END frame"
-        
+
+        # v7.14: 移除 narrative_intent（视频模型不理解元信息）
+        # v7.15: 移除 end_frame_intention（VideoShotData 无此字段）
+        # v7.14: 移除 reference_anchor（视频模型不需要文字锚点，依赖首尾帧图像）
+
         return section
 
 

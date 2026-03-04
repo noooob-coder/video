@@ -14,7 +14,7 @@ import io
 import threading
 import logging
 from pathlib import Path
-from typing import Optional, List
+from typing import Any, Optional, List
 from PIL import Image
 from io import BytesIO
 import yaml
@@ -41,6 +41,17 @@ class ImageGenerator:
         self.api_key = os.getenv(self.image_config.get('api_key_env', 'OPENAI_API_KEY'))
         self.model = self.image_config.get('model', 'nano-banana-2-4k')
         self.timeout = self.image_config.get('timeout', 300)
+        self.ssl_verify = self._parse_bool(
+            os.getenv("IMAGE_SSL_VERIFY"),
+            self.image_config.get("ssl_verify", True),
+        )
+        self.http_trust_env = self._parse_bool(
+            os.getenv("IMAGE_HTTP_TRUST_ENV"),
+            self.image_config.get("trust_env", True),
+        )
+
+        if not self.ssl_verify:
+            logger.warning("⚠️ IMAGE_SSL_VERIFY=false: 已关闭 TLS 证书校验，仅建议临时排障使用")
 
         if not self.api_key:
             raise ValueError(f"API key not found. Please set {self.image_config.get('api_key_env')} environment variable.")
@@ -58,6 +69,33 @@ class ImageGenerator:
 
         # 初始化多 key 轮询（线程安全）
         self._init_key_rotation()
+
+    @staticmethod
+    def _parse_bool(value: Any, default: bool) -> bool:
+        """Parse bool-like values from env/config safely."""
+        if value is None:
+            return default
+        if isinstance(value, bool):
+            return value
+        text = str(value).strip().lower()
+        if text in {"1", "true", "yes", "y", "on"}:
+            return True
+        if text in {"0", "false", "no", "n", "off"}:
+            return False
+        return default
+
+    def _create_httpx_client(
+        self,
+        timeout: Optional[Any] = None,
+        follow_redirects: bool = False,
+    ) -> httpx.Client:
+        """Create httpx client with unified SSL/proxy behavior."""
+        return httpx.Client(
+            timeout=self.timeout if timeout is None else timeout,
+            follow_redirects=follow_redirects,
+            verify=self.ssl_verify,
+            trust_env=self.http_trust_env,
+        )
 
     def _init_gemini_client(self):
         """初始化 Gemini 客户端"""
@@ -499,7 +537,7 @@ class ImageGenerator:
                 print(f"    从响应中找到 {len(urls)} 个图像 URL，尝试下载...")
                 timeout = httpx.Timeout(connect=10.0, read=60.0, write=60.0, pool=10.0)
 
-                with httpx.Client(timeout=timeout, follow_redirects=True) as client:
+                with self._create_httpx_client(timeout=timeout, follow_redirects=True) as client:
                     for url in urls[:6]:
                         try:
                             resp = client.get(url)
@@ -611,7 +649,7 @@ class ImageGenerator:
                     "aspect_ratio": self.aspect_ratio
                 }
 
-                with httpx.Client(timeout=self.timeout) as client:
+                with self._create_httpx_client(timeout=self.timeout) as client:
                     response = client.post(url, json=payload, headers=headers)
                     response.raise_for_status()
                     result = response.json()
@@ -657,7 +695,7 @@ class ImageGenerator:
 
     def _download_image(self, url: str) -> Image.Image:
         """从 URL 下载图像"""
-        with httpx.Client(timeout=60.0) as client:
+        with self._create_httpx_client(timeout=60.0) as client:
             response = client.get(url)
             response.raise_for_status()
             return Image.open(BytesIO(response.content))
@@ -804,60 +842,80 @@ class ImageGenerator:
         output_path: Optional[str] = None,
         n: int = 1
     ) -> List[Image.Image]:
-        """使用 Nano-Banana Chat Completions API 进行图生图"""
-        print(f"    使用 {self.edit_model} (chat) 进行图生图...")
+        """使用 Nano-Banana Edits API 进行图生图（form-data 格式）"""
+        print(f"    使用 {self.edit_model} 进行图生图...")
 
-        # 读取参考图像并转换为 base64
-        with open(reference_image_path, 'rb') as f:
-            image_data = f.read()
-        image_base64 = base64.b64encode(image_data).decode('utf-8')
+        # v7.15: 添加重试逻辑处理 500 错误
+        max_retries = 3
+        retry_delay = 5.0
 
-        img = Image.open(reference_image_path)
-        img_format = img.format.lower() if img.format else 'jpeg'
-        mime_type = f"image/{img_format}"
+        for attempt in range(max_retries):
+            try:
+                import mimetypes
 
-        messages = [
-            {
-                "role": "user",
-                "content": [
-                    {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{image_base64}"}},
-                    {"type": "text", "text": prompt}
-                ]
-            }
-        ]
+                url = f"{self.edit_base_url}/images/edits"
+                edit_key = self._next_edit_api_key()
 
-        try:
-            url = f"{self.edit_base_url}/chat/completions"
-            edit_key = self._next_edit_api_key()
-            headers = {
-                'Authorization': f'Bearer {edit_key}',
-                'Content-Type': 'application/json'
-            }
-            payload = {"model": self.edit_model, "messages": messages, "max_tokens": 4096}
+                # 读取图片
+                with open(reference_image_path, 'rb') as f:
+                    image_data = f.read()
 
-            with httpx.Client(timeout=self.edit_timeout) as client:
-                response = client.post(url, json=payload, headers=headers)
-                response.raise_for_status()
-                result = response.json()
+                # 获取图片 MIME 类型
+                mime_type = mimetypes.guess_type(reference_image_path)[0] or 'image/jpeg'
 
-            images = self._extract_images_from_chat_response(result)
-            if not images:
-                raise ValueError("API 未返回图像数据")
+                # 使用 multipart/form-data 格式
+                files = {
+                    'image': (os.path.basename(reference_image_path), image_data, mime_type),
+                }
+                data = {
+                    'model': self.edit_model,
+                    'prompt': prompt,
+                    'response_format': 'url',
+                }
+                headers = {
+                    'Authorization': f'Bearer {edit_key}',
+                }
 
-            # v7.10.3: 强制裁剪到目标宽高比
-            images = [self._enforce_aspect_ratio(img) for img in images]
+                with self._create_httpx_client(timeout=self.edit_timeout) as client:
+                    response = client.post(url, files=files, data=data, headers=headers)
+                    response.raise_for_status()
+                    result = response.json()
 
-            for i, image in enumerate(images[:n]):
-                if output_path:
-                    save_path = Path(output_path) if n == 1 else Path(output_path).parent / f"{Path(output_path).stem}_{i+1}{Path(output_path).suffix}"
-                    save_path.parent.mkdir(parents=True, exist_ok=True)
-                    image.save(save_path)
-                    print(f"    [OK] 图生图结果已保存: {save_path}")
+                # 从响应中提取图像 URL
+                images = []
+                if result.get('data'):
+                    for item in result['data']:
+                        if item.get('url'):
+                            images.append(self._download_image(item['url']))
+                        elif item.get('b64_json'):
+                            img_bytes = base64.b64decode(item['b64_json'])
+                            images.append(Image.open(BytesIO(img_bytes)))
 
-            return images[:n]
-        except Exception as e:
-            print(f"    [FAILED] 图生图失败: {e}")
-            raise
+                if not images:
+                    raise ValueError("API 未返回图像数据")
+
+                # 强制裁剪到目标宽高比
+                images = [self._enforce_aspect_ratio(img) for img in images]
+
+                for i, image in enumerate(images[:n]):
+                    if output_path:
+                        save_path = Path(output_path) if n == 1 else Path(output_path).parent / f"{Path(output_path).stem}_{i+1}{Path(output_path).suffix}"
+                        save_path.parent.mkdir(parents=True, exist_ok=True)
+                        image.save(save_path)
+                        print(f"    [OK] 图生图结果已保存: {save_path}")
+
+                return images[:n]
+            except Exception as e:
+                error_str = str(e)
+                # v7.15: 添加422错误重试
+                if ("500" in error_str or "422" in error_str) and attempt < max_retries - 1:
+                    wait_time = retry_delay if "500" in error_str else 10.0
+                    print(f"    ⚠️ 服务器错误 {('500' if '500' in error_str else '422')}，重试 {attempt+1}/{max_retries-1}...")
+                    time.sleep(wait_time)
+                    retry_delay *= 2
+                    continue
+                print(f"    [FAILED] 图生图失败: {e}")
+                raise
 
     def _extract_images_from_chat_response(self, result: dict) -> List[Image.Image]:
         """从 chat completions 响应中提取图像"""
@@ -927,7 +985,7 @@ class ImageGenerator:
                     "max_tokens": 4096
                 }
 
-                with httpx.Client(timeout=self.timeout) as client:
+                with self._create_httpx_client(timeout=self.timeout) as client:
                     response = client.post(url, json=payload, headers=headers)
                     response.raise_for_status()
                     result = response.json()
@@ -1227,48 +1285,77 @@ class ImageGenerator:
         output_path: Optional[str] = None,
         n: int = 1
     ) -> List[Image.Image]:
-        """使用 Nano-Banana Chat Completions API 进行多图生图"""
-        print(f"    使用 {self.edit_model} (chat) 进行多图生图（{len(reference_image_paths)}张参考图）...")
+        """使用 Nano-Banana Edits API 进行多图生图（form-data 格式）"""
+        print(f"    使用 {self.edit_model} 进行多图生图（{len(reference_image_paths)}张参考图）...")
 
-        content = []
-        for ref_path in reference_image_paths[:3]:  # 最多3张
-            with open(ref_path, 'rb') as f:
-                image_base64 = base64.b64encode(f.read()).decode('utf-8')
-            img = Image.open(ref_path)
-            mime_type = f"image/{(img.format or 'jpeg').lower()}"
-            content.append({"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{image_base64}"}})
+        import mimetypes
 
-        content.append({"type": "text", "text": prompt})
-        messages = [{"role": "user", "content": content}]
+        # v7.15: 添加重试逻辑处理 500 错误
+        max_retries = 3
+        retry_delay = 5.0
 
-        try:
-            url = f"{self.edit_base_url}/chat/completions"
-            headers = {'Authorization': f'Bearer {self._next_edit_api_key()}', 'Content-Type': 'application/json'}
-            payload = {"model": self.edit_model, "messages": messages, "max_tokens": 4096}
+        for attempt in range(max_retries):
+            try:
+                url = f"{self.edit_base_url}/images/edits"
+                edit_key = self._next_edit_api_key()
 
-            with httpx.Client(timeout=self.edit_timeout) as client:
-                response = client.post(url, json=payload, headers=headers)
-                response.raise_for_status()
-                result = response.json()
+                # 准备 form-data（支持多张图片）
+                files = {}
+                for i, ref_path in enumerate(reference_image_paths[:3]):
+                    with open(ref_path, 'rb') as f:
+                        image_data = f.read()
+                    mime_type = mimetypes.guess_type(ref_path)[0] or 'image/jpeg'
+                    files[f'image'] = (os.path.basename(ref_path), image_data, mime_type)
 
-            images = self._extract_images_from_chat_response(result)
-            if not images:
-                raise ValueError("API 未返回图像数据")
+                data = {
+                    'model': self.edit_model,
+                    'prompt': prompt,
+                    'response_format': 'url',
+                }
+                headers = {
+                    'Authorization': f'Bearer {edit_key}',
+                }
 
-            # v7.10.3: 强制裁剪到目标宽高比
-            images = [self._enforce_aspect_ratio(img) for img in images]
+                with self._create_httpx_client(timeout=self.edit_timeout) as client:
+                    response = client.post(url, files=files, data=data, headers=headers)
+                    response.raise_for_status()
+                    result = response.json()
 
-            for i, image in enumerate(images[:n]):
-                if output_path:
-                    save_path = Path(output_path) if n == 1 else Path(output_path).parent / f"{Path(output_path).stem}_{i+1}{Path(output_path).suffix}"
-                    save_path.parent.mkdir(parents=True, exist_ok=True)
-                    image.save(save_path)
-                    print(f"    [OK] 多图生图结果已保存: {save_path}")
+                # 从响应中提取图像 URL
+                images = []
+                if result.get('data'):
+                    for item in result['data']:
+                        if item.get('url'):
+                            images.append(self._download_image(item['url']))
+                        elif item.get('b64_json'):
+                            img_bytes = base64.b64decode(item['b64_json'])
+                            images.append(Image.open(BytesIO(img_bytes)))
 
-            return images[:n]
-        except Exception as e:
-            print(f"    [FAILED] 多图生图失败: {e}")
-            raise
+                if not images:
+                    raise ValueError("API 未返回图像数据")
+
+                # 强制裁剪到目标宽高比
+                images = [self._enforce_aspect_ratio(img) for img in images]
+
+                for i, image in enumerate(images[:n]):
+                    if output_path:
+                        save_path = Path(output_path) if n == 1 else Path(output_path).parent / f"{Path(output_path).stem}_{i+1}{Path(output_path).suffix}"
+                        save_path.parent.mkdir(parents=True, exist_ok=True)
+                        image.save(save_path)
+                        print(f"    [OK] 多图生图结果已保存: {save_path}")
+
+                return images[:n]
+            except Exception as e:
+                error_str = str(e)
+                # v7.15: 添加422错误重试
+                if ("500" in error_str or "422" in error_str) and attempt < max_retries - 1:
+                    wait_time = retry_delay if "500" in error_str else 10.0
+                    print(f"    ⚠️ 服务器错误 {('500' if '500' in error_str else '422')}，重试 {attempt+1}/{max_retries-1}...")
+                    time.sleep(wait_time)
+                    retry_delay *= 2
+                    continue
+                print(f"    [FAILED] 多图生图失败: {e}")
+                raise
 
     def _generate_gemini_with_multiple_references(
         self,
@@ -1453,7 +1540,7 @@ class ImageGenerator:
                     "max_tokens": 4096
                 }
 
-                with httpx.Client(timeout=self.timeout) as client:
+                with self._create_httpx_client(timeout=self.timeout) as client:
                     response = client.post(url, json=payload, headers=headers)
                     response.raise_for_status()
                     result = response.json()

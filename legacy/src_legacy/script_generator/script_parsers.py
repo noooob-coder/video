@@ -40,13 +40,20 @@ def parse_scene_definitions(script_content: str) -> List[SceneDefinition]:
 
     if match:
         scene_block = match.group(1).strip()
-        scene_pattern = r'SCENE_([A-Z0-9]+):\s*(.+?)\s*\|\s*(.+?)\s*\|\s*(.+?)(?=\nSCENE_|$)'
+        # v7.15: 支持多种格式：
+        # 1. SCENE_X: scene_id | location_type | description
+        # 2. SCENE_X: scene_id | location_type
+        # 3. SCENE_X: scene_id
+        # v7.15.1: 修复正则 - 支持多行场景定义
+        # SCENE_X: scene_id | location_type | description (单行)
+        # SCENE_X: scene_id (只有ID，多行描述在后面)
+        scene_pattern = r'SCENE_([A-Z0-9]+):\s*(.+?)(?:\s*\|\s*(.+?)(?:\s*\|\s*(.+?))?)?(?=\nSCENE_|$)'
         scene_matches = list(re.finditer(scene_pattern, scene_block, re.DOTALL | re.IGNORECASE))
 
         for scene_match in scene_matches:
             scene_id = scene_match.group(2).strip()
-            location_type = scene_match.group(3).strip().lower()
-            rest_content = scene_match.group(4).strip()
+            location_type = scene_match.group(3).strip().lower() if scene_match.group(3) else "unknown"
+            rest_content = scene_match.group(4).strip() if scene_match.group(4) else ""
             scene_name = scene_id
 
             description_lines = []

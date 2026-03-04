@@ -333,31 +333,16 @@ class SceneGeneratorAgent(BaseAgent):
 
         generator = MoodBoardGenerator()
 
-        # 生成单一情绪板
+        # 生成情绪板（v7.15: 文字版，不生成图片）
         mood_board = generator.generate(script=self.ctx.script)
 
-        mood_board_path = mood_board.mood_board_path
+        # v7.15: 情绪板现在是文字指南，不作为图片参考传入
+        # 保留在 ctx 中供其他模块使用，但不传给 CompleteFrameGenerator
+        self.ctx.mood_board = mood_board
+        self.log_info("生成情绪板文字指南（不作为图片参考）")
 
-        # v7.10: 统一情绪板模式 — 所有镜头共享同一张参考图，无需 shot_scene_mapping
-        mood_scene_ref = SceneReference(
-            scene_image_path=mood_board_path,
-            image_path=mood_board_path,
-            scene_id="mood_board",
-            scene_name="Unified Mood Board",
-            color_palette=mood_board.color_palette,
-            style_keywords=mood_board.style_keywords,
-            visual_style_guide=mood_board.visual_style_guide,
-            lighting_style=mood_board.lighting_style,
-            texture_style=mood_board.texture_style,
-            environment_description=f"Mood board for {self.ctx.theme}",
-            atmosphere="Professional cinematic atmosphere",
-        )
-
-        # 单场景模式：直接存储 SceneReference，不再包装为 MultiSceneReference
-        self.ctx.scene_references = mood_scene_ref
-        self.log_info(f"生成统一情绪板参考图: {mood_board_path}")
-
-        return mood_scene_ref
+        # 返回 None，让 CompleteFrameGenerator 不使用情绪板图片
+        return None
 
 
 class FourViewAgent(BaseAgent):
@@ -615,11 +600,12 @@ class CompleteFrameAgent(BaseAgent):
 
             complete_frames.append((start_frame, end_frame))
 
-            # v7.9 fix: 更新上一镜信息（用于下一镜的智能参考图选择）
+            # v7.16: Only carry over previous_end_frame when a real end frame exists.
+            # This avoids treating start_frame as an end-frame fallback when skip_end_frame=true.
             if end_frame:
                 previous_end_frame = end_frame
-            elif start_frame:
-                previous_end_frame = start_frame
+            else:
+                previous_end_frame = None
             previous_shot = shot
 
         # 保存到上下文（v7.3 格式: List[Tuple[str, Optional[str]]]）

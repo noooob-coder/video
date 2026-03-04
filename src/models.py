@@ -308,6 +308,7 @@ class ShotData(BaseModel):
     end_subject_action: str = Field(default="", description="结束帧主体动作（主体姿态+动作状态）")
 
     # v7.12 新增：分镜细节字段
+    # v7.13: 新增 foreground, midground, background 三层景深字段
     shot_size: str = Field(default="", description="景别")
     camera_angle: str = Field(default="", description="视角")
     subject_pose: str = Field(default="", description="主体姿态")
@@ -317,6 +318,9 @@ class ShotData(BaseModel):
     lighting_detail: str = Field(default="", description="光影细节")
     atmosphere: str = Field(default="", description="氛围描述")
     background_detail: str = Field(default="", description="背景细节")
+    foreground: str = Field(default="", description="前景细节（靠近镜头的元素）")
+    midground: str = Field(default="", description="中景细节（主体周围的元素）")
+    background: str = Field(default="", description="背景细节（远处的环境元素）")
     prop_state: str = Field(default="", description="道具状态")
     composition_hint: str = Field(default="", description="构图提示")
 
@@ -352,6 +356,10 @@ class FrameShotData(BaseModel):
     lighting_detail: str = Field(default="", description="光影细节")
     atmosphere: str = Field(default="", description="氛围描述")
     background_detail: str = Field(default="", description="背景细节")
+    # v7.13: 新增三层景深字段
+    foreground: str = Field(default="", description="前景细节（靠近镜头的元素）")
+    midground: str = Field(default="", description="中景细节（主体周围的元素）")
+    background: str = Field(default="", description="背景细节（远处的环境元素）")
     prop_state: str = Field(default="", description="道具状态")
     composition_hint: str = Field(default="", description="构图提示")
     characters_in_shot: List[str] = Field(default_factory=list, description="角色ID列表")
@@ -359,18 +367,23 @@ class FrameShotData(BaseModel):
 
 
 class VideoShotData(BaseModel):
-    """视频剧本 (v7.12 新增) - 用于生成视频片段"""
+    """视频剧本 (v7.12 新增，v7.14 精简版) - 用于生成视频片段
+
+    精简说明：
+    - 移除 subject_environment_relationship：已合并到 visual_description
+    - 移除 narrative_intent：视频模型不理解元信息
+    - 移除 reference_anchor：视频模型不需要文字锚点
+    - 核心原则：视频模型更依赖首尾帧图像而非文字描述
+    """
     shot_number: int = Field(..., description="镜头编号")
-    duration: int = Field(..., description="镜头时长")
-    tri_axis_movement: str = Field(..., description="三轴运动")
-    subject: str = Field(..., description="主体定义")
-    environment: str = Field(..., description="环境定义")
-    visual_description: str = Field(..., description="视觉描述")
-    subject_environment_relationship: str = Field(default="", description="主体-环境关系")
+    scene_id: str = Field(default="", description="场景ID（用于场景映射）")
+    duration: int = Field(..., description="镜头时长（秒）")
+    subject: str = Field(default="", description="主体定义")
+    environment: str = Field(default="", description="环境定义")
+    visual_description: str = Field(default="", description="视觉描述（优先使用）")
     start_subject_action: str = Field(default="", description="起始帧动作描述")
     end_subject_action: str = Field(default="", description="结束帧动作描述")
-    narrative_intent: str = Field(default="", description="叙事意图")
-    reference_anchor: str = Field(default="", description="一致性锚点")
+    tri_axis_movement: str = Field(default="", description="三轴运动")
 
 
 class Script(BaseModel):

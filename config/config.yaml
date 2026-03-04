@@ -1,8 +1,8 @@
-# AI视频生成系统配置文件
-# 支持多API源 + 模块级配置
+# AI瑙嗛鐢熸垚绯荤粺閰嶇疆鏂囦欢
+# 鏀寔澶欰PI婧?+ 妯″潡绾ч厤缃?
 
 # ===========================================
-# API源定义
+# API婧愬畾涔?
 # ===========================================
 api_sources:
   openai:
@@ -30,10 +30,10 @@ api_sources:
     api_key_env: "ARK_API_KEY"
 
 # ===========================================
-# Fallback配置 (v7.7 新增)
+# Fallback閰嶇疆 (v7.7 鏂板)
 # ===========================================
 fallback:
-  # LLM fallback链
+  # LLM fallback閾?
   llm:
     primary:
       source: "openai"
@@ -44,7 +44,7 @@ fallback:
       - source: "deepseek"
         model: "deepseek-chat"
 
-  # 图像生成 fallback链
+  # 鍥惧儚鐢熸垚 fallback閾?
   image:
     primary:
       provider: "dashscope"
@@ -53,7 +53,7 @@ fallback:
       - provider: "openai"
         model: "dall-e-3"
 
-  # 视频生成 fallback链
+  # 瑙嗛鐢熸垚 fallback閾?
   video:
     primary:
       provider: "volcengine"
@@ -62,7 +62,7 @@ fallback:
       - provider: "google"
         model: "veo-3.1-pro"
 
-  # 重试策略
+  # 閲嶈瘯绛栫暐
   retry:
     max_retries: 3
     retry_delay: 2.0
@@ -78,18 +78,18 @@ fallback:
       - "authentication_error"
 
 # ===========================================
-# 模块LLM配置 (文生文)
-# 使用 gpt-5.2 进行所有文本生成和分析
+# 妯″潡LLM閰嶇疆 (鏂囩敓鏂?
+# 浣跨敤 gpt-5.2 杩涜鎵€鏈夋枃鏈敓鎴愬拰鍒嗘瀽
 # ===========================================
 modules:
-  # 内容分段器
+  # 鍐呭鍒嗘鍣?
   content_segmenter:
     source: "openai"
     model: "gpt-5.2"
     temperature: 0.5
     max_tokens: 2000
 
-  # Stage 1: 概念设计
+  # Stage 1: 姒傚康璁捐
   conceptual_designer:
     source: "openai"
     model: "gpt-5.2"
@@ -102,11 +102,11 @@ modules:
     temperature: 0.3
     max_tokens: 1000
 
-  # Stage 2: 剧本生成 (v7.3.4 优化：写实+电影级)
+  # Stage 2: 鍓ф湰鐢熸垚 (v7.3.4 浼樺寲锛氬啓瀹?鐢靛奖绾?
   script_generator:
     source: "openai"
-    model: "gpt-5.2"
-    temperature: 0.6  # 从0.7降至0.6 - 提升写实感和逻辑连贯性
+    model: "gpt-5.2-pro"
+    temperature: 0.6  # 浠?.7闄嶈嚦0.6 - 鎻愬崌鍐欏疄鎰熷拰閫昏緫杩炶疮鎬?
     max_tokens: 2000
 
   script_reviewer:
@@ -115,13 +115,13 @@ modules:
     temperature: 0.3
     max_tokens: 500
 
-  # 情绪板生成 - 完整模式（包含图片生成，用作九宫格参考）(v7.3.4 优化)
+  # 鎯呯华鏉跨敓鎴?- 瀹屾暣妯″紡锛堝寘鍚浘鐗囩敓鎴愶紝鐢ㄤ綔涔濆鏍煎弬鑰冿級(v7.3.4 浼樺寲)
   mood_board_generator:
     source: "openai"
     model: "gpt-5.2"
-    temperature: 0.6  # 从0.7降至0.6 - 提升视觉一致性
+    temperature: 0.6  # 浠?.7闄嶈嚦0.6 - 鎻愬崌瑙嗚涓€鑷存€?
     max_tokens: 1500
-    # 注意：现在包含图片生成，为九宫格提供参考图片
+    # 娉ㄦ剰锛氱幇鍦ㄥ寘鍚浘鐗囩敓鎴愶紝涓轰節瀹牸鎻愪緵鍙傝€冨浘鐗?
 
   emotion_analyzer:
     source: "openai"
@@ -132,14 +132,14 @@ modules:
   style_guide_generator:
     source: "openai"
     model: "gpt-5.2"
-    temperature: 0.6  # 从0.7降至0.6 - 保持风格统一
+    temperature: 0.6  # 浠?.7闄嶈嚦0.6 - 淇濇寔椋庢牸缁熶竴
     max_tokens: 1500
 
-  # 分镜生成 (v7.3.4 重要优化：电影级镜头逻辑)
+  # 鍒嗛暅鐢熸垚 (v7.3.4 閲嶈浼樺寲锛氱數褰辩骇闀滃ご閫昏緫)
   storyboard_generator:
     source: "openai"
     model: "gpt-5.2"
-    temperature: 0.5  # 从0.7降至0.5 - 严格遵循电影语法
+    temperature: 0.5  # 浠?.7闄嶈嚦0.5 - 涓ユ牸閬靛惊鐢靛奖璇硶
     max_tokens: 2000
 
   storyboard_reviewer:
@@ -148,11 +148,11 @@ modules:
     temperature: 0.3
     max_tokens: 1000
 
-  # 关键帧生成 - 提示词生成部分 (v7.3.4 优化)
+  # 鍏抽敭甯х敓鎴?- 鎻愮ず璇嶇敓鎴愰儴鍒?(v7.3.4 浼樺寲)
   keyframe_generator:
     source: "openai"
     model: "gpt-5.2"
-    temperature: 0.6  # 从0.7降至0.6 - 精确视觉描述
+    temperature: 0.6  # 浠?.7闄嶈嚦0.6 - 绮剧‘瑙嗚鎻忚堪
     max_tokens: 1500
 
   keyframe_reviewer:
@@ -161,7 +161,7 @@ modules:
     temperature: 0.3
     max_tokens: 500
 
-  # 运镜选择
+  # 杩愰暅閫夋嫨
   camera_selector:
     source: "openai"
     model: "gpt-5.2"
@@ -174,18 +174,18 @@ modules:
     temperature: 0.3
     max_tokens: 500
 
-  # 视频审核 (视频生文) - 使用 gpt-5.2
+  # 瑙嗛瀹℃牳 (瑙嗛鐢熸枃) - 浣跨敤 gpt-5.2
   video_reviewer:
     source: "openai"
     model: "gpt-5.2"
     temperature: 0.3
     max_tokens: 500
 
-  # RAG相关模块 (v7.3.4 优化)
+  # RAG鐩稿叧妯″潡 (v7.3.4 浼樺寲)
   query_rewriter:
     source: "openai"
     model: "gpt-5.2"
-    temperature: 0.5  # 从0.7降至0.5 - 查询重写需要精确性
+    temperature: 0.5  # 浠?.7闄嶈嚦0.5 - 鏌ヨ閲嶅啓闇€瑕佺簿纭€?
     max_tokens: 1000
 
   rag_keyframe_reviewer:
@@ -212,28 +212,28 @@ modules:
     temperature: 0.3
     max_tokens: 1000
 
-  # 智能内容审核器
+  # 鏅鸿兘鍐呭瀹℃牳鍣?
   content_reviewer:
     source: "openai"
     model: "gpt-5.2"
     temperature: 0.2
     max_tokens: 800
 
-  # CRAG系统相关模块
+  # CRAG绯荤粺鐩稿叧妯″潡
   retrieval_evaluator:
     source: "openai"
     model: "gpt-5.2"
     temperature: 0.3
     max_tokens: 800
 
-  # 帧验证器 (v7.8.2 新增, v7.10.2: 9项检查需要更多 tokens)
+  # 甯ч獙璇佸櫒 (v7.8.2 鏂板, v7.10.2: 9椤规鏌ラ渶瑕佹洿澶?tokens)
   frame_verifier:
     source: "openai"
     model: "gpt-5.2"
     temperature: 0.2
     max_tokens: 400
 
-  # 动作重写器 (v7.10 新增) — 将动作描述转换为视觉状态描述
+  # 鍔ㄤ綔閲嶅啓鍣?(v7.10 鏂板) 鈥?灏嗗姩浣滄弿杩拌浆鎹负瑙嗚鐘舵€佹弿杩?
   action_rewriter:
     source: "openai"
     model: "gpt-5.2"
@@ -241,143 +241,143 @@ modules:
     max_tokens: 80
 
 # ===========================================
-# 图像生成配置 (文生图) - Nano-Banana API
-# 用于: 三视图、情绪板图像、分镜图、关键帧
+# 鍥惧儚鐢熸垚閰嶇疆 (鏂囩敓鍥? - Nano-Banana API
+# 鐢ㄤ簬: 涓夎鍥俱€佹儏缁澘鍥惧儚銆佸垎闀滃浘銆佸叧閿抚
 # ===========================================
 image_generation:
-  provider: "openai"  # 使用 OpenAI 兼容 API
+  provider: "openai"  # 浣跨敤 OpenAI 鍏煎 API
   base_url: "https://ai.t8star.cn/v1"
   api_key_env: "NANOBANANA_API_KEY"
-  api_key_env_list:          # 多 key 轮询负载均衡
+  api_key_env_list:          # 澶?key 杞璐熻浇鍧囪　
     - "NANOBANANA_API_KEY"
     - "NANOBANANA_API_KEY_2"
-  model: "gemini-3.1-flash-image-preview"
-  image_size: [1792, 1008]  # 精确 16:9 宽高比（1792/1008=16/9）
+  model: "nano-banana-2-4k"
+  image_size: [1792, 1008]  # 绮剧‘ 16:9 瀹介珮姣旓紙1792/1008=16/9锛?
   aspect_ratio: "16:9"
   timeout: 600
 
-  # 特殊用途的尺寸配置
+  # 鐗规畩鐢ㄩ€旂殑灏哄閰嶇疆
   character_view_size: "1K"
   mood_board_size: "1K"
 
-  # Prompt优化配置
+  # Prompt浼樺寲閰嶇疆
   prompt_mode: "balanced"
 
 # ===========================================
-# 图生图配置 - Nano-Banana API (Chat Completions)
-# 用于: 基于参考图生成新图像
+# 鍥剧敓鍥鹃厤缃?- Nano-Banana API (Chat Completions)
+# 鐢ㄤ簬: 鍩轰簬鍙傝€冨浘鐢熸垚鏂板浘鍍?
 # ===========================================
 image_edit:
-  provider: "nanobanana_chat"  # 使用 chat completions 格式
+  provider: "nanobanana_chat"  # 浣跨敤 chat completions 鏍煎紡
   base_url: "https://ai.t8star.cn/v1"
   api_key_env: "NANOBANANA_API_KEY"
-  api_key_env_list:          # 多 key 轮询负载均衡
+  api_key_env_list:          # 澶?key 杞璐熻浇鍧囪　
     - "NANOBANANA_API_KEY"
     - "NANOBANANA_API_KEY_2"
-  model: "gemini-3.1-flash-image-preview"
-  image_size: [1792, 1024]  # 16:9 宽高比（与 image_generation 一致）
+  model: "nano-banana-2-4k"
+  image_size: [1792, 1024]  # 16:9 瀹介珮姣旓紙涓?image_generation 涓€鑷达級
   aspect_ratio: "16:9"
   timeout: 600
 
 # ===========================================
-# 视频生成配置 (图生视频) - 火山引擎豆包 SeeDance 1.5 Pro
-# 用于: 基于首帧图片生成视频
+# 瑙嗛鐢熸垚閰嶇疆 (鍥剧敓瑙嗛) - 鐏北寮曟搸璞嗗寘 SeeDance 1.5 Pro
+# 鐢ㄤ簬: 鍩轰簬棣栧抚鍥剧墖鐢熸垚瑙嗛
 # ===========================================
 video_generation:
-  provider: "doubao"  # 使用火山引擎豆包
+  provider: "doubao"  # 浣跨敤鐏北寮曟搸璞嗗寘
   base_url: "https://ark.cn-beijing.volces.com/api/v3"
-  api_key_env: "ARK_API_KEY"  # 使用火山引擎 API Key
+  api_key_env: "ARK_API_KEY"  # 浣跨敤鐏北寮曟搸 API Key
   model: "doubao-seedance-1-5-pro-251215"
-  ratio: "adaptive"  # 视频宽高比: "adaptive", "16:9", "9:16", "1:1"
-  duration: 5  # 视频时长（秒），支持 5 或 10
-  generate_audio: false  # 是否生成音频（暂时关闭）
-  watermark: false  # 是否添加水印
+  ratio: "adaptive"  # 瑙嗛瀹介珮姣? "adaptive", "16:9", "9:16", "1:1"
+  duration: 5  # 镜头时长（秒），支持 [4,12] 范围内任一整数
+  generate_audio: false  # 鏄惁鐢熸垚闊抽锛堟殏鏃跺叧闂級
+  watermark: false  # 鏄惁娣诲姞姘村嵃
   output_format: "mp4"
-  timeout: 3600  # 60分钟超时
+  timeout: 3600  # 60鍒嗛挓瓒呮椂
 
-  # 重试机制配置
+  # 閲嶈瘯鏈哄埗閰嶇疆
   retry:
-    max_retries: 3  # 最大重试次数
-    retry_delay: 10  # 重试间隔（秒）
-    backoff_multiplier: 1.5  # 退避倍数（每次重试延长等待时间）
+    max_retries: 3  # 鏈€澶ч噸璇曟鏁?
+    retry_delay: 10  # 閲嶈瘯闂撮殧锛堢锛?
+    backoff_multiplier: 1.5  # 閫€閬垮€嶆暟锛堟瘡娆￠噸璇曞欢闀跨瓑寰呮椂闂达級
 
-  # 轮询配置
+  # 杞閰嶇疆
   polling:
-    interval: 20  # 轮询间隔（秒）
-    max_wait: 3600  # 最大等待时间（秒），60分钟
+    interval: 20  # 杞闂撮殧锛堢锛?
+    max_wait: 3600  # 鏈€澶х瓑寰呮椂闂达紙绉掞級锛?0鍒嗛挓
 
 # ===========================================
-# 剧本和分段配置
+# 鍓ф湰鍜屽垎娈甸厤缃?
 # ===========================================
 script_generation:
-  target_duration: 45           # 目标视频总时长（秒）
-  segment_count: 3              # 分段数量
-  segment_duration: 15          # 每段时长（秒）
+  target_duration: 45           # 鐩爣瑙嗛鎬绘椂闀匡紙绉掞級
+  segment_count: 3              # 鍒嗘鏁伴噺
+  segment_duration: 15          # 姣忔鏃堕暱锛堢锛?
 
 # ===========================================
-# 多候选帧选择配置 (v7.7.2)
+# 澶氬€欓€夊抚閫夋嫨閰嶇疆 (v7.7.2)
 # ===========================================
 multi_candidate:
-  enabled: false                # 是否启用多候选机制（默认关闭以节省成本）
-  num_candidates: 1             # 候选帧数量（1=单帧直接生成，3=生成3个候选后选择）
-  # 说明：
-  # - enabled: false + num_candidates: 1 = 单帧直接生成（推荐，节省67%图像生成成本）
-  # - enabled: true + num_candidates: 3 = 多候选选择（成本+200%，质量提升10-15%）
-  # 建议：除非对质量要求极高，否则使用单帧模式即可
+  enabled: false                # 鏄惁鍚敤澶氬€欓€夋満鍒讹紙榛樿鍏抽棴浠ヨ妭鐪佹垚鏈級
+  num_candidates: 1             # 鍊欓€夊抚鏁伴噺锛?=鍗曞抚鐩存帴鐢熸垚锛?=鐢熸垚3涓€欓€夊悗閫夋嫨锛?
+  # 璇存槑锛?
+  # - enabled: false + num_candidates: 1 = 鍗曞抚鐩存帴鐢熸垚锛堟帹鑽愶紝鑺傜渷67%鍥惧儚鐢熸垚鎴愭湰锛?
+  # - enabled: true + num_candidates: 3 = 澶氬€欓€夐€夋嫨锛堟垚鏈?200%锛岃川閲忔彁鍗?0-15%锛?
+  # 寤鸿锛氶櫎闈炲璐ㄩ噺瑕佹眰鏋侀珮锛屽惁鍒欎娇鐢ㄥ崟甯фā寮忓嵆鍙?
 
 # ===========================================
-# 帧验证配置 (v7.8.2 新增)
+# 甯ч獙璇侀厤缃?(v7.8.2 鏂板)
 # ===========================================
 frame_verification:
-  enabled: true                 # 是否启用帧验证（推荐开启）
-  retry_delay: 2.0              # 重试间隔（秒）
-  hard_limit: 5                 # 每帧最大重试次数（5次足够，超过说明模型能力不足）
-  consecutive_fail_threshold: 3 # 连续相同失败N次后放弃该检查项，降低难度继续重试
-  # 说明：
-  # - 使用 GPT-5.2 vision 验证生成的帧是否符合剧本要求
-  # - 8 项检查：景别/主体/必要元素/排除/构图/手势/性别/动作 (v7.10)
+  enabled: false                # 鏄惁鍚敤甯ч獙璇侊紙鎺ㄨ崘寮€鍚級
+  retry_delay: 2.0              # 閲嶈瘯闂撮殧锛堢锛?
+  hard_limit: 5                 # 姣忓抚鏈€澶ч噸璇曟鏁帮紙5娆¤冻澶燂紝瓒呰繃璇存槑妯″瀷鑳藉姏涓嶈冻锛?
+  consecutive_fail_threshold: 3 # 杩炵画鐩稿悓澶辫触N娆″悗鏀惧純璇ユ鏌ラ」锛岄檷浣庨毦搴︾户缁噸璇?
+  # 璇存槑锛?
+  # - 浣跨敤 GPT-5.2 vision 楠岃瘉鐢熸垚鐨勫抚鏄惁绗﹀悎鍓ф湰瑕佹眰
+  # - 8 椤规鏌ワ細鏅埆/涓讳綋/蹇呰鍏冪礌/鎺掗櫎/鏋勫浘/鎵嬪娍/鎬у埆/鍔ㄤ綔 (v7.10)
 
 # ===========================================
-# 动作重写配置 (v7.10 新增)
+# 鍔ㄤ綔閲嶅啓閰嶇疆 (v7.10 鏂板)
 # ===========================================
 action_rewriting:
-  enabled: true                 # 是否启用动作→视觉状态重写（推荐开启）
-  # 说明：
-  # - 使用 LLM 将叙事性动作描述转换为图像模型可理解的视觉状态描述
-  # - 例如 "playing piano" → "fingers pressing black and white keys, torso leaning forward"
-  # - 泛化方案：无需为每个主题硬编码规则，LLM 自动适配任何动作
-  # - 失败时静默回退到关键词匹配（_get_hands_description）
-  # - 成本：每帧 ~$0.001（GPT-5.2, ~80 tokens output）
+  enabled: true                 # 鏄惁鍚敤鍔ㄤ綔鈫掕瑙夌姸鎬侀噸鍐欙紙鎺ㄨ崘寮€鍚級
+  # 璇存槑锛?
+  # - 浣跨敤 LLM 灏嗗彊浜嬫€у姩浣滄弿杩拌浆鎹负鍥惧儚妯″瀷鍙悊瑙ｇ殑瑙嗚鐘舵€佹弿杩?
+  # - 渚嬪 "playing piano" 鈫?"fingers pressing black and white keys, torso leaning forward"
+  # - 娉涘寲鏂规锛氭棤闇€涓烘瘡涓富棰樼‖缂栫爜瑙勫垯锛孡LM 鑷姩閫傞厤浠讳綍鍔ㄤ綔
+  # - 澶辫触鏃堕潤榛樺洖閫€鍒板叧閿瘝鍖归厤锛坃get_hands_description锛?
+  # - 鎴愭湰锛氭瘡甯?~$0.001锛圙PT-5.2, ~80 tokens output锛?
 
 # ===========================================
-# 尾帧生成配置 (v7.9 新增)
+# 灏惧抚鐢熸垚閰嶇疆 (v7.9 鏂板)
 # ===========================================
-skip_end_frame: true              # true=只生成首帧（节省50%图像成本），false=生成首帧+尾帧
-  # - 验证不通过就重试，达到 hard_limit 时返回最佳帧
-  # - hard_limit=5: 如果5次都不过，继续重试也不会有本质改善
+skip_end_frame: true              # true=鍙敓鎴愰甯э紙鑺傜渷50%鍥惧儚鎴愭湰锛夛紝false=鐢熸垚棣栧抚+灏惧抚
+  # - 楠岃瘉涓嶉€氳繃灏遍噸璇曪紝杈惧埌 hard_limit 鏃惰繑鍥炴渶浣冲抚
+  # - hard_limit=5: 濡傛灉5娆￠兘涓嶈繃锛岀户缁噸璇曚篃涓嶄細鏈夋湰璐ㄦ敼鍠?
 
 # ===========================================
-# 分镜数量配置 (v7.1 动态分镜)
+# 鍒嗛暅鏁伴噺閰嶇疆 (v7.1 鍔ㄦ€佸垎闀?
 # ===========================================
 shot_generation:
-  min_shots: 5                  # 最小分镜数量
-  max_shots: 12                 # 最大分镜数量
-  default_shots: null           # 默认分镜数量，null表示由LLM根据内容决定
-  # v7.6 动态时长配置（Doubao SeeDance 1.5 Pro）
-  min_duration: 4               # 最小时长（秒）
-  max_duration: 12              # 最大时长（秒）
-  default_duration: null        # 默认时长，null表示由LLM根据内容决定
-  # 分镜数量建议：
-  # - 简单动作/场景: 5-7 个分镜
-  # - 中等复杂度: 7-9 个分镜
-  # - 复杂叙事: 9-12 个分镜
-  # 时长选择建议：
-  # - 快节奏动作: 4-6 秒
-  # - 中等节奏: 6-8 秒
-  # - 慢节奏/氛围: 8-12 秒
+  min_shots: 5                  # 鏈€灏忓垎闀滄暟閲?
+  max_shots: 12                 # 鏈€澶у垎闀滄暟閲?
+  default_shots: null           # 榛樿鍒嗛暅鏁伴噺锛宯ull琛ㄧず鐢盠LM鏍规嵁鍐呭鍐冲畾
+  # v7.6 鍔ㄦ€佹椂闀块厤缃紙Doubao SeeDance 1.5 Pro锛?
+  min_duration: 4               # 鏈€灏忔椂闀匡紙绉掞級
+  max_duration: 12              # 鏈€澶ф椂闀匡紙绉掞級
+  default_duration: null        # 榛樿鏃堕暱锛宯ull琛ㄧず鐢盠LM鏍规嵁鍐呭鍐冲畾
+  # 鍒嗛暅鏁伴噺寤鸿锛?
+  # - 绠€鍗曞姩浣?鍦烘櫙: 5-7 涓垎闀?
+  # - 涓瓑澶嶆潅搴? 7-9 涓垎闀?
+  # - 澶嶆潅鍙欎簨: 9-12 涓垎闀?
+  # 鏃堕暱閫夋嫨寤鸿锛?
+  # - 蹇妭濂忓姩浣? 4-6 绉?
+  # - 涓瓑鑺傚: 6-8 绉?
+  # - 鎱㈣妭濂?姘涘洿: 8-12 绉?
 
 # ===========================================
-# 输出路径配置
+# 杈撳嚭璺緞閰嶇疆
 # ===========================================
 output:
   keyframes_dir: "outputs/keyframes"
@@ -386,7 +386,7 @@ output:
   grids_dir: "outputs/grids"
   videos_dir: "outputs/videos"
   final_videos_dir: "outputs/final_videos"
-  # v6.0 新增目录
+  # v6.0 鏂板鐩綍
   scene_dir: "outputs/scenes"
   four_view_dir: "outputs/four_views"
   subject_frame_dir: "outputs/subject_frames"
@@ -394,30 +394,30 @@ output:
   composite_frame_dir: "outputs/composite_frames"
 
 # ===========================================
-# 路径配置
+# 璺緞閰嶇疆
 # ===========================================
 paths:
   output_dir: "outputs"
 
 # ===========================================
-# 运镜方式库配置
+# 杩愰暅鏂瑰紡搴撻厤缃?
 # ===========================================
 camera_movements:
   library_path: "docs/camera_movements.md"
 
 # ===========================================
-# 审核配置
+# 瀹℃牳閰嶇疆
 # ===========================================
 review:
-  auto_approve: false          # 使用RAG审核器，应该能正常工作
+  auto_approve: false          # 浣跨敤RAG瀹℃牳鍣紝搴旇鑳芥甯稿伐浣?
   max_retry: 3
 
 # ===========================================
-# RAG配置
+# RAG閰嶇疆
 # ===========================================
 rag:
-  enabled: true                # ✅ 启用RAG支持CRAG
-  embedding_model: "openai"   # 重新使用openai，现在配置了正确的base_url
+  enabled: true                # 鉁?鍚敤RAG鏀寔CRAG
+  embedding_model: "openai"   # 閲嶆柊浣跨敤openai锛岀幇鍦ㄩ厤缃簡姝ｇ‘鐨刡ase_url
   vector_store: "chroma"      # chroma / faiss
   chunk_size: 1000
   chunk_overlap: 200
@@ -425,43 +425,43 @@ rag:
   similarity_threshold: 0.7
 
 # ===========================================
-# CRAG（纠正式RAG）配置
+# CRAG锛堢籂姝ｅ紡RAG锛夐厤缃?
 # ===========================================
 crag:
-  enabled: true                # ✅ 启用CRAG用于剧本生成
+  enabled: true                # 鉁?鍚敤CRAG鐢ㄤ簬鍓ф湰鐢熸垚
 
-  # 查询重写
+  # 鏌ヨ閲嶅啓
   query_rewrite:
     enabled: true
     max_rewrites: 2
 
-  # 检索配置
+  # 妫€绱㈤厤缃?
   retrieval:
     top_k: 10
     score_threshold: 0.5
 
-  # 质量评估
+  # 璐ㄩ噺璇勪及
   evaluation:
-    good_threshold: 0.8        # 优质检索阈值
-    bad_threshold: 0.5         # 低质检索阈值
+    good_threshold: 0.8        # 浼樿川妫€绱㈤槇鍊?
+    bad_threshold: 0.5         # 浣庤川妫€绱㈤槇鍊?
 
-  # Web搜索fallback
+  # Web鎼滅储fallback
   web_search:
-    enabled: false             # 默认禁用（需要duckduckgo-search）
+    enabled: false             # 榛樿绂佺敤锛堥渶瑕乨uckduckgo-search锛?
     engine: "duckduckgo"
     max_results: 5
 
-  # 知识融合
+  # 鐭ヨ瘑铻嶅悎
   fusion:
     max_documents: 5
     deduplication: true
 
-# 嵌入模型配置
+# 宓屽叆妯″瀷閰嶇疆
 embeddings:
   openai:
     model: "text-embedding-3-small"
     api_key_env: "OPENAI_API_KEY"
-    base_url: "https://ai.t8star.cn/v1"  # 使用和gpt-5.2相同的base_url
+    base_url: "https://ai.t8star.cn/v1"  # 浣跨敤鍜実pt-5.2鐩稿悓鐨刡ase_url
 
   huggingface:
     model: "sentence-transformers/all-MiniLM-L6-v2"
@@ -470,22 +470,23 @@ embeddings:
     model_path: "models/embeddings"
 
 # ===========================================
-# v7.3.4 温度优化说明（写实+电影级工作流）
+# v7.3.4 娓╁害浼樺寲璇存槑锛堝啓瀹?鐢靛奖绾у伐浣滄祦锛?
 # ===========================================
 #
-# 优化内容：
-# 1. script_generator: 0.7 → 0.6 (提升写实感和逻辑连贯性)
-# 2. storyboard_generator: 0.7 → 0.5 (严格遵循电影语法)
-# 3. keyframe_generator: 0.7 → 0.6 (精确视觉描述)
-# 4. mood_board_generator: 0.7 → 0.6 (提升视觉一致性)
-# 5. style_guide_generator: 0.7 → 0.6 (保持风格统一)
-# 6. query_rewriter: 0.7 → 0.5 (提升查询精确性)
+# 浼樺寲鍐呭锛?
+# 1. script_generator: 0.7 鈫?0.6 (鎻愬崌鍐欏疄鎰熷拰閫昏緫杩炶疮鎬?
+# 2. storyboard_generator: 0.7 鈫?0.5 (涓ユ牸閬靛惊鐢靛奖璇硶)
+# 3. keyframe_generator: 0.7 鈫?0.6 (绮剧‘瑙嗚鎻忚堪)
+# 4. mood_board_generator: 0.7 鈫?0.6 (鎻愬崌瑙嗚涓€鑷存€?
+# 5. style_guide_generator: 0.7 鈫?0.6 (淇濇寔椋庢牸缁熶竴)
+# 6. query_rewriter: 0.7 鈫?0.5 (鎻愬崌鏌ヨ绮剧‘鎬?
 #
-# 预期效果：
-# - 提升10-15%的风格一致性
-# - 减少5-10%的重新生成率
-# - 更贴近写实+电影级标准
-# - 保持足够的创意空间
+# 棰勬湡鏁堟灉锛?
+# - 鎻愬崌10-15%鐨勯鏍间竴鑷存€?
+# - 鍑忓皯5-10%鐨勯噸鏂扮敓鎴愮巼
+# - 鏇磋创杩戝啓瀹?鐢靛奖绾ф爣鍑?
+# - 淇濇寔瓒冲鐨勫垱鎰忕┖闂?
 #
-# 详细说明见：docs/temperature_optimization_guide.md
+# 璇︾粏璇存槑瑙侊細docs/temperature_optimization_guide.md
+
 

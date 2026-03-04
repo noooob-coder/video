@@ -437,8 +437,11 @@ class SmartScriptParser(IScriptParser):
                         # Subject Camera Sync
                         elif 'subject' in col_lower and 'camera' in col_lower and 'sync' in col_lower:
                             header_indices['subject_camera_sync'] = col_idx
-                        # Shot Type / Shot Size
-                        elif 'shot' in col_lower and ('type' in col_lower or 'size' in col_lower):
+                        # v7.12: Shot Size (景别) - 优先匹配，避免被 shot_type 覆盖
+                        elif 'shot' in col_lower and 'size' in col_lower:
+                            header_indices['shot_size'] = col_idx
+                        # v7.3: Shot Type (已废弃，保留兼容性)
+                        elif 'shot' in col_lower and 'type' in col_lower:
                             header_indices['shot_type'] = col_idx
                         # Use End Frame
                         elif 'use' in col_lower and 'end' in col_lower and 'frame' in col_lower:
@@ -459,12 +462,17 @@ class SmartScriptParser(IScriptParser):
                         # Facing Direction
                         elif 'facing' in col_lower and 'direction' in col_lower:
                             header_indices['facing_direction'] = col_idx
-                        # Expression
+                        # v7.12: Subject State (原 Expression)
+                        elif 'subject' in col_lower and 'state' in col_lower:
+                            header_indices['subject_state'] = col_idx
+                        # v7.12: Appendage State (原 Hand Position)
+                        elif 'appendage' in col_lower and 'state' in col_lower:
+                            header_indices['appendage_state'] = col_idx
+                        # 兼容旧名称
                         elif 'expression' in col_lower:
-                            header_indices['expression'] = col_idx
-                        # Hand Position
+                            header_indices['subject_state'] = col_idx
                         elif 'hand' in col_lower and 'position' in col_lower:
-                            header_indices['hand_position'] = col_idx
+                            header_indices['appendage_state'] = col_idx
                         # Lighting Detail
                         elif 'lighting' in col_lower and 'detail' in col_lower:
                             header_indices['lighting_detail'] = col_idx
@@ -565,12 +573,13 @@ class SmartScriptParser(IScriptParser):
                             # 解析逗号分隔的角色ID列表
                             characters_in_shot = [c.strip() for c in characters_in_shot_str.split(',') if c.strip()]
 
-                        # v7.11 新增：分镜细节字段解析
+                        # v7.12 新增：分镜细节字段解析
                         shot_size = columns[header_indices.get('shot_size', -1)] if 'shot_size' in header_indices and header_indices['shot_size'] < len(columns) else ""
                         camera_angle = columns[header_indices.get('camera_angle', -1)] if 'camera_angle' in header_indices and header_indices['camera_angle'] < len(columns) else ""
-                        facing_direction = columns[header_indices.get('facing_direction', -1)] if 'facing_direction' in header_indices and header_indices['facing_direction'] < len(columns) else ""
-                        expression = columns[header_indices.get('expression', -1)] if 'expression' in header_indices and header_indices['expression'] < len(columns) else ""
-                        hand_position = columns[header_indices.get('hand_position', -1)] if 'hand_position' in header_indices and header_indices['hand_position'] < len(columns) else ""
+                        subject_pose = columns[header_indices.get('subject_pose', -1)] if 'subject_pose' in header_indices and header_indices['subject_pose'] < len(columns) else ""
+                        subject_position = columns[header_indices.get('subject_position', -1)] if 'subject_position' in header_indices and header_indices['subject_position'] < len(columns) else ""
+                        subject_state = columns[header_indices.get('subject_state', -1)] if 'subject_state' in header_indices and header_indices['subject_state'] < len(columns) else ""
+                        appendage_state = columns[header_indices.get('appendage_state', -1)] if 'appendage_state' in header_indices and header_indices['appendage_state'] < len(columns) else ""
                         lighting_detail = columns[header_indices.get('lighting_detail', -1)] if 'lighting_detail' in header_indices and header_indices['lighting_detail'] < len(columns) else ""
                         atmosphere = columns[header_indices.get('atmosphere', -1)] if 'atmosphere' in header_indices and header_indices['atmosphere'] < len(columns) else ""
                         background_detail = columns[header_indices.get('background_detail', -1)] if 'background_detail' in header_indices and header_indices['background_detail'] < len(columns) else ""
@@ -605,12 +614,13 @@ class SmartScriptParser(IScriptParser):
                             transition_description=transition_description,
                             # v7.5.2.2 新增：Characters in Shot
                             characters_in_shot=characters_in_shot,
-                            # v7.11 新增：分镜细节字段
+                            # v7.12 新增：分镜细节字段
                             shot_size=shot_size,
                             camera_angle=camera_angle,
-                            facing_direction=facing_direction,
-                            expression=expression,
-                            hand_position=hand_position,
+                            subject_pose=subject_pose,
+                            subject_position=subject_position,
+                            subject_state=subject_state,
+                            appendage_state=appendage_state,
                             lighting_detail=lighting_detail,
                             atmosphere=atmosphere,
                             background_detail=background_detail,

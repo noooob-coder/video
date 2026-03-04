@@ -1,10 +1,9 @@
 """
-视频提示词构建器 (v7.8.1 - 精简版)
+视频提示词构建器 (v7.15 - 自然语言版)
 
 针对 Doubao SeeDance 等图生视频模型优化：
-- 只保留画面描述、运动方向、风格约束
-- 移除所有指令性/规则性内容（视频模型不理解）
-- 目标：<300 字符的自然语言描述
+- 用自然语言描述镜头故事，不是指令列表
+- 目标：让视频模型理解"这个镜头在说什么"
 """
 from typing import Optional
 from pathlib import Path
@@ -13,7 +12,7 @@ from ..models import Script
 
 
 class CompactPromptBuilder:
-    """视频提示词构建器（v7.8.1 精简版）"""
+    """视频提示词构建器（v7.15 自然语言版）"""
 
     @staticmethod
     def build_video_prompt(
@@ -23,70 +22,68 @@ class CompactPromptBuilder:
         is_transition: bool = False
     ) -> str:
         """
-        构建视频生成提示词（v7.8.1 精简版）
+        构建视频生成提示词（v7.15 自然语言版）
 
-        只拼三段：画面 + 运动 + 风格。
-        Doubao SeeDance 需要的是自然语言的运动描述，不是规则手册。
+        用自然语言描述这个镜头在发生什么，而不是列出参数
         """
         parts = []
 
-        # 1. 画面描述：拼接 visual_description + subject + environment
-        scene_desc = CompactPromptBuilder._build_scene_description(shot)
-        if scene_desc:
-            parts.append(scene_desc)
+        # 1. 镜头叙事：用自然语言描述这个镜头在说什么
+        narrative = CompactPromptBuilder._build_narrative(shot)
+        if narrative:
+            parts.append(narrative)
 
-        # 2. 动作：start → end 的变化
-        action_desc = CompactPromptBuilder._build_action_description(shot)
-        if action_desc:
-            parts.append(action_desc)
+        # 2. 动作变化：人物在做什么
+        action = CompactPromptBuilder._build_action(shot)
+        if action:
+            parts.append(action)
 
-        # 3. 镜头运动
+        # 3. 镜头运动（可选）
         movement = CompactPromptBuilder._extract_field(shot, 'tri_axis_movement')
         if movement:
             parts.append(f"Camera: {movement}.")
 
-        # 4. 风格（一句话）
-        parts.append("Photorealistic cinematic quality, natural motion. No anime or cartoon.")
+        # 4. 风格（一句）
+        parts.append("Photorealistic cinematic, natural motion.")
 
         prompt = " ".join(parts)
 
         return prompt
 
     @staticmethod
-    def _build_scene_description(shot: dict) -> str:
-        """从可用字段拼出画面描述"""
+    def _build_narrative(shot: dict) -> str:
+        """用自然语言构建镜头叙事"""
         # 优先用 visual_description
         visual = CompactPromptBuilder._extract_field(shot, 'visual_description')
         if visual:
             return visual
 
-        # 回退：拼 subject + environment
+        # 回退：用 subject + environment 拼一个故事
         subject = CompactPromptBuilder._extract_field(shot, 'subject')
         environment = CompactPromptBuilder._extract_field(shot, 'environment')
-        relationship = CompactPromptBuilder._extract_field(shot, 'subject_environment_relationship')
 
-        desc_parts = []
-        if subject:
-            desc_parts.append(subject)
-        if environment:
-            desc_parts.append(f"in {environment}")
-        if relationship:
-            desc_parts.append(f"({relationship})")
+        if subject and environment:
+            return f"{subject} in {environment}"
+        elif subject:
+            return subject
+        elif environment:
+            return environment
 
-        return ", ".join(desc_parts) if desc_parts else ""
+        return ""
 
     @staticmethod
-    def _build_action_description(shot: dict) -> str:
-        """从 start/end action 构建动作描述"""
+    def _build_action(shot: dict) -> str:
+        """用自然语言描述动作"""
         start_action = CompactPromptBuilder._extract_field(shot, 'start_subject_action')
         end_action = CompactPromptBuilder._extract_field(shot, 'end_subject_action')
 
         if start_action and end_action:
-            return f"Action: from {start_action} to {end_action}."
+            # 更自然的描述
+            return f"He transitions from {start_action} to {end_action}."
         elif start_action:
-            return f"Action: {start_action}."
+            return f"He is {start_action}."
         elif end_action:
-            return f"Action: transitioning to {end_action}."
+            return f"He ends by {end_action}."
         return ""
 
     @staticmethod

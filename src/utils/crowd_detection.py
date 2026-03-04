@@ -88,17 +88,19 @@ CROWD_ENVIRONMENT_KEYWORDS = {
 # ============================================================
 
 # subject 字段匹配这些模式 → 该镜头主体不是角色人物
+# v7.15: 精简 — 只保留真正的非角色关键词，避免误判
+# 注意：piano/interstrument 等词不应在这里，因为 "pianist" 是角色
 NON_CHARACTER_PATTERNS = [
-    # 群体（从 CROWD_CHARACTER_KEYWORDS 自动生成核心词）
+    # 群体/人群关键词（完全确定不是角色）
     r'\baudience\b', r'\bcrowd\b', r'\bspectator\b', r'\bviewer\b', r'\blistener\b',
     r'\bpedestrian\b', r'\bpasserby\b', r'\bbystander\b', r'\bonlooker\b',
     r'\bcongregation\b', r'\bcommuter\b',
-    # 乐器/物体细节
-    r'\bpiano interior\b', r'\bpiano hammers\b', r'\bpiano strings\b',
-    r'\binstrument detail\b', r'\binstrument close\b',
-    # 风景/建筑
+    # 乐器内部细节（完全确定不是角色）
+    r'\bpiano\s+interior\b', r'\bpiano\s+hammers\b', r'\bpiano\s+strings\b',
+    r'\binstrument\s+detail\b', r'\binstrument\s+close\b',
+    # 纯风景/建筑（完全确定不是角色）
     r'\blandscape\b', r'\bcityscape\b', r'\bskyline\b', r'\bseascape\b',
-    r'\bbuilding exterior\b', r'\barchitecture\b',
+    r'\bbuilding\s+exterior\b', r'\barchitecture\b',
     # 空场景
     r'\bempty\s+(?:room|stage|hall|street|field|court|arena|classroom)\b',
 ]

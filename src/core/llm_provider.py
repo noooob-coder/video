@@ -13,6 +13,8 @@ from pathlib import Path
 import base64
 import logging
 import time
+import os
+import httpx
 from langchain_core.messages import BaseMessage, AIMessage, HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
@@ -43,11 +45,39 @@ class LangChainLLMProvider(ILLMProvider):
         self._module_name = module_name
         self._config_manager = ConfigManager()
         self._llm_config = self._config_manager.get_module_config(module_name)
+        self._ssl_verify = self._parse_bool(
+            os.getenv("LLM_SSL_VERIFY", os.getenv("IMAGE_SSL_VERIFY")),
+            True,
+        )
+        self._http_trust_env = self._parse_bool(
+            os.getenv("LLM_HTTP_TRUST_ENV", os.getenv("IMAGE_HTTP_TRUST_ENV")),
+            True,
+        )
+        self._http_client = httpx.Client(
+            verify=self._ssl_verify,
+            trust_env=self._http_trust_env,
+            timeout=300.0,
+        )
+        if not self._ssl_verify:
+            logger.warning("⚠️ LLM SSL 校验已关闭（LLM_SSL_VERIFY=false），仅建议临时排障使用")
         self._llm = self._create_llm()
         self._message_history: List[BaseMessage] = []
         self._enable_fallback = enable_fallback
         self._fallback_config = self._config_manager.get('fallback.llm', {})
         self._retry_config = self._config_manager.get('fallback.retry', {})
+
+    @staticmethod
+    def _parse_bool(value: Any, default: bool) -> bool:
+        if value is None:
+            return default
+        if isinstance(value, bool):
+            return value
+        text = str(value).strip().lower()
+        if text in {"1", "true", "yes", "y", "on"}:
+            return True
+        if text in {"0", "false", "no", "n", "off"}:
+            return False
+        return default
 
     def _create_llm(self) -> ChatOpenAI:
         """创建ChatOpenAI实例"""
@@ -56,7 +86,8 @@ class LangChainLLMProvider(ILLMProvider):
             "temperature": self._llm_config['temperature'],
             "max_tokens": self._llm_config['max_tokens'],
             "timeout": 300.0,  # 5分钟超时
-            "max_retries": 3   # 最多重试3次
+            "max_retries": 3,  # 最多重试3次
+            "http_client": self._http_client,
         }
 
         # 设置base_url（如果有）
@@ -68,6 +99,56 @@ class LangChainLLMProvider(ILLMProvider):
             llm_kwargs["api_key"] = self._llm_config['api_key']
 
         return ChatOpenAI(**llm_kwargs)
+
+    @classmethod
+    def _content_to_text(cls, content: Any) -> str:
+        """Coerce various provider response payloads into plain text."""
+        if content is None:
+            return ""
+        if isinstance(content, str):
+            return content
+        if isinstance(content, (int, float, bool)):
+            return str(content)
+
+        if isinstance(content, list):
+            parts: List[str] = []
+            for item in content:
+                text = cls._content_to_text(item).strip()
+                if text:
+                    parts.append(text)
+            return "\n".join(parts).strip()
+
+        if isinstance(content, dict):
+            # Common block-like payloads:
+            # {"type":"text","text":"..."} or {"content":"..."} or {"output_text":"..."}
+            for key in ("text", "output_text", "content"):
+                if key in content:
+                    text = cls._content_to_text(content.get(key)).strip()
+                    if text:
+                        return text
+
+            # Some payloads nest text under arbitrary fields.
+            parts: List[str] = []
+            for value in content.values():
+                text = cls._content_to_text(value).strip()
+                if text:
+                    parts.append(text)
+            return "\n".join(parts).strip()
+
+        # LangChain/OpenAI content blocks may be objects with .text/.content
+        text_attr = getattr(content, "text", None)
+        if text_attr is not None:
+            text = cls._content_to_text(text_attr).strip()
+            if text:
+                return text
+
+        content_attr = getattr(content, "content", None)
+        if content_attr is not None and content_attr is not content:
+            text = cls._content_to_text(content_attr).strip()
+            if text:
+                return text
+
+        return str(content).strip()
 
     def invoke(self, messages: List[BaseMessage]) -> str:
         """
@@ -81,7 +162,7 @@ class LangChainLLMProvider(ILLMProvider):
         """
         try:
             response = self._llm.invoke(messages)
-            return response.content
+            return self._content_to_text(response.content)
         except Exception as e:
             # 提供更详细的错误信息
             error_msg = str(e)
@@ -108,11 +189,12 @@ class LangChainLLMProvider(ILLMProvider):
         """
         self._message_history.append(message)
         response = self._llm.invoke(self._message_history)
+        response_text = self._content_to_text(response.content)
 
         # 将助手响应添加到历史
-        self._message_history.append(AIMessage(content=response.content))
+        self._message_history.append(AIMessage(content=response_text))
 
-        return response.content
+        return response_text
 
     def clear_history(self) -> None:
         """清空对话历史"""
@@ -201,7 +283,8 @@ class LangChainLLMProvider(ILLMProvider):
                 "temperature": temperature if temperature is not None else self._llm_config['temperature'],
                 "max_tokens": max_tokens if max_tokens is not None else self._llm_config['max_tokens'],
                 "timeout": 300.0,
-                "max_retries": 3
+                "max_retries": 3,
+                "http_client": self._http_client,
             }
 
             if self._llm_config.get('base_url'):
@@ -216,7 +299,7 @@ class LangChainLLMProvider(ILLMProvider):
         # 调用 LLM
         try:
             response = llm.invoke(messages)
-            return response.content
+            return self._content_to_text(response.content)
         except Exception as e:
             error_msg = str(e)
             if "unexpected end of JSON input" in error_msg or "bad_response_body" in error_msg:
@@ -311,7 +394,8 @@ class LangChainLLMProvider(ILLMProvider):
                     "temperature": self._llm_config['temperature'],
                     "max_tokens": self._llm_config['max_tokens'],
                     "timeout": 300.0,
-                    "max_retries": max_retries
+                    "max_retries": max_retries,
+                    "http_client": self._http_client,
                 }
 
                 # 获取API源配置
@@ -331,11 +415,12 @@ class LangChainLLMProvider(ILLMProvider):
 
                 # 尝试调用
                 response = llm.invoke(messages)
+                response_text = self._content_to_text(response.content)
 
                 if i > 0:
                     logger.warning(f"Fallback到 {source}/{model_name} 成功")
 
-                return response.content
+                return response_text
 
             except Exception as e:
                 last_error = e

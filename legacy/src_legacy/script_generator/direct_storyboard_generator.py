@@ -291,6 +291,10 @@ class DirectStoryboardGenerator(IGenerator):
                 background_detail=getattr(shot, 'background_detail', "") or "",
                 prop_state=getattr(shot, 'prop_state', "") or "",
                 composition_hint=getattr(shot, 'composition_hint', "") or "",
+                # v7.13: 新增 foreground, midground, background 三层景深字段
+                foreground=getattr(shot, 'foreground', "") or "",
+                midground=getattr(shot, 'midground', "") or "",
+                background=getattr(shot, 'background', "") or "",
                 characters_in_shot=shot.characters_in_shot,
                 has_subject_in_shot=shot.has_subject_in_shot
             )
@@ -298,21 +302,19 @@ class DirectStoryboardGenerator(IGenerator):
         return frame_shots
 
     def _convert_to_video_shots(self, shots: List) -> List[VideoShotData]:
-        """将 ShotData 转换为 VideoShotData（用于视频生成）"""
+        """将 ShotData 转换为 VideoShotData（v7.14 精简版，用于视频生成）"""
         video_shots = []
         for shot in shots:
             video_shot = VideoShotData(
                 shot_number=shot.shot_number,
+                scene_id=shot.scene_id,
                 duration=shot.duration,
-                tri_axis_movement=shot.tri_axis_movement,
                 subject=shot.subject,
                 environment=shot.environment,
                 visual_description=shot.visual_description,
-                subject_environment_relationship=shot.subject_environment_relationship,
                 start_subject_action=shot.start_subject_action,
                 end_subject_action=shot.end_subject_action,
-                narrative_intent=shot.narrative_intent,
-                reference_anchor=shot.reference_anchor
+                tri_axis_movement=shot.tri_axis_movement
             )
             video_shots.append(video_shot)
         return video_shots

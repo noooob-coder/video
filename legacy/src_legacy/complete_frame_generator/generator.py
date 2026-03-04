@@ -530,11 +530,16 @@ class CompleteFrameGenerator(IGenerator):
                     print(f"    添加角色 {char_id} 的四视图: {os.path.basename(char_four_view_path)}")
 
         # 优先级3：如果还有空位，添加场景参考图
+        # v7.15: 只添加图片文件，排除文字版情绪板
         if len(reference_images) < 3 and scene_reference:
             scene_path = scene_reference.image_path or getattr(scene_reference, 'scene_image_path', None)
             if scene_path and self._is_valid_file(scene_path):
-                reference_images.append(scene_path)
-                print(f"    添加场景参考图: {os.path.basename(scene_path)}")
+                # v7.15: 检查是否为图片文件
+                if scene_path.lower().endswith(('.png', '.jpg', '.jpeg', '.webp', '.gif')):
+                    reference_images.append(scene_path)
+                    print(f"    添加场景参考图: {os.path.basename(scene_path)}")
+                else:
+                    print(f"    ℹ️ 跳过非图片场景参考: {os.path.basename(scene_path)}")
 
         # v7.7.6 回退逻辑：如果没有角色参考图（characters_in_shot 为空或未匹配），
         # 但镜头有主体（has_subject），则添加非群体角色的四视图作为回退
@@ -717,15 +722,35 @@ class CompleteFrameGenerator(IGenerator):
         frame_intention = getattr(shot, 'start_frame_intention', '') or ''
         subject_action = getattr(shot, 'start_subject_action', '') or ''
 
+        # v7.12: 获取分镜细节字段
+        # v7.13: 新增 foreground, midground, background 三层景深字段
+        shot_size = getattr(shot, 'shot_size', '') or ''
+        camera_angle = getattr(shot, 'camera_angle', '') or ''
+        subject_pose = getattr(shot, 'subject_pose', '') or ''
+        subject_position = getattr(shot, 'subject_position', '') or ''
+        subject_state = getattr(shot, 'subject_state', '') or ''
+        appendage_state = getattr(shot, 'appendage_state', '') or ''
+        lighting_detail = getattr(shot, 'lighting_detail', '') or ''
+        atmosphere = getattr(shot, 'atmosphere', '') or ''
+        background_detail = getattr(shot, 'background_detail', '') or ''
+        foreground = getattr(shot, 'foreground', '') or ''
+        midground = getattr(shot, 'midground', '') or ''
+        background = getattr(shot, 'background', '') or ''
+        prop_state = getattr(shot, 'prop_state', '') or ''
+        composition_hint = getattr(shot, 'composition_hint', '') or ''
+
         # v7.7.6: 获取角色外观描述
         character_desc = self._get_character_description_for_shot(shot)
 
         # v7.8.2: 判断是否为角色主体镜头
         is_char_shot = self._is_character_subject(shot)
+        # v7.15: 详细日志
+        chars_in_shot = getattr(shot, 'characters_in_shot', []) or []
+        print(f"      📋 镜头判断: subject='{subject[:30]}...', chars_in_shot={chars_in_shot}, is_char_shot={is_char_shot}")
         if not is_char_shot:
-            print(f"      ℹ️  非角色主体镜头 (subject: {subject[:40]}), 跳过角色注入")
+            print(f"      ⚠️  非角色主体镜头! 跳过角色注入")
 
-        # 构建提示词（v7.8.2: 景别控制 + 非角色镜头优化）
+        # 构建提示词（v7.12: 分镜细节字段支持）
         prompt = self._build_frame_prompt(
             subject=subject,
             environment=environment,
@@ -736,7 +761,21 @@ class CompleteFrameGenerator(IGenerator):
             scene_reference=scene_reference,
             scene_definition=scene_definition,
             character_desc=character_desc,
-            is_character_shot=is_char_shot
+            is_character_shot=is_char_shot,
+            shot_size=shot_size,
+            camera_angle=camera_angle,
+            subject_pose=subject_pose,
+            subject_position=subject_position,
+            subject_state=subject_state,
+            appendage_state=appendage_state,
+            lighting_detail=lighting_detail,
+            atmosphere=atmosphere,
+            background_detail=background_detail,
+            foreground=foreground,
+            midground=midground,
+            background=background,
+            prop_state=prop_state,
+            composition_hint=composition_hint
         )
 
         # 生成图片
@@ -766,9 +805,13 @@ class CompleteFrameGenerator(IGenerator):
                     print(f"      ℹ️  非角色主体镜头：跳过角色四视图，仅使用场景参考图")
                     if scene_reference:
                         scene_path = scene_reference.image_path or getattr(scene_reference, 'scene_image_path', None)
+                        # v7.15: 检查是否为图片文件
                         if scene_path and Path(scene_path).exists() and Path(scene_path).stat().st_size > 0:
-                            reference_images.append(scene_path)
-                            print(f"      添加场景参考图: {Path(scene_path).name}")
+                            if scene_path.lower().endswith(('.png', '.jpg', '.jpeg', '.webp', '.gif')):
+                                reference_images.append(scene_path)
+                                print(f"      添加场景参考图: {Path(scene_path).name}")
+                            else:
+                                print(f"      ℹ️  跳过非图片场景参考: {Path(scene_path).name}")
             else:
                 # 单角色或旧逻辑
                 if four_view and is_char_shot:
@@ -882,13 +925,30 @@ class CompleteFrameGenerator(IGenerator):
         subject_action = getattr(shot, 'end_subject_action', '') or ''
         transition_desc = getattr(shot, 'transition_description', '') or ''
 
+        # v7.12: 获取分镜细节字段
+        # v7.13: 新增 foreground, midground, background 三层景深字段
+        shot_size = getattr(shot, 'shot_size', '') or ''
+        camera_angle = getattr(shot, 'camera_angle', '') or ''
+        subject_pose = getattr(shot, 'subject_pose', '') or ''
+        subject_position = getattr(shot, 'subject_position', '') or ''
+        subject_state = getattr(shot, 'subject_state', '') or ''
+        appendage_state = getattr(shot, 'appendage_state', '') or ''
+        lighting_detail = getattr(shot, 'lighting_detail', '') or ''
+        atmosphere = getattr(shot, 'atmosphere', '') or ''
+        background_detail = getattr(shot, 'background_detail', '') or ''
+        foreground = getattr(shot, 'foreground', '') or ''
+        midground = getattr(shot, 'midground', '') or ''
+        background = getattr(shot, 'background', '') or ''
+        prop_state = getattr(shot, 'prop_state', '') or ''
+        composition_hint = getattr(shot, 'composition_hint', '') or ''
+
         # v7.7.6: 获取角色外观描述
         character_desc = self._get_character_description_for_shot(shot)
 
         # v7.8.2: 判断是否为角色主体镜头
         is_char_shot = self._is_character_subject(shot)
 
-        # 构建尾帧提示词（v7.8.2: 景别控制 + 非角色镜头优化）
+        # 构建尾帧提示词（v7.12: 分镜细节字段支持）
         prompt = self._build_end_frame_prompt(
             subject=subject,
             environment=environment,
@@ -900,7 +960,21 @@ class CompleteFrameGenerator(IGenerator):
             scene_reference=scene_reference,
             scene_definition=scene_definition,
             character_desc=character_desc,
-            is_character_shot=is_char_shot
+            is_character_shot=is_char_shot,
+            shot_size=shot_size,
+            camera_angle=camera_angle,
+            subject_pose=subject_pose,
+            subject_position=subject_position,
+            subject_state=subject_state,
+            appendage_state=appendage_state,
+            lighting_detail=lighting_detail,
+            atmosphere=atmosphere,
+            background_detail=background_detail,
+            foreground=foreground,
+            midground=midground,
+            background=background,
+            prop_state=prop_state,
+            composition_hint=composition_hint
         )
 
         # 生成图片
@@ -929,9 +1003,13 @@ class CompleteFrameGenerator(IGenerator):
                     print(f"      ℹ️  非角色主体尾帧：跳过角色四视图，仅使用场景参考图")
                     if scene_reference:
                         scene_path = scene_reference.image_path or getattr(scene_reference, 'scene_image_path', None)
+                        # v7.15: 检查是否为图片文件
                         if scene_path and Path(scene_path).exists() and Path(scene_path).stat().st_size > 0:
-                            reference_images.append(scene_path)
-                            print(f"      添加场景参考图: {Path(scene_path).name}")
+                            if scene_path.lower().endswith(('.png', '.jpg', '.jpeg', '.webp', '.gif')):
+                                reference_images.append(scene_path)
+                                print(f"      添加场景参考图: {Path(scene_path).name}")
+                            else:
+                                print(f"      ℹ️  跳过非图片场景参考: {Path(scene_path).name}")
             else:
                 # 单角色或旧逻辑
                 if four_view and is_char_shot:
@@ -1068,7 +1146,23 @@ class CompleteFrameGenerator(IGenerator):
         scene_reference: Optional[SceneReference] = None,
         scene_definition: Optional['SceneDefinition'] = None,
         character_desc: str = "",
-        is_character_shot: bool = True
+        is_character_shot: bool = True,
+        # v7.12: 分镜细节字段
+        shot_size: str = "",
+        camera_angle: str = "",
+        subject_pose: str = "",
+        subject_position: str = "",
+        subject_state: str = "",
+        appendage_state: str = "",
+        lighting_detail: str = "",
+        atmosphere: str = "",
+        background_detail: str = "",
+        # v7.13: 三层景深字段
+        foreground: str = "",
+        midground: str = "",
+        background: str = "",
+        prop_state: str = "",
+        composition_hint: str = ""
     ) -> str:
         """
         构建首帧提示词（v7.9 精简版）
@@ -1133,6 +1227,40 @@ class CompleteFrameGenerator(IGenerator):
         # v7.8.2: 景别行（最高优先级）
         framing_line = f"\n{framing_instruction}" if framing_instruction else ""
 
+        # v7.12: 分镜细节字段（shot_size, camera_angle, subject_pose 等）
+        detail_parts = []
+        if shot_size:
+            detail_parts.append(f"Shot: {shot_size}.")
+        if camera_angle:
+            detail_parts.append(f"Angle: {camera_angle}.")
+        if subject_pose:
+            detail_parts.append(f"Pose: {subject_pose}.")
+        if subject_position:
+            detail_parts.append(f"Position: {subject_position}.")
+        if subject_state:
+            detail_parts.append(f"State: {subject_state}.")
+        if appendage_state:
+            detail_parts.append(f"Appendage: {appendage_state}.")
+        if lighting_detail:
+            detail_parts.append(f"Lighting: {lighting_detail}.")
+        if atmosphere:
+            detail_parts.append(f"Atmosphere: {atmosphere}.")
+        if background_detail:
+            detail_parts.append(f"Background: {background_detail}.")
+        # v7.13: 三层景深（前景/中景/背景）
+        if foreground:
+            detail_parts.append(f"Foreground: {foreground}.")
+        if midground:
+            detail_parts.append(f"Midground: {midground}.")
+        if background:
+            detail_parts.append(f"Background layer: {background}.")
+        if prop_state:
+            detail_parts.append(f"Props: {prop_state}.")
+        if composition_hint:
+            detail_parts.append(f"Composition: {composition_hint}.")
+
+        detail_line = f"\n{' '.join(detail_parts)}" if detail_parts else ""
+
         # v7.8.10: 非角色镜头也需要参考图指导（场景参考图已恢复传入）
         ref_guidance = ""
         if is_character_shot:
@@ -1154,17 +1282,13 @@ class CompleteFrameGenerator(IGenerator):
             action_line = f"{action_desc}. {hands_desc}"
         camera_part = f" {camera_effect}." if camera_effect else ""
 
-        # v7.10.3: 主体可见性约束（角色镜头必须看到主角）
-        presence_line = ""
-        if is_character_shot:
-            presence_line = "\nCRITICAL: The main subject MUST be clearly visible and present within the frame. Do NOT generate an empty scene without the subject."
-
         # v7.10.3: 朝向指导（基于动作描述中的朝向信息）
         facing_line = self._extract_facing_guidance(action_desc, environment)
 
-        return f"""{self._PROMPT_PREFIX}{framing_line}{character_line}
+        # v7.12: 将分镜细节字段添加到 prompt
+        return f"""{self._PROMPT_PREFIX}{framing_line}{detail_line}{character_line}
 {subject} in {environment}.{scene_must_include}{scene_extras}{exclusion_line}
-{action_line}.{facing_line}{presence_line}{camera_part}{ref_guidance}"""
+{action_line}.{facing_line}{camera_part}{ref_guidance}"""
 
     # v7.10.3: 移除 _normalize_audience_direction 方法
     # 原因："facing audience" 不应自动替换为 "facing camera"
@@ -1288,48 +1412,11 @@ class CompleteFrameGenerator(IGenerator):
 
     def _is_character_subject(self, shot: ShotData) -> bool:
         """
-        判断镜头主体是否为角色人物（v7.10.1: subject 关键词优先于 characters_in_shot）
+        判断镜头主体是否为角色人物
 
-        判断优先级：
-        0. subject 字段包含观众/人群关键词 → 直接判定为非角色镜头
-           （防止 LLM 在观众镜头的 Characters in Shot 中误填主角 ID）
-        1. characters_in_shot 非空 → 检查是否包含真实角色（排除群体角色）
-        2. characters_in_shot 为空 → 默认视为角色镜头
-
-        非角色主体示例：audience, crowd, piano interior, hammers, strings, environment
-        用于决定是否传入角色参考图和注入 CHARACTER 行
+        v7.15: 始终返回 True，所有镜头都视为角色镜头
+        这样可以确保所有镜头都会包含主角，避免主角缺失问题
         """
-        # v7.10.1: 优先级0 — subject 关键词优先判断
-        # 解决 LLM 在观众镜头的 Characters in Shot 中误填主角 ID 导致
-        # 主角四视图被传入、排除逻辑被跳过的问题
-        subject = getattr(shot, 'subject', '') or ''
-        subject_lower = subject.lower()
-        has_non_char_kw = any(re.search(p, subject_lower) for p in NON_CHARACTER_PATTERNS)
-        if has_non_char_kw:
-            # 再检查 subject 中是否同时包含角色名（如 "Adrian bowing to audience"）
-            if self._character_definitions:
-                for char_def in self._character_definitions:
-                    if char_def.name and re.search(r'\b' + re.escape(char_def.name.lower()) + r'\b', subject_lower):
-                        return True
-            return False
-
-        # 优先级1：使用 characters_in_shot 结构化字段
-        characters_in_shot = getattr(shot, 'characters_in_shot', []) or []
-        if characters_in_shot and self._character_definitions:
-            char_dict = {c.character_id: c for c in self._character_definitions}
-            has_real_character = False
-            for char_id in characters_in_shot:
-                char_id_clean = char_id.strip() if isinstance(char_id, str) else char_id
-                char_def = char_dict.get(char_id_clean) or char_dict.get(char_id_clean.lower())
-                if char_def and not self._is_crowd_character(char_def):
-                    has_real_character = True
-                    break
-            return has_real_character
-        elif characters_in_shot:
-            # 没有角色定义可查，保持原逻辑
-            return True
-
-        # 优先级2：characters_in_shot 为空，默认视为角色镜头
         return True
 
     def _sanitize_text_for_non_character_shot(self, text: str) -> str:
@@ -1431,7 +1518,19 @@ class CompleteFrameGenerator(IGenerator):
         scene_reference: Optional[SceneReference] = None,
         scene_definition: Optional['SceneDefinition'] = None,
         character_desc: str = "",
-        is_character_shot: bool = True
+        is_character_shot: bool = True,
+        # v7.12: 分镜细节字段
+        shot_size: str = "",
+        camera_angle: str = "",
+        subject_pose: str = "",
+        subject_position: str = "",
+        subject_state: str = "",
+        appendage_state: str = "",
+        lighting_detail: str = "",
+        atmosphere: str = "",
+        background_detail: str = "",
+        prop_state: str = "",
+        composition_hint: str = ""
     ) -> str:
         """
         构建尾帧提示词（v7.9 精简版）
@@ -1505,6 +1604,40 @@ class CompleteFrameGenerator(IGenerator):
         # v7.8.2: 景别行（最高优先级）
         framing_line = f"\n{framing_instruction}" if framing_instruction else ""
 
+        # v7.12: 分镜细节字段（shot_size, camera_angle, subject_pose 等）
+        detail_parts = []
+        if shot_size:
+            detail_parts.append(f"Shot: {shot_size}.")
+        if camera_angle:
+            detail_parts.append(f"Angle: {camera_angle}.")
+        if subject_pose:
+            detail_parts.append(f"Pose: {subject_pose}.")
+        if subject_position:
+            detail_parts.append(f"Position: {subject_position}.")
+        if subject_state:
+            detail_parts.append(f"State: {subject_state}.")
+        if appendage_state:
+            detail_parts.append(f"Appendage: {appendage_state}.")
+        if lighting_detail:
+            detail_parts.append(f"Lighting: {lighting_detail}.")
+        if atmosphere:
+            detail_parts.append(f"Atmosphere: {atmosphere}.")
+        if background_detail:
+            detail_parts.append(f"Background: {background_detail}.")
+        # v7.13: 三层景深（前景/中景/背景）
+        if foreground:
+            detail_parts.append(f"Foreground: {foreground}.")
+        if midground:
+            detail_parts.append(f"Midground: {midground}.")
+        if background:
+            detail_parts.append(f"Background layer: {background}.")
+        if prop_state:
+            detail_parts.append(f"Props: {prop_state}.")
+        if composition_hint:
+            detail_parts.append(f"Composition: {composition_hint}.")
+
+        detail_line = f"\n{' '.join(detail_parts)}" if detail_parts else ""
+
         # v7.8.10: 非角色镜头也需要参考图指导（场景参考图已恢复传入）
         ref_guidance = ""
         if is_character_shot:
@@ -1522,17 +1655,12 @@ class CompleteFrameGenerator(IGenerator):
             action_line = f"{action_desc}. {hands_desc}"
         camera_part = f" {camera_effect}." if camera_effect else ""
 
-        # v7.10.3: 主体可见性约束（同首帧逻辑）
-        presence_line = ""
-        if is_character_shot:
-            presence_line = "\nCRITICAL: The main subject MUST be clearly visible and present within the frame. Do NOT generate an empty scene without the subject."
-
         # v7.10.3: 朝向指导（同首帧逻辑）
         facing_line = self._extract_facing_guidance(action_desc, environment)
 
         return f"""{self._PROMPT_PREFIX_END}{framing_line}{character_line}
 {subject} in {environment}.{scene_must_include}{scene_extras}{exclusion_line}
-{action_line}.{facing_line}{presence_line}{transition_line}{camera_part}{ref_guidance}
+{action_line}.{facing_line}{transition_line}{camera_part}{ref_guidance}
 {self._END_FRAME_CONSISTENCY}"""
 
     def _retry_with_feedback(
@@ -1940,7 +2068,20 @@ class CompleteFrameGenerator(IGenerator):
             subject_action = getattr(shot, 'end_subject_action', '') or ''
             transition_desc = getattr(shot, 'transition_description', '') or ''
 
-            # 构建提示词（v7.8.2: 景别控制 + 非角色镜头优化）
+            # v7.12: 获取分镜细节字段
+            shot_size = getattr(shot, 'shot_size', '') or ''
+            camera_angle = getattr(shot, 'camera_angle', '') or ''
+            subject_pose = getattr(shot, 'subject_pose', '') or ''
+            subject_position = getattr(shot, 'subject_position', '') or ''
+            subject_state = getattr(shot, 'subject_state', '') or ''
+            appendage_state = getattr(shot, 'appendage_state', '') or ''
+            lighting_detail = getattr(shot, 'lighting_detail', '') or ''
+            atmosphere = getattr(shot, 'atmosphere', '') or ''
+            background_detail = getattr(shot, 'background_detail', '') or ''
+            prop_state = getattr(shot, 'prop_state', '') or ''
+            composition_hint = getattr(shot, 'composition_hint', '') or ''
+
+            # 构建提示词（v7.12: 分镜细节字段支持）
             character_desc = self._get_character_description_for_shot(shot)
             is_char_shot = self._is_character_subject(shot)
             prompt = self._build_end_frame_prompt(
@@ -1954,7 +2095,18 @@ class CompleteFrameGenerator(IGenerator):
                 scene_reference=scene_reference,
                 scene_definition=scene_definition,
                 character_desc=character_desc,
-                is_character_shot=is_char_shot
+                is_character_shot=is_char_shot,
+                shot_size=shot_size,
+                camera_angle=camera_angle,
+                subject_pose=subject_pose,
+                subject_position=subject_position,
+                subject_state=subject_state,
+                appendage_state=appendage_state,
+                lighting_detail=lighting_detail,
+                atmosphere=atmosphere,
+                background_detail=background_detail,
+                prop_state=prop_state,
+                composition_hint=composition_hint
             )
 
             # 生成图片
