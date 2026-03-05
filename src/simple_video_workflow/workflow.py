@@ -170,6 +170,7 @@ class SimpleVideoWorkflow:
         "transition",
         "cut to",
     )
+    CONTINUITY_ANCHOR_PREFIX = "【连锚:"
 
     def __init__(self, output_base_dir: Optional[str] = None):
         if output_base_dir is None:
@@ -262,6 +263,7 @@ class SimpleVideoWorkflow:
                 theme=theme,
                 output_path=str(reference_path),
                 prompt_enhancement=effective_prompt_enhancement,
+                special_requests=special_requests,
             )
             result["character_reference_path"] = reference_image_path
         else:
@@ -393,16 +395,8 @@ class SimpleVideoWorkflow:
             result["grid_labeled_path"] = str(grid_labeled_path)
             logger.info("图格生成完成: %s", grid_path)
         except Exception as e:
-            logger.error("图格生成失败: %s", e)
-            from PIL import Image
-
-            placeholder = Image.new(
-                "RGB",
-                (self.grid_generator.GRID_WIDTH, self.grid_generator.GRID_HEIGHT),
-                color="gray",
-            )
-            placeholder.save(grid_path)
-            result["grid_path"] = str(grid_path)
+            logger.error("图格生成失败，流程终止: %s", e)
+            raise RuntimeError("步骤3图格生成失败，已终止流程，避免产出空白图。") from e
 
         # Step 4: crop grid into frames
         logger.info("\n[步骤4/%s] 智能裁剪图格帧...", total_steps)
@@ -1037,6 +1031,7 @@ class SimpleVideoWorkflow:
         cleaned = (text or "").strip()
         cleaned = re.sub(r"^【场景:[^】]+】\s*", "", cleaned)
         cleaned = re.sub(r"^【承接:(?:连续|切场)】\s*", "", cleaned)
+        cleaned = re.sub(r"^【连锚:[^】]+】\s*", "", cleaned)
         return cleaned.strip()
 
     @staticmethod
@@ -1064,6 +1059,10 @@ class SimpleVideoWorkflow:
         """Normalize tag semantics locally to reduce continuity drift."""
         normalized: List[str] = []
         prev_scene_id: Optional[str] = None
+        scene_distance_map: Dict[str, str] = {}
+        scene_direction_map: Dict[str, str] = {}
+        scene_target_map: Dict[str, str] = {}
+        scene_hand_map: Dict[str, str] = {}
         tag_pattern = re.compile(
             r"^\s*【场景:([^】]+)】\s*【承接:(连续|切场)】\s*(.*)$"
         )
@@ -1092,6 +1091,25 @@ class SimpleVideoWorkflow:
                     # First tagged shot cannot inherit from a nonexistent previous shot.
                     continuity = "切场"
 
+            (
+                body,
+                distance,
+                direction,
+                target,
+                hand_role,
+            ) = SimpleVideoWorkflow._inject_continuity_anchor(
+                body=body,
+                continuity=continuity,
+                prev_distance=scene_distance_map.get(scene_id),
+                prev_direction=scene_direction_map.get(scene_id),
+                prev_target=scene_target_map.get(scene_id),
+                prev_hand_role=scene_hand_map.get(scene_id),
+            )
+            scene_distance_map[scene_id] = distance
+            scene_direction_map[scene_id] = direction
+            scene_target_map[scene_id] = target
+            scene_hand_map[scene_id] = hand_role
+
             rebuilt = f"【场景:{scene_id}】【承接:{continuity}】"
             if body:
                 rebuilt = f"{rebuilt}{body}"
@@ -1099,6 +1117,105 @@ class SimpleVideoWorkflow:
             prev_scene_id = scene_id
 
         return normalized
+
+    @classmethod
+    def _inject_continuity_anchor(
+        cls,
+        body: str,
+        continuity: str,
+        prev_distance: Optional[str],
+        prev_direction: Optional[str],
+        prev_target: Optional[str],
+        prev_hand_role: Optional[str],
+    ) -> Tuple[str, str, str, str, str]:
+        text = (body or "").strip()
+        if not text:
+            text = "主体在当前场景中的状态"
+
+        distance = cls._infer_distance_anchor(text=text, continuity=continuity, previous=prev_distance)
+        direction = cls._infer_direction_anchor(text=text, previous=prev_direction)
+        target = cls._infer_target_anchor(text=text, previous=prev_target)
+        hand_role = cls._infer_hand_anchor(text=text, previous=prev_hand_role)
+
+        if continuity != "连续":
+            return text, distance, direction, target, hand_role
+        if cls.CONTINUITY_ANCHOR_PREFIX in text:
+            return text, distance, direction, target, hand_role
+
+        anchor = f"【连锚:目={target}|距={distance}|向={direction}|手={hand_role}】"
+        return f"{anchor}{text}", distance, direction, target, hand_role
+
+    @staticmethod
+    def _infer_distance_anchor(text: str, continuity: str, previous: Optional[str]) -> str:
+        near_keywords = ("特写", "近景", "门把", "指尖", "脸部", "面部", "眼神")
+        mid_keywords = ("中景", "半身", "胸像", "侧面中景")
+        far_keywords = ("远景", "全景", "街道", "人行道", "外景", "楼前", "广场")
+        if any(kw in text for kw in near_keywords):
+            return "近"
+        if any(kw in text for kw in mid_keywords):
+            return "中"
+        if any(kw in text for kw in far_keywords):
+            return "远"
+        if continuity != "连续" or not previous:
+            return "远"
+        return {"远": "中", "中": "近", "近": "近"}.get(previous, "中")
+
+    @staticmethod
+    def _infer_direction_anchor(text: str, previous: Optional[str]) -> str:
+        low = (text or "").lower()
+        if any(kw in text for kw in ("向右", "往右", "朝右", "右移")) or "rightward" in low:
+            return "L->R"
+        if any(kw in text for kw in ("向左", "往左", "朝左", "左移")) or "leftward" in low:
+            return "R->L"
+        return previous or "沿用"
+
+    @staticmethod
+    def _infer_hand_anchor(text: str, previous: Optional[str]) -> str:
+        has_left = "左手" in text
+        has_right = "右手" in text
+        if has_left and has_right:
+            return "双手"
+        if has_left:
+            return "左"
+        if has_right:
+            return "右"
+        return previous or "沿用"
+
+    @staticmethod
+    def _infer_target_anchor(text: str, previous: Optional[str]) -> str:
+        cleaned = (text or "").strip()
+        structured_location = re.search(r"地点[:：]\s*([^；。，,]{1,12})", cleaned)
+        structured_action = re.search(r"动作[:：]\s*([^；。]{1,20})", cleaned)
+        action_text = (structured_action.group(1).strip() if structured_action else cleaned)
+        target_patterns = (
+            r"(?:走向|走到|来到|接近|靠近|朝向|面向|看向|望向|伸手去|触碰|推开|拉开|打开)([^，。；,]{1,10})",
+            r"(?:在|到)([^，。；,]{1,10})(?:前|旁|边|处)",
+        )
+        stop_words = {"他", "她", "主角", "人物", "镜头", "观众", "舞台", "场景"}
+
+        for pattern in target_patterns:
+            match = re.search(pattern, action_text)
+            if not match:
+                continue
+            target = (match.group(1) or "").strip(" ，。；,")
+            target = re.sub(r"^[：:;；，,\s]+", "", target)
+            target = re.sub(r"^(?:一个|一位|一扇|一座|一架|那|这|该)", "", target)
+            if target.startswith(("面向", "朝向", "向")):
+                continue
+            if not target:
+                continue
+            if target in stop_words:
+                continue
+            if len(target) > 10:
+                continue
+            return target
+
+        if structured_location:
+            location = structured_location.group(1).strip(" ：:；;，,")
+            if location and len(location) <= 10:
+                return location
+
+        return previous or "沿用"
 
     @staticmethod
     def _align_text_track(

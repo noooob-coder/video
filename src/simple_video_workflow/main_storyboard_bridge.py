@@ -91,6 +91,8 @@ Global requirements:
 - Output in Chinese only
 - Keep character, outfit, scene, and key props consistent
 - Keep photorealistic live-action cinematic style; forbid anime/cartoon/illustration/2D style wording
+- In continuous shots, key props should be inherited from previous shot; do not introduce new key props suddenly unless there is a scene cut
+- If orientation words appear (for example 向左/向右/转身/鞠躬), include a clear reference target (for example 面向观众席/面向舞台/朝向门口)
 - F1-F9 must be strictly chronological with forward-only progression; no flashback or temporal rollback
 - Adjacent F lines must add new visual story state; avoid near-duplicate shots with only tiny changes
 - Forbid title-card/text-only frames or large on-screen words as the main content of any F line
@@ -226,6 +228,8 @@ Global requirements:
             "硬约束：F1-F9 只允许单向时间推进；相邻镜头必须有新增叙事信息；禁止片头字卡或纯文字画面。\n"
             "硬约束：每条F只描述一个静态瞬间，只允许一个主角主体，不要在同一条里写“再次/然后/回到”等连续阶段动作。\n"
             "硬约束：每条F在标签后必须先写五锚点，顺序固定为“地点；朝向；动作；道具；情绪”，再补充一句简短画面描述。\n"
+            "硬约束：【承接:连续】时不得突然新增关键道具；若要新增关键道具，必须使用【承接:切场】并在道具锚点说明来源。\n"
+            "硬约束：出现“向左/向右/转身/鞠躬”等方向词时，必须给出参照对象（如观众席、舞台、门口、镜头等）。\n"
         )
         if use_continuity_tags:
             message += (

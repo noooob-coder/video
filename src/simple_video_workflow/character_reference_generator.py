@@ -20,6 +20,7 @@ class CharacterReferenceGenerator:
         theme: str,
         output_path: str,
         prompt_enhancement: Optional[str] = None,
+        special_requests: Optional[str] = None,
     ) -> str:
         """
         Generate and save protagonist reference sheet.
@@ -28,11 +29,16 @@ class CharacterReferenceGenerator:
             theme: Story theme.
             output_path: File path to save the generated image.
             prompt_enhancement: Optional user enhancement text.
+            special_requests: Optional extra requirements from CLI/workflow.
 
         Returns:
             Saved image path.
         """
-        prompt = self._build_prompt(theme=theme, prompt_enhancement=prompt_enhancement)
+        prompt = self._build_prompt(
+            theme=theme,
+            prompt_enhancement=prompt_enhancement,
+            special_requests=special_requests,
+        )
 
         logger.info("开始生成主角参考图（单图多姿态）")
         images = self._image_generator.generate(prompt=prompt, size="4K", n=1)
@@ -47,9 +53,16 @@ class CharacterReferenceGenerator:
         logger.info("主角参考图已保存: %s", output_file)
         return str(output_file)
 
-    def _build_prompt(self, theme: str, prompt_enhancement: Optional[str] = None) -> str:
+    def _build_prompt(
+        self,
+        theme: str,
+        prompt_enhancement: Optional[str] = None,
+        special_requests: Optional[str] = None,
+    ) -> str:
         extra = prompt_enhancement or ""
+        requests_text = (special_requests or "").strip()
         return f"""Generate a single character reference sheet for this story theme: {theme}
+Additional requests: {requests_text or "None"}
 
 Output format (must follow exactly):
 - Return ONE image only (single generation, no separate files).
@@ -74,7 +87,12 @@ Visual quality:
 - Use the same simple background across all 6 panels.
 - Keep lighting direction and color temperature consistent across all 6 panels.
 - Background should provide atmosphere only; do not introduce prominent new objects.
-- Do not include major story props. This sheet is identity-only.
+- Prop policy:
+  - Default: no handheld/wearable key props in this identity sheet.
+  - Only include a portable prop when special_requests explicitly asks for it.
+  - If a prop is explicitly requested, keep exactly one portable prop stable across all 6 panels.
+  - Do not invent extra carried items or containers that are not explicitly requested.
+- Do not include major scene props (for example piano, vehicles, large furniture, stage structures).
 - Realistic cinematic style, sharp details, natural posture.
 - Photorealistic live-action look only. No anime, cartoon, manga, illustration, cel-shading, or stylized CGI look.
 - No text, labels, or watermarks.
