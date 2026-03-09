@@ -41,6 +41,29 @@ def _positive_int(value: str) -> int:
     return number
 
 
+def _video_audio_mode(value: str) -> str:
+    normalized = (value or "").strip().lower()
+    if normalized not in {"auto", "on", "off"}:
+        raise argparse.ArgumentTypeError("video-audio 只支持 auto / on / off")
+    return normalized
+
+
+def _existing_file(value: str) -> str:
+    """Argparse validator for existing file paths."""
+    path = Path(value).expanduser()
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"文件不存在: {value}")
+    return str(path.resolve())
+
+
+def _existing_dir(value: str) -> str:
+    """Argparse validator for existing directory paths."""
+    path = Path(value).expanduser()
+    if not path.is_dir():
+        raise argparse.ArgumentTypeError(f"目录不存在: {value}")
+    return str(path.resolve())
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="简化工作流启动器")
     parser.add_argument("theme", nargs="?", help="视频主题")
@@ -58,20 +81,66 @@ def main() -> None:
     )
     parser.add_argument(
         "--script-source",
-        choices=["isolated", "simple", "main"],
+        choices=["isolated", "simple", "main", "advanced", "external_bundle"],
         default="isolated",
-        help="分镜来源: isolated=简化工作流独立剧本, simple=轻量9镜头生成, main=isolated兼容别名",
+        help=(
+            "分镜来源: isolated=简化工作流独立剧本, simple=轻量9镜头生成, "
+            "main=isolated兼容别名, advanced=外部Step10/12/13/14高级剧本桥接, "
+            "external_bundle=直接使用已生成的bridge_bundle.json"
+        ),
+    )
+    parser.add_argument(
+        "--advanced-script-engine-root",
+        type=_existing_dir,
+        default=None,
+        help="外部高级剧本仓库根目录（不传则依次尝试 config/config.yaml、环境变量、默认目录）",
+    )
+    parser.add_argument(
+        "--step12-trace",
+        type=_existing_file,
+        default=None,
+        help="已有高级 trace 路径（支持 Step12/Step13/Step14；script-source=advanced 时可直接复用）",
+    )
+    parser.add_argument(
+        "--script-bundle",
+        type=_existing_file,
+        default=None,
+        help="已有 bridge_bundle.json 路径（script-source=external_bundle 时必填）",
+    )
+    parser.add_argument(
+        "--advanced-script-fallback",
+        choices=["isolated", "simple", "none"],
+        default="isolated",
+        help="advanced/external_bundle 失败时的回退策略",
+    )
+    parser.add_argument(
+        "--advanced-script-max-retries",
+        type=_positive_int,
+        default=2,
+        help="外部高级剧本最大重试次数（script-source=advanced 时生效）",
     )
     parser.add_argument(
         "--style",
         default="",
-        help="可选风格文本（script-source=isolated/main 时生效）",
+        help="可选风格文本（script-source=isolated/main/advanced 时生效）",
     )
     parser.add_argument(
         "--special-requests",
         "-r",
         default="",
-        help="可选特殊要求（script-source=isolated/main 时生效）",
+        help="可选特殊要求（script-source=isolated/main/advanced 时生效）",
+    )
+    parser.add_argument(
+        "--character-reference-image",
+        type=_existing_file,
+        default=None,
+        help="可选角色参考图路径；主角参考图步骤将基于该角色形象生成",
+    )
+    parser.add_argument(
+        "--style-board-image",
+        type=_existing_file,
+        default=None,
+        help="可选风格板/情绪板图像路径；将先提取风格信息再注入生图提示词",
     )
     video_group = parser.add_mutually_exclusive_group()
     video_group.add_argument(
@@ -98,6 +167,13 @@ def main() -> None:
         type=_positive_int,
         default=None,
         help="总时长预算（秒）。自动模式下按预算在 9 镜头内分配（每镜头仍限制 4-12 秒）",
+    )
+    parser.add_argument(
+        "--video-audio",
+        type=_video_audio_mode,
+        choices=["auto", "on", "off"],
+        default="auto",
+        help="视频音频策略: auto=沿用配置, on=本次强制开, off=本次强制关",
     )
     optimize_group = parser.add_mutually_exclusive_group()
     optimize_group.add_argument(
@@ -130,8 +206,16 @@ def main() -> None:
     args = parser.parse_args()
     if args.video_duration is not None and args.total_duration is not None:
         parser.error("--video-duration 与 --total-duration 不能同时使用")
+    if args.script_source == "external_bundle" and not args.script_bundle:
+        parser.error("--script-source external_bundle 时必须传入 --script-bundle")
 
+    script_source = "isolated" if args.script_source == "main" else args.script_source
     theme = args.theme
+    if not theme:
+        if script_source == "external_bundle" and args.script_bundle:
+            theme = "复用已有 bridge bundle"
+        elif script_source == "advanced" and args.step12_trace:
+            theme = "复用已有 Step12 trace"
     if not theme:
         theme = input("请输入视频主题: ").strip()
         if not theme:
@@ -141,6 +225,7 @@ def main() -> None:
     prompt_enhancement = args.prompt_enhancement
     skip_upscaler = args.upscale_mode == "skip"
     use_simple_upscale = args.upscale_mode == "local"
+    video_audio_override = None if args.video_audio == "auto" else (args.video_audio == "on")
     style = (args.style or "").strip()
     disallowed_style_keywords = [
         "anime",
@@ -163,12 +248,21 @@ def main() -> None:
     print("简化视频工作流")
     print("=" * 60)
     print(f"主题: {theme}")
-    script_source = "isolated" if args.script_source == "main" else args.script_source
     print(f"剧本来源: {script_source}")
+    if script_source == "advanced":
+        print(f"高级剧本仓库: {args.advanced_script_engine_root or '自动探测'}")
+        print(f"高级 trace 输入: {args.step12_trace or '未提供'}")
+        print(f"高级剧本失败回退: {args.advanced_script_fallback}")
+    elif script_source == "external_bundle":
+        print(f"剧本 bundle: {args.script_bundle}")
+        print(f"bundle 失败回退: {args.advanced_script_fallback}")
     print(f"高清模式: {args.upscale_mode}")
     print(f"生成视频: {'是' if args.with_video else '否'}")
+    print(f"视频音频: {args.video_audio}")
     print(f"视频提示词优化: {'是' if args.optimize_video_prompts else '否'}")
     print(f"连续性标签: {'是' if args.continuity_tags else '否'}")
+    print(f"角色参考图: {args.character_reference_image or '未提供'}")
+    print(f"风格板图像: {args.style_board_image or '未提供'}")
     print("生图质感增强: Ultra realistic（默认常驻）")
     if args.video_duration is not None:
         print(f"视频时长策略: 固定（每镜头 {args.video_duration} 秒）")
@@ -183,15 +277,23 @@ def main() -> None:
     result = workflow.run(
         theme=theme,
         prompt_enhancement=prompt_enhancement if prompt_enhancement else None,
+        character_reference_input_path=args.character_reference_image,
+        style_board_image_path=args.style_board_image,
         skip_upscaler=skip_upscaler,
         use_simple_upscale=use_simple_upscale,
         use_character_reference=True,
         script_source=script_source,
+        advanced_script_engine_root=args.advanced_script_engine_root,
+        step12_trace_path=args.step12_trace,
+        script_bundle_path=args.script_bundle,
+        advanced_script_fallback=args.advanced_script_fallback,
+        advanced_script_max_retries=args.advanced_script_max_retries,
         style=style,
         special_requests=args.special_requests,
         generate_video=args.with_video,
         video_duration=args.video_duration,
         total_duration=args.total_duration,
+        video_audio_override=video_audio_override,
         optimize_video_prompts=args.optimize_video_prompts,
         continuity_tags=args.continuity_tags,
     )
@@ -201,6 +303,12 @@ def main() -> None:
     print("=" * 60)
     print(f"输出目录: {result['run_dir']}")
     print(f"主角参考图: {result.get('character_reference_path', 'N/A')}")
+    print(f"剧本 bundle: {result.get('script_bundle_path', 'N/A')}")
+    print(f"高级 trace: {result.get('advanced_trace_path') or result.get('step12_trace_path', 'N/A')}")
+    print(f"视频音频策略: {args.video_audio}")
+    print(f"实际视频提示词: {result.get('video_generation_prompts_path', 'N/A')}")
+    print(f"音频计划: {result.get('audio_plan_path', 'N/A')}")
+    print(f"字幕脚本: {result.get('subtitle_script_path', 'N/A')}")
     print(f"图格文件: {result['grid_path']}")
     print(f"高清帧数量: {len(result['upscaled_paths'])}")
     print(f"视频片段数量: {len(result.get('individual_videos', {}))}")

@@ -400,6 +400,13 @@ paths:
   output_dir: "outputs"
 
 # ===========================================
+# Simple Workflow 高级剧本桥接
+# ===========================================
+simple_workflow:
+  advanced_script:
+    engine_root: "C:\\Users\\Administrator\\video_generate\\test_code\\step12_script_engine"
+
+# ===========================================
 # 杩愰暅鏂瑰紡搴撻厤缃?
 # ===========================================
 camera_movements:

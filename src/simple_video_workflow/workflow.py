@@ -2,18 +2,23 @@
 Simplified video workflow orchestration.
 """
 
+import json
 import logging
 import re
+import shutil
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from .advanced_storyboard_bridge import AdvancedStoryboardBridge
 from .character_reference_generator import CharacterReferenceGenerator
 from .grid_generator import GridGenerator
 from .main_storyboard_bridge import MainStoryboardBridge
 from .natural_script_generator import ShotDescriptionGenerator
 from .smart_cropper import SmartCropper
+from .style_reference_extractor import StyleReferenceExtractor
 from .upscaler import Upscaler
+from .video_generation_prompt_builder import compose_video_generation_prompts
 
 logger = logging.getLogger(__name__)
 
@@ -170,7 +175,7 @@ class SimpleVideoWorkflow:
         "transition",
         "cut to",
     )
-    CONTINUITY_ANCHOR_PREFIX = "【连锚:"
+    CONTINUITY_ANCHOR_PREFIX = "【Anchor:"
 
     def __init__(self, output_base_dir: Optional[str] = None):
         if output_base_dir is None:
@@ -181,10 +186,12 @@ class SimpleVideoWorkflow:
 
         self.description_generator = ShotDescriptionGenerator()
         self.character_reference_generator = CharacterReferenceGenerator()
+        self.style_reference_extractor: Optional[StyleReferenceExtractor] = None
         self.grid_generator = GridGenerator()
         self.smart_cropper = SmartCropper()
         self.upscaler = Upscaler()
         self.main_storyboard_bridge: Optional[MainStoryboardBridge] = None
+        self.advanced_storyboard_bridge: Optional[AdvancedStoryboardBridge] = None
         self.video_generator: Optional[Any] = None
         self.video_prompt_optimizer_llm: Optional[Any] = None
 
@@ -198,15 +205,23 @@ class SimpleVideoWorkflow:
         self,
         theme: str,
         prompt_enhancement: Optional[str] = None,
+        character_reference_input_path: Optional[str] = None,
+        style_board_image_path: Optional[str] = None,
         skip_upscaler: bool = False,
         use_simple_upscale: bool = True,
         use_character_reference: bool = True,
         script_source: str = "isolated",
+        advanced_script_engine_root: Optional[str] = None,
+        step12_trace_path: Optional[str] = None,
+        script_bundle_path: Optional[str] = None,
+        advanced_script_fallback: str = "isolated",
+        advanced_script_max_retries: int = 2,
         style: str = "",
         special_requests: str = "",
         generate_video: bool = True,
         video_duration: Optional[int] = None,
         total_duration: Optional[int] = None,
+        video_audio_override: Optional[bool] = None,
         optimize_video_prompts: bool = True,
         continuity_tags: bool = True,
     ) -> Dict[str, Any]:
@@ -218,12 +233,58 @@ class SimpleVideoWorkflow:
         if script_source == "main":
             # Backward compatibility: old "main" now maps to isolated implementation.
             script_source = "isolated"
-        if script_source not in {"isolated", "simple"}:
+        if script_source not in {"isolated", "simple", "advanced", "external_bundle"}:
             logger.warning("未知 script_source=%s，回退为 simple", script_source)
             script_source = "simple"
+        advanced_script_fallback = (advanced_script_fallback or "isolated").strip().lower()
+        if advanced_script_fallback not in {"isolated", "simple", "none"}:
+            logger.warning(
+                "未知 advanced_script_fallback=%s，回退为 isolated",
+                advanced_script_fallback,
+            )
+            advanced_script_fallback = "isolated"
 
-        effective_prompt_enhancement = self._compose_prompt_enhancement(prompt_enhancement)
+        staged_character_reference_input_path = self._stage_optional_input_image(
+            image_path=character_reference_input_path,
+            target_stem="character_reference_input",
+        )
+        staged_style_board_image_path = self._stage_optional_input_image(
+            image_path=style_board_image_path,
+            target_stem="style_board_input",
+        )
+
+        style_board_extracted_prompt: Optional[str] = None
+        style_board_prompt_path: Optional[str] = None
+        if staged_style_board_image_path:
+            try:
+                if self.style_reference_extractor is None:
+                    self.style_reference_extractor = StyleReferenceExtractor()
+                style_board_extracted_prompt = (
+                    self.style_reference_extractor.extract_style_prompt(
+                        staged_style_board_image_path
+                    )
+                )
+            except Exception as e:
+                logger.warning("风格板提取失败，将忽略该输入: %s", e)
+                style_board_extracted_prompt = None
+
+            if style_board_extracted_prompt:
+                style_prompt_file = self.run_dir / "style_board_prompt.txt"
+                with open(style_prompt_file, "w", encoding="utf-8") as f:
+                    f.write(style_board_extracted_prompt)
+                style_board_prompt_path = str(style_prompt_file)
+                logger.info("风格板提取完成，已注入生图提示词")
+
+        character_prompt_enhancement = self._compose_prompt_enhancement(
+            prompt_enhancement
+        )
+        storyboard_prompt_enhancement = self._compose_prompt_enhancement(
+            prompt_enhancement,
+            style_prompt=style_board_extracted_prompt,
+        )
         logger.info("生图质感增强策略: ultra realistic 常驻开启")
+        if style_board_extracted_prompt:
+            logger.info("风格板提取文本仅用于分镜生图，不参与角色参考图生成")
 
         total_steps = 6 if generate_video else 5
 
@@ -232,8 +293,22 @@ class SimpleVideoWorkflow:
             "run_dir": str(self.run_dir),
             "script_source": script_source,
             "continuity_tags": continuity_tags,
-            "image_prompt_enhancement": effective_prompt_enhancement,
+            "character_prompt_enhancement": character_prompt_enhancement,
+            "image_prompt_enhancement": storyboard_prompt_enhancement,
+            "input_character_reference_path": staged_character_reference_input_path,
+            "style_board_image_path": staged_style_board_image_path,
+            "style_board_extracted_prompt": style_board_extracted_prompt,
+            "style_board_prompt_path": style_board_prompt_path,
             "storyboard_script_path": None,
+            "script_bundle_path": None,
+            "step12_trace_path": None,
+            "advanced_trace_path": None,
+            "advanced_bridge_report_path": None,
+            "advanced_source_tmp_id": None,
+            "advanced_source_engine_root": advanced_script_engine_root,
+            "advanced_script_fallback": advanced_script_fallback,
+            "advanced_script_validation": None,
+            "advanced_script_error": None,
             "source_shot_count": 0,
             "character_reference_path": None,
             "descriptions": [],
@@ -243,6 +318,13 @@ class SimpleVideoWorkflow:
             "video_prompts": [],
             "video_prompts_path": None,
             "video_prompts_initial_path": None,
+            "video_generation_prompts": [],
+            "video_generation_prompts_path": None,
+            "video_generation_audio_enabled": False,
+            "video_audio_override": video_audio_override,
+            "audio_plan": [],
+            "audio_plan_path": None,
+            "subtitle_script_path": None,
             "shot_durations": [],
             "shot_durations_path": None,
             "shot_durations_used": {},
@@ -259,12 +341,17 @@ class SimpleVideoWorkflow:
         if use_character_reference:
             logger.info("\n[步骤1/%s] 生成主角参考图（单图多姿态）...", total_steps)
             reference_path = self.run_dir / "character_reference.png"
-            reference_image_path = self.character_reference_generator.generate(
-                theme=theme,
-                output_path=str(reference_path),
-                prompt_enhancement=effective_prompt_enhancement,
-                special_requests=special_requests,
-            )
+            try:
+                reference_image_path = self.character_reference_generator.generate(
+                    theme=theme,
+                    output_path=str(reference_path),
+                    prompt_enhancement=character_prompt_enhancement,
+                    special_requests=special_requests,
+                    reference_image_path=staged_character_reference_input_path,
+                )
+            except Exception as e:
+                logger.error("主角参考图生成或校验失败，流程终止: %s", e)
+                raise RuntimeError("步骤1主角参考图生成失败，已终止流程。") from e
             result["character_reference_path"] = reference_image_path
         else:
             logger.info("\n[步骤1/%s] 跳过主角参考图生成", total_steps)
@@ -299,6 +386,80 @@ class SimpleVideoWorkflow:
                     special_requests=special_requests,
                 )
                 result["script_source"] = "simple(fallback)"
+        elif script_source in {"advanced", "external_bundle"}:
+            try:
+                if self.advanced_storyboard_bridge is None:
+                    self.advanced_storyboard_bridge = AdvancedStoryboardBridge(
+                        output_dir=self.run_dir
+                    )
+                bridge_result = self.advanced_storyboard_bridge.generate(
+                    theme=theme,
+                    style=style,
+                    special_requests=special_requests,
+                    use_continuity_tags=continuity_tags,
+                    script_bundle_path=script_bundle_path if script_source == "external_bundle" else None,
+                    step12_trace_path=step12_trace_path,
+                    advanced_script_engine_root=advanced_script_engine_root,
+                    advanced_script_max_retries=advanced_script_max_retries,
+                )
+                frame_descriptions = bridge_result.frame_descriptions or bridge_result.descriptions
+                video_prompts = bridge_result.video_prompts
+                result["source_shot_count"] = bridge_result.source_shot_count
+                result["storyboard_script_path"] = bridge_result.bundle_path
+                result["script_bundle_path"] = bridge_result.bundle_path
+                result["step12_trace_path"] = bridge_result.trace_copy_path
+                result["advanced_trace_path"] = bridge_result.trace_copy_path
+                result["advanced_bridge_report_path"] = bridge_result.bridge_report_path
+                result["advanced_source_tmp_id"] = bridge_result.source_tmp_id
+                result["advanced_source_engine_root"] = bridge_result.source_engine_root
+                result["advanced_script_validation"] = bridge_result.validation
+                result["audio_plan"] = bridge_result.audio_plan or []
+                logger.info(
+                    "高级剧本桥接完成：源场景=%s，已映射为9镜头",
+                    bridge_result.source_shot_count,
+                )
+            except Exception as e:
+                result["advanced_script_error"] = str(e)
+                if advanced_script_fallback == "none":
+                    logger.error("高级剧本桥接失败，且已禁用回退: %s", e)
+                    raise
+
+                logger.warning("高级剧本桥接失败，回退 %s: %s", advanced_script_fallback, e)
+                if advanced_script_fallback == "isolated":
+                    try:
+                        if self.main_storyboard_bridge is None:
+                            self.main_storyboard_bridge = MainStoryboardBridge(use_crag=True)
+                        bridge_result = self.main_storyboard_bridge.generate(
+                            theme=theme,
+                            style=style,
+                            special_requests=special_requests,
+                            use_continuity_tags=continuity_tags,
+                        )
+                        frame_descriptions = (
+                            bridge_result.frame_descriptions or bridge_result.descriptions
+                        )
+                        video_prompts = bridge_result.video_prompts
+                        result["source_shot_count"] = bridge_result.source_shot_count
+                        script_path = self.run_dir / "main_storyboard.txt"
+                        with open(script_path, "w", encoding="utf-8") as f:
+                            f.write(bridge_result.raw_content or "")
+                        result["storyboard_script_path"] = str(script_path)
+                        result["script_source"] = "isolated(fallback_from_advanced)"
+                    except Exception as isolated_error:
+                        logger.warning("isolated 回退也失败，继续回退 simple: %s", isolated_error)
+                        frame_descriptions = self.description_generator.generate(theme=theme)
+                        video_prompts = self._build_video_prompts_from_frames(
+                            frame_descriptions=frame_descriptions,
+                            special_requests=special_requests,
+                        )
+                        result["script_source"] = "simple(fallback_from_advanced)"
+                else:
+                    frame_descriptions = self.description_generator.generate(theme=theme)
+                    video_prompts = self._build_video_prompts_from_frames(
+                        frame_descriptions=frame_descriptions,
+                        special_requests=special_requests,
+                    )
+                    result["script_source"] = "simple(fallback_from_advanced)"
         else:
             frame_descriptions = self.description_generator.generate(theme=theme)
             video_prompts = self._build_video_prompts_from_frames(
@@ -318,6 +479,13 @@ class SimpleVideoWorkflow:
         if normalized_frame_descriptions != frame_descriptions:
             logger.info("连续性标签已本地归一化：连续镜头将继承上一镜头的场景ID")
         frame_descriptions = normalized_frame_descriptions
+
+        if result.get("script_source") in {"advanced", "external_bundle"}:
+            video_prompts = self._build_video_prompts_from_frames(
+                frame_descriptions=frame_descriptions,
+                special_requests=special_requests,
+            )
+            logger.info("视频阶段已切回纯视觉提示词：忽略高级 step 生成的视频指导信息")
 
         # Ensure both tracks are available and aligned.
         if not frame_descriptions:
@@ -374,6 +542,16 @@ class SimpleVideoWorkflow:
         result["video_prompts_path"] = str(video_prompt_initial_path)
         result["descriptions_path"] = str(legacy_desc_path)
 
+        if result.get("audio_plan"):
+            audio_plan_path = self.run_dir / "audio_plan.json"
+            subtitle_script_path = self.run_dir / "subtitle_script.txt"
+            with open(audio_plan_path, "w", encoding="utf-8") as f:
+                json.dump(result["audio_plan"], f, ensure_ascii=False, indent=2)
+            with open(subtitle_script_path, "w", encoding="utf-8") as f:
+                f.write(self._render_subtitle_script(result["audio_plan"]))
+            result["audio_plan_path"] = str(audio_plan_path)
+            result["subtitle_script_path"] = str(subtitle_script_path)
+
         # Step 3: generate collage grid
         logger.info("\n[步骤3/%s] 生成图格（基于主角参考图）...", total_steps)
         grid_path = self.run_dir / "grid.png"
@@ -386,7 +564,7 @@ class SimpleVideoWorkflow:
             self.grid_generator.generate(
                 script_data={"shots": frame_descriptions},
                 output_path=str(grid_path),
-                prompt_enhancement=effective_prompt_enhancement,
+                prompt_enhancement=storyboard_prompt_enhancement,
                 reference_image_path=reference_image_path,
                 add_shot_labels=False,
                 labeled_output_path=str(grid_labeled_path),
@@ -428,8 +606,6 @@ class SimpleVideoWorkflow:
             result["upscaled_paths"] = upscaled_paths
             logger.info("高清化完成，共 %s 个文件", len(upscaled_paths))
         else:
-            import shutil
-
             frames_dir = self.run_dir / "frames"
             frames_dir.mkdir(parents=True, exist_ok=True)
             for label, path in cropped_paths.items():
@@ -459,13 +635,41 @@ class SimpleVideoWorkflow:
         # Step 6: optional video generation from start frames + storyboard text.
         if generate_video:
             logger.info("\n[步骤6/%s] 生成视频（首帧模式，分镜文本直喂）...", total_steps)
-            if self.video_generator is None:
-                from .video_generator import SimpleShotVideoGenerator
+            from .video_generator import SimpleShotVideoGenerator
 
-                self.video_generator = SimpleShotVideoGenerator()
+            self.video_generator = SimpleShotVideoGenerator(
+                audio_generation_override=video_audio_override,
+            )
 
             frame_paths_for_video = result["upscaled_paths"] or cropped_paths
             videos_dir = self.run_dir / "videos"
+            audio_enabled = bool(self.video_generator.is_audio_generation_enabled())
+            if result.get("audio_plan") and audio_enabled:
+                logger.info("视频阶段启用 Step14 音频规划：按镜头决定对白/旁白/静音")
+            elif result.get("audio_plan") and not audio_enabled:
+                logger.info("检测到 Step14 音频规划，但当前视频模型音频关闭：仅使用纯视觉提示词")
+            else:
+                logger.info("视频阶段使用纯视觉提示词")
+            video_generation_prompts = compose_video_generation_prompts(
+                video_prompts,
+                result.get("audio_plan"),
+                enable_audio=audio_enabled,
+                shot_labels=labels,
+            )
+            result["video_generation_audio_enabled"] = audio_enabled
+            result["video_generation_prompts"] = video_generation_prompts
+
+            video_generation_prompt_path = self.run_dir / "video_generation_prompts.txt"
+            with open(video_generation_prompt_path, "w", encoding="utf-8") as f:
+                for i, label in enumerate(labels):
+                    value = (
+                        video_generation_prompts[i]
+                        if i < len(video_generation_prompts)
+                        else "等待生成..."
+                    )
+                    f.write(f"{label}: {value}\n")
+            result["video_generation_prompts_path"] = str(video_generation_prompt_path)
+
             shot_durations = self._build_shot_durations(
                 frame_descriptions=frame_descriptions,
                 video_prompts=duration_seed_prompts,
@@ -501,7 +705,7 @@ class SimpleVideoWorkflow:
 
             video_result = self.video_generator.generate(
                 frame_paths=frame_paths_for_video,
-                shot_prompts=video_prompts,
+                shot_prompts=video_generation_prompts or video_prompts,
                 output_dir=str(videos_dir / "individual"),
                 final_output_path=str(videos_dir / "final_video.mp4"),
                 duration=shot_durations[0] if shot_durations else self.DEFAULT_SHOT_DURATION,
@@ -536,19 +740,31 @@ class SimpleVideoWorkflow:
             f"{'开启' if result.get('continuity_tags', True) else '关闭'}"
         )
         print("  - 生图质感增强: ultra realistic（默认常驻）")
-        print(f"  - 剧本原文文件: {result.get('storyboard_script_path', 'N/A')}")
-        print(f"  - 主角参考图: {result.get('character_reference_path', 'N/A')}")
-        print(f"  - 九宫格描述: {result.get('frame_descriptions_path', 'N/A')}")
-        print(f"  - 视频初始提示词: {result.get('video_prompts_initial_path', 'N/A')}")
-        print(f"  - 视频提示词: {result.get('video_prompts_path', 'N/A')}")
-        print(f"  - 镜头时长: {result.get('shot_durations_path', 'N/A')}")
-        print(f"  - 兼容描述文件: {result.get('descriptions_path', 'N/A')}")
-        print(f"  - 图格图片: {result.get('grid_path', 'N/A')}")
-        print(f"  - 图格预览(带编号): {result.get('grid_labeled_path', 'N/A')}")
+        print(f"  - 输入角色参考图: {result.get('input_character_reference_path') or '未提供'}")
+        print(f"  - 输入风格板图: {result.get('style_board_image_path') or '未提供'}")
+        print(f"  - 风格提取文本: {result.get('style_board_prompt_path') or '未生成'}")
+        print("  - 风格板作用域: 仅分镜生图，不参与角色参考图生成")
+        print(f"  - 剧本原文文件: {result.get('storyboard_script_path') or 'N/A'}")
+        print(f"  - 高级 trace: {result.get('advanced_trace_path') or result.get('step12_trace_path') or 'N/A'}")
+        print(f"  - 主角参考图: {result.get('character_reference_path') or 'N/A'}")
+        print(f"  - 九宫格描述: {result.get('frame_descriptions_path') or 'N/A'}")
+        print(f"  - 视频初始提示词: {result.get('video_prompts_initial_path') or 'N/A'}")
+        print(f"  - 视频提示词: {result.get('video_prompts_path') or 'N/A'}")
+        print(f"  - 实际视频提示词: {result.get('video_generation_prompts_path') or 'N/A'}")
+        print(
+            "  - 视频音频策略: "
+            f"{'沿用配置' if result.get('video_audio_override') is None else ('强制开启' if result.get('video_audio_override') else '强制关闭')}"
+        )
+        print(f"  - 音频计划: {result.get('audio_plan_path') or 'N/A'}")
+        print(f"  - 字幕脚本: {result.get('subtitle_script_path') or 'N/A'}")
+        print(f"  - 镜头时长: {result.get('shot_durations_path') or 'N/A'}")
+        print(f"  - 兼容描述文件: {result.get('descriptions_path') or 'N/A'}")
+        print(f"  - 图格图片: {result.get('grid_path') or 'N/A'}")
+        print(f"  - 图格预览(带编号): {result.get('grid_labeled_path') or 'N/A'}")
         print(f"  - 裁剪帧数: {len(result.get('cropped_paths', {}))}")
         print(f"  - 高清帧数: {len(result.get('upscaled_paths', {}))}")
         print(f"  - 视频片段数: {len(result.get('individual_videos', {}))}")
-        print(f"  - 成片视频: {result.get('final_video_path', 'N/A')}")
+        print(f"  - 成片视频: {result.get('final_video_path') or 'N/A'}")
         print("\n高清帧列表:")
         for label, path in sorted(result.get('upscaled_paths', {}).items()):
             print(f"  - {label}: {path}")
@@ -832,11 +1048,14 @@ class SimpleVideoWorkflow:
         for desc in frame_descriptions:
             text = SimpleVideoWorkflow._strip_continuity_tags(desc or "")
             if not text:
-                text = "主体在场景中的当前状态"
+                text = "the subject in the current scene state"
+            motion_line = SimpleVideoWorkflow._compose_camera_motion_guidance(text)
             prompt = (
-                f"该镜头拍摄{text}，主体动作自然连贯，镜头轻微移动并跟随主体，"
-                "节奏清晰且稳定，保持人物、服装与关键道具连续，不引入画面外的新关键元素，"
-                "整体保持写实电影实拍质感，避免动漫或卡通化表现。"
+                f"This shot shows {text}. "
+                f"{motion_line} "
+                "Keep character identity, wardrobe, and key props continuous. "
+                "Do not introduce important new elements outside the established frame. "
+                "Keep a photorealistic live-action cinematic look; avoid anime, cartoon, or illustration aesthetics."
             )
             prompts.append(
                 SimpleVideoWorkflow._normalize_video_prompt_line(
@@ -878,17 +1097,22 @@ class SimpleVideoWorkflow:
         optimized: list[str] = []
 
         system_message = (
-            "你是视频提示词优化器。"
-            "请根据首帧图像和现有提示词，输出更贴合画面的单镜头视频提示词。"
-            "风格必须是写实电影实拍，禁止动漫/卡通/插画化表达。"
-            "只输出一行最终提示词，不要解释。"
+            "You are a single-shot video prompt optimizer. "
+            "Given the first frame image and the current prompt, rewrite one better prompt that matches the frame precisely. "
+            "Keep the style photorealistic live-action cinema. "
+            "Do not force dramatic camera moves when the subject is mostly static. "
+            "Output exactly one final English line and nothing else."
         )
 
         for idx, (label, frame_path) in enumerate(ordered_items):
             base_prompt = (
                 base_video_prompts[idx]
                 if idx < len(base_video_prompts)
-                else (base_video_prompts[-1] if base_video_prompts else "主体自然动作，镜头轻微推进。")
+                else (
+                    base_video_prompts[-1]
+                    if base_video_prompts
+                    else "The subject performs a natural action. Keep the camera restrained and motivated."
+                )
             )
             frame_desc = (
                 frame_descriptions[idx]
@@ -902,18 +1126,19 @@ class SimpleVideoWorkflow:
                 continue
 
             user_prompt = (
-                f"镜头编号: {label}\n"
-                f"静态画面描述: {frame_desc}\n"
-                f"当前视频提示词: {base_prompt}\n"
-                f"特殊要求: {special_requests or '无'}\n\n"
-                "请输出优化后的视频提示词，要求：\n"
-                "1) 与图片中的人物、服装、道具、场景一致\n"
-                "2) 明确动作、运镜、节奏\n"
-                "3) 不引入画面中没有的关键元素\n"
-                "4) 使用自然语言描述“该镜头在拍什么”\n"
-                "5) 必须以“该镜头拍摄”开头\n"
-                "6) 明确写实电影实拍风格，避免动漫/卡通/插画化\n"
-                "7) 仅输出一行中文提示词"
+                f"Shot label: {label}\n"
+                f"Frame description: {frame_desc}\n"
+                f"Current video prompt: {base_prompt}\n"
+                f"Special requests: {special_requests or 'None'}\n\n"
+                "Rewrite the prompt with these rules:\n"
+                "1) Match the person, wardrobe, props, and setting visible in the image\n"
+                "2) State action, camera treatment, and rhythm clearly\n"
+                "3) Do not invent important elements not visible or implied\n"
+                "4) Use natural English describing what the shot shows\n"
+                "5) Start with 'This shot shows'\n"
+                "6) Keep the style photorealistic live-action cinema\n"
+                "7) If the subject is mostly static, keep the camera locked-off or nearly static unless a subtle push-in is clearly motivated\n"
+                "8) Output exactly one English line"
             )
 
             try:
@@ -1032,6 +1257,7 @@ class SimpleVideoWorkflow:
         cleaned = re.sub(r"^【场景:[^】]+】\s*", "", cleaned)
         cleaned = re.sub(r"^【承接:(?:连续|切场)】\s*", "", cleaned)
         cleaned = re.sub(r"^【连锚:[^】]+】\s*", "", cleaned)
+        cleaned = re.sub(r"^【空锚:[^】]+】\s*", "", cleaned)
         return cleaned.strip()
 
     @staticmethod
@@ -1051,6 +1277,13 @@ class SimpleVideoWorkflow:
                 continue
             if "实拍写实：" in text and "【场景:" not in text:
                 continue
+            # Handle polluted fallback lines such as: 1: "....",
+            text = re.sub(r"^\d{1,2}\s*[:：]\s*", "", text)
+            text = re.sub(r"^[`'\"\u201c\u201d]+", "", text)
+            text = re.sub(r"[`'\"\u201c\u201d]+\s*,?\s*$", "", text)
+            text = re.sub(r"\s*,\s*$", "", text).strip()
+            if not text:
+                continue
             cleaned.append(text)
         return cleaned
 
@@ -1059,10 +1292,10 @@ class SimpleVideoWorkflow:
         """Normalize tag semantics locally to reduce continuity drift."""
         normalized: List[str] = []
         prev_scene_id: Optional[str] = None
-        scene_distance_map: Dict[str, str] = {}
-        scene_direction_map: Dict[str, str] = {}
-        scene_target_map: Dict[str, str] = {}
-        scene_hand_map: Dict[str, str] = {}
+        scene_body_facing_map: Dict[str, str] = {}
+        scene_gaze_target_map: Dict[str, str] = {}
+        scene_screen_direction_map: Dict[str, str] = {}
+        scene_relation_map: Dict[str, str] = {}
         tag_pattern = re.compile(
             r"^\s*【场景:([^】]+)】\s*【承接:(连续|切场)】\s*(.*)$"
         )
@@ -1093,22 +1326,22 @@ class SimpleVideoWorkflow:
 
             (
                 body,
-                distance,
-                direction,
-                target,
-                hand_role,
+                body_facing,
+                gaze_target,
+                screen_direction,
+                key_relation,
             ) = SimpleVideoWorkflow._inject_continuity_anchor(
                 body=body,
                 continuity=continuity,
-                prev_distance=scene_distance_map.get(scene_id),
-                prev_direction=scene_direction_map.get(scene_id),
-                prev_target=scene_target_map.get(scene_id),
-                prev_hand_role=scene_hand_map.get(scene_id),
+                prev_body_facing=scene_body_facing_map.get(scene_id),
+                prev_gaze_target=scene_gaze_target_map.get(scene_id),
+                prev_screen_direction=scene_screen_direction_map.get(scene_id),
+                prev_key_relation=scene_relation_map.get(scene_id),
             )
-            scene_distance_map[scene_id] = distance
-            scene_direction_map[scene_id] = direction
-            scene_target_map[scene_id] = target
-            scene_hand_map[scene_id] = hand_role
+            scene_body_facing_map[scene_id] = body_facing
+            scene_gaze_target_map[scene_id] = gaze_target
+            scene_screen_direction_map[scene_id] = screen_direction
+            scene_relation_map[scene_id] = key_relation
 
             rebuilt = f"【场景:{scene_id}】【承接:{continuity}】"
             if body:
@@ -1123,45 +1356,89 @@ class SimpleVideoWorkflow:
         cls,
         body: str,
         continuity: str,
-        prev_distance: Optional[str],
-        prev_direction: Optional[str],
-        prev_target: Optional[str],
-        prev_hand_role: Optional[str],
+        prev_body_facing: Optional[str],
+        prev_gaze_target: Optional[str],
+        prev_screen_direction: Optional[str],
+        prev_key_relation: Optional[str],
     ) -> Tuple[str, str, str, str, str]:
         text = (body or "").strip()
         if not text:
             text = "主体在当前场景中的状态"
 
-        distance = cls._infer_distance_anchor(text=text, continuity=continuity, previous=prev_distance)
-        direction = cls._infer_direction_anchor(text=text, previous=prev_direction)
-        target = cls._infer_target_anchor(text=text, previous=prev_target)
-        hand_role = cls._infer_hand_anchor(text=text, previous=prev_hand_role)
+        body_facing = cls._infer_body_facing_anchor(
+            text=text,
+            previous=prev_body_facing,
+        )
+        gaze_target = cls._infer_gaze_target_anchor(
+            text=text,
+            previous=prev_gaze_target,
+            fallback_facing=body_facing,
+        )
+        screen_direction = cls._infer_screen_direction_anchor(
+            text=text,
+            previous=prev_screen_direction,
+        )
+        key_relation = cls._infer_key_relation_anchor(
+            text=text,
+            previous=prev_key_relation,
+        )
 
         if continuity != "连续":
-            return text, distance, direction, target, hand_role
+            return text, body_facing, gaze_target, screen_direction, key_relation
         if cls.CONTINUITY_ANCHOR_PREFIX in text:
-            return text, distance, direction, target, hand_role
+            return text, body_facing, gaze_target, screen_direction, key_relation
 
-        anchor = f"【连锚:目={target}|距={distance}|向={direction}|手={hand_role}】"
-        return f"{anchor}{text}", distance, direction, target, hand_role
-
-    @staticmethod
-    def _infer_distance_anchor(text: str, continuity: str, previous: Optional[str]) -> str:
-        near_keywords = ("特写", "近景", "门把", "指尖", "脸部", "面部", "眼神")
-        mid_keywords = ("中景", "半身", "胸像", "侧面中景")
-        far_keywords = ("远景", "全景", "街道", "人行道", "外景", "楼前", "广场")
-        if any(kw in text for kw in near_keywords):
-            return "近"
-        if any(kw in text for kw in mid_keywords):
-            return "中"
-        if any(kw in text for kw in far_keywords):
-            return "远"
-        if continuity != "连续" or not previous:
-            return "远"
-        return {"远": "中", "中": "近", "近": "近"}.get(previous, "中")
+        anchor = (
+            f"【连锚:身={body_facing}|视={gaze_target}|"
+            f"屏={screen_direction}|物={key_relation}】"
+        )
+        return f"{anchor}{text}", body_facing, gaze_target, screen_direction, key_relation
 
     @staticmethod
-    def _infer_direction_anchor(text: str, previous: Optional[str]) -> str:
+    def _sanitize_anchor_value(value: str, max_len: int = 14) -> str:
+        cleaned = (value or "").strip()
+        cleaned = re.sub(r"^[：:;；，,\s]+", "", cleaned)
+        cleaned = re.sub(r"[：:;；，,\s]+$", "", cleaned)
+        cleaned = cleaned.replace("|", "/")
+        cleaned = re.sub(r"[`'\"\u201c\u201d]+", "", cleaned)
+        cleaned = cleaned.strip()
+        if not cleaned:
+            return "沿用"
+        if len(cleaned) > max_len:
+            cleaned = cleaned[:max_len]
+        return cleaned
+
+    @staticmethod
+    def _infer_body_facing_anchor(text: str, previous: Optional[str]) -> str:
+        cleaned = (text or "").strip()
+        structured = re.search(r"朝向[:：]\s*([^；。,\n]{1,18})", cleaned)
+        if structured:
+            return SimpleVideoWorkflow._sanitize_anchor_value(structured.group(1), max_len=18)
+
+        match = re.search(r"(?:面向|朝向|背对|侧对|转向)([^，。；,\n]{1,14})", cleaned)
+        if match:
+            return SimpleVideoWorkflow._sanitize_anchor_value(match.group(1))
+        return previous or "沿用"
+
+    @staticmethod
+    def _infer_gaze_target_anchor(
+        text: str,
+        previous: Optional[str],
+        fallback_facing: Optional[str],
+    ) -> str:
+        cleaned = (text or "").strip()
+        structured = re.search(r"情绪[:：]\s*([^；。,\n]{1,16})", cleaned)
+        match = re.search(r"(?:看向|望向|注视|盯着|目光落在)([^，。；,\n]{1,14})", cleaned)
+        if match:
+            return SimpleVideoWorkflow._sanitize_anchor_value(match.group(1))
+        if structured and any(kw in structured.group(1) for kw in ("望", "看")):
+            return SimpleVideoWorkflow._sanitize_anchor_value(structured.group(1))
+        if fallback_facing and fallback_facing != "沿用":
+            return SimpleVideoWorkflow._sanitize_anchor_value(fallback_facing)
+        return previous or "沿用"
+
+    @staticmethod
+    def _infer_screen_direction_anchor(text: str, previous: Optional[str]) -> str:
         low = (text or "").lower()
         if any(kw in text for kw in ("向右", "往右", "朝右", "右移")) or "rightward" in low:
             return "L->R"
@@ -1170,51 +1447,24 @@ class SimpleVideoWorkflow:
         return previous or "沿用"
 
     @staticmethod
-    def _infer_hand_anchor(text: str, previous: Optional[str]) -> str:
-        has_left = "左手" in text
-        has_right = "右手" in text
-        if has_left and has_right:
-            return "双手"
-        if has_left:
-            return "左"
-        if has_right:
-            return "右"
-        return previous or "沿用"
-
-    @staticmethod
-    def _infer_target_anchor(text: str, previous: Optional[str]) -> str:
+    def _infer_key_relation_anchor(text: str, previous: Optional[str]) -> str:
         cleaned = (text or "").strip()
-        structured_location = re.search(r"地点[:：]\s*([^；。，,]{1,12})", cleaned)
-        structured_action = re.search(r"动作[:：]\s*([^；。]{1,20})", cleaned)
-        action_text = (structured_action.group(1).strip() if structured_action else cleaned)
-        target_patterns = (
-            r"(?:走向|走到|来到|接近|靠近|朝向|面向|看向|望向|伸手去|触碰|推开|拉开|打开)([^，。；,]{1,10})",
-            r"(?:在|到)([^，。；,]{1,10})(?:前|旁|边|处)",
-        )
-        stop_words = {"他", "她", "主角", "人物", "镜头", "观众", "舞台", "场景"}
+        structured_prop = re.search(r"道具[:：]\s*([^；。,\n]{1,28})", cleaned)
+        source = structured_prop.group(1).strip() if structured_prop else cleaned
 
-        for pattern in target_patterns:
-            match = re.search(pattern, action_text)
+        relation_patterns = (
+            r"(?:在|位于|处于)([^；。,\n]{1,16}(?:前|后|左侧|右侧|旁|边|对面|内侧|外侧))",
+            r"([^；。,\n]{1,12})(?:在)(?:他|她|主角|主体)?(?:身)?([^；。,\n]{1,8})",
+            r"(?:朝向|面向)([^；。,\n]{1,14})",
+        )
+        for pattern in relation_patterns:
+            match = re.search(pattern, source)
             if not match:
                 continue
-            target = (match.group(1) or "").strip(" ，。；,")
-            target = re.sub(r"^[：:;；，,\s]+", "", target)
-            target = re.sub(r"^(?:一个|一位|一扇|一座|一架|那|这|该)", "", target)
-            if target.startswith(("面向", "朝向", "向")):
-                continue
-            if not target:
-                continue
-            if target in stop_words:
-                continue
-            if len(target) > 10:
-                continue
-            return target
-
-        if structured_location:
-            location = structured_location.group(1).strip(" ：:；;，,")
-            if location and len(location) <= 10:
-                return location
-
+            candidate = "".join(x for x in match.groups() if x) if match.groups() else match.group(0)
+            candidate = SimpleVideoWorkflow._sanitize_anchor_value(candidate, max_len=16)
+            if candidate and candidate != "沿用":
+                return candidate
         return previous or "沿用"
 
     @staticmethod
@@ -1238,31 +1488,98 @@ class SimpleVideoWorkflow:
             out.append(last)
         return out
 
+    @staticmethod
+    def _render_subtitle_script(audio_plan: List[Dict[str, Any]]) -> str:
+        lines: List[str] = []
+        for item in audio_plan or []:
+            shot_id = str(item.get("shot_id") or "").strip()
+            audio_mode = str(item.get("audio_mode") or "ambient_only").strip()
+            speaker = str(item.get("speaker") or "").strip()
+            subtitle_text = str(item.get("subtitle_text") or "").strip()
+            ambient_focus = str(item.get("ambient_focus") or "").strip()
+
+            prefix = f"{shot_id}\t[{audio_mode}]"
+            if subtitle_text:
+                if speaker:
+                    lines.append(f"{prefix} {speaker}: {subtitle_text}")
+                else:
+                    lines.append(f"{prefix} {subtitle_text}")
+            elif ambient_focus:
+                lines.append(f"{prefix} {ambient_focus}")
+            else:
+                lines.append(prefix)
+        return "\n".join(lines)
+
+    def _stage_optional_input_image(
+        self,
+        image_path: Optional[str],
+        target_stem: str,
+    ) -> Optional[str]:
+        """Copy an optional user-provided image into the current run directory."""
+        if not image_path:
+            return None
+
+        source_path = Path(image_path).expanduser()
+        if not source_path.is_file():
+            raise FileNotFoundError(f"输入文件不存在: {image_path}")
+
+        suffix = source_path.suffix or ".png"
+        target_path = self.run_dir / f"{target_stem}{suffix}"
+
+        if source_path.resolve() != target_path.resolve():
+            shutil.copy2(source_path, target_path)
+        else:
+            target_path = source_path
+
+        return str(target_path)
+
     @classmethod
-    def _compose_prompt_enhancement(cls, user_prompt: Optional[str]) -> str:
+    def _compose_prompt_enhancement(
+        cls,
+        user_prompt: Optional[str],
+        style_prompt: Optional[str] = None,
+    ) -> str:
         """Compose default ultra-realistic baseline with optional user enhancement."""
         base = cls.DEFAULT_ULTRA_REALISTIC_ENHANCEMENT
+        style_text = (style_prompt or "").strip()
         user_text = (user_prompt or "").strip()
-        if not user_text:
-            return base
-        if base.lower() in user_text.lower():
-            return user_text
-        return f"{base}\n{user_text}"
+        parts: List[str] = [base]
+
+        if user_text:
+            if base.lower() in user_text.lower():
+                parts = [user_text]
+            else:
+                parts.append(user_text)
+
+        if style_text:
+            parts.append(
+                f"Style reference extracted from provided style board: {style_text}"
+            )
+
+        return "\n".join(parts)
 
 
 def run_workflow(
     theme: str,
     output_dir: Optional[str] = None,
     prompt_enhancement: Optional[str] = None,
+    character_reference_input_path: Optional[str] = None,
+    style_board_image_path: Optional[str] = None,
     skip_upscaler: bool = False,
     use_simple_upscale: bool = True,
     use_character_reference: bool = True,
     script_source: str = "isolated",
+    advanced_script_engine_root: Optional[str] = None,
+    step12_trace_path: Optional[str] = None,
+    script_bundle_path: Optional[str] = None,
+    advanced_script_fallback: str = "isolated",
+    advanced_script_max_retries: int = 2,
     style: str = "",
     special_requests: str = "",
     generate_video: bool = True,
     video_duration: Optional[int] = None,
     total_duration: Optional[int] = None,
+    video_audio_override: Optional[bool] = None,
     optimize_video_prompts: bool = True,
     continuity_tags: bool = True,
 ) -> Dict[str, Any]:
@@ -1270,15 +1587,23 @@ def run_workflow(
     return workflow.run(
         theme=theme,
         prompt_enhancement=prompt_enhancement,
+        character_reference_input_path=character_reference_input_path,
+        style_board_image_path=style_board_image_path,
         skip_upscaler=skip_upscaler,
         use_simple_upscale=use_simple_upscale,
         use_character_reference=use_character_reference,
         script_source=script_source,
+        advanced_script_engine_root=advanced_script_engine_root,
+        step12_trace_path=step12_trace_path,
+        script_bundle_path=script_bundle_path,
+        advanced_script_fallback=advanced_script_fallback,
+        advanced_script_max_retries=advanced_script_max_retries,
         style=style,
         special_requests=special_requests,
         generate_video=generate_video,
         video_duration=video_duration,
         total_duration=total_duration,
+        video_audio_override=video_audio_override,
         optimize_video_prompts=optimize_video_prompts,
         continuity_tags=continuity_tags,
     )

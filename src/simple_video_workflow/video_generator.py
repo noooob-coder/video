@@ -20,13 +20,27 @@ class SimpleShotVideoGenerator:
     MAX_DURATION = 12
     DEFAULT_DURATION = 6
 
-    def __init__(self, config_path: Optional[str] = None):
-        self._video_api = VideoGeneratorAPI(config_path=config_path)
+    def __init__(
+        self,
+        config_path: Optional[str] = None,
+        audio_generation_override: Optional[bool] = None,
+    ):
+        self._video_api = VideoGeneratorAPI(
+            config_path=config_path,
+            audio_generation_override=audio_generation_override,
+        )
         try:
             self._video_merger = VideoMerger()
         except Exception:
             self._video_merger = None
             logger.warning("VideoMerger 不可用，将在需要时尝试 ffmpeg 合并")
+
+    def is_audio_generation_enabled(self) -> bool:
+        """Return whether the underlying video provider is configured to generate audio."""
+        try:
+            return bool(getattr(self._video_api, "video_config", {}).get("generate_audio", False))
+        except Exception:
+            return False
 
     def generate(
         self,
@@ -111,6 +125,44 @@ class SimpleShotVideoGenerator:
             "final_video_path": final_video_path,
             "shot_durations": used_durations,
         }
+
+    def generate_single_shot(
+        self,
+        shot_label: str,
+        frame_path: str,
+        prompt: str,
+        output_dir: str,
+        duration: int = DEFAULT_DURATION,
+    ) -> Optional[str]:
+        """Generate one shot video from one frame."""
+        normalized_label = str(shot_label)
+        frame_file = Path(frame_path)
+        if not frame_file.exists():
+            logger.warning("跳过视频生成：首帧文件不存在 %s", frame_file)
+            return None
+
+        normalized_duration = self._normalize_duration(duration, source="duration")
+        output_base = Path(output_dir)
+        output_base.mkdir(parents=True, exist_ok=True)
+        shot_video_path = output_base / f"shot_{self._safe_label(normalized_label)}.mp4"
+
+        generated = self._video_api.generate_from_image(
+            image_path=str(frame_file),
+            prompt=prompt or "Cinematic natural motion.",
+            output_path=str(shot_video_path),
+            duration=normalized_duration,
+        )
+        if generated and Path(generated).exists():
+            return str(generated)
+        return str(shot_video_path) if shot_video_path.exists() else None
+
+    def merge_existing_videos(
+        self,
+        video_paths: Dict[str, str],
+        output_path: str,
+    ) -> Optional[str]:
+        """Merge existing shot videos without regenerating them."""
+        return self._merge_videos(video_paths, output_path)
 
     @classmethod
     def _normalize_duration(cls, duration: int, source: str) -> int:

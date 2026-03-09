@@ -1,114 +1,269 @@
-# 简化工作流文档（简明版）
+# 简化工作流说明
 
-## 1. 目标
-用最少步骤完成：主题输入 -> 九宫格关键帧 -> 每帧视频 -> 合并成片。
+## 1. 概览
 
-风格基线：全流程默认写实电影实拍（非动漫、非卡通、非插画）。
+当前主线是 `Simple Workflow`：
 
-## 2. 输入参数
-- `theme`: 主题（必填）
-- `script_source`: `isolated` 或 `simple`（默认 `isolated`）
-- `upscale_mode`: `local` / `api` / `skip`（默认 `local`）
-- `special_requests`: 特殊要求（可选）
-- `with_video`: 默认开启；可用 `--no-video` 关闭
-- `optimize_video_prompts`: 默认开启；可用 `--no-optimize-video-prompts` 关闭
-- `continuity_tags`: 默认开启；可用 `--no-continuity-tags` 关闭（用于快速回退无标签模式）
-- `video_duration`: 固定单镜头时长（可选，整数 4-12）；不传则按镜头内容自动分配时长
-- `style`: 可选风格文本；若包含动漫/卡通倾向词，系统会提示并强制保持写实基线
-- `prompt_enhancement`: 可选追加增强词；系统默认已常驻 ultra realistic 基线，该参数会在基线上叠加
+- 输入主题，生成角色参考图、九宫格分镜、裁剪帧，以及可选视频。
+- 主入口是 `main.py`，它会转发到 `simple_workflow_main.py`。
+- 单镜头修改走独立返工入口 `revise_shot_main.py`，不和主工作流混用。
 
-## 3. 双脚本分离（核心）
-简化工作流使用两套文本，不再共用同一份：
+默认风格基线：
 
-- `frame_descriptions`（F1-F9）
-- 用途：九宫格生图（静态画面描述）
-- 输出文件：`frame_descriptions.txt`
+- 写实电影实拍
+- 非动漫、非卡通、非插画
+- ultra realistic 质感增强默认常驻
 
-- `video_prompts`（V1-V9）
-- 用途：逐帧生成视频（动作/运镜描述）
-- 输出文件：`video_prompts_initial.txt`（优化前）与 `video_prompts.txt`（优化后）
-- 文本风格：自然语言描述“该镜头在拍什么”（默认以“该镜头拍摄...”开头）
+## 2. CLI 入口
 
-解析稳健性策略（isolated 模式）：
-- 优先要求模型输出结构化 JSON：`synopsis` + `frame_script[9]` + `video_script[9]`
-- 本地解析优先按 JSON 提取；失败才回退到文本分段解析
-- 生图前执行本地门禁：过滤梗概/视频污染行，并将 `frame_descriptions` 本地截断/补齐到 9 条（不额外调用模型）
+### 主工作流
 
-### FRAME_SCRIPT 最小连续标签（可选但推荐）
-- 每条 F 行可在开头添加：
-- `【场景:Sx】`：同一场景组标识（如 `S1/S2`）
-- `【承接:连续】`：延续上一镜头的朝向、主道具相对位置、主光方向
-- `【承接:切场】`：切场，允许重置构图和朝向关系
-- 这些标签是控制信息，不应渲染到画面中
-- 开关方式：
-- 开启（默认）：`--continuity-tags`
-- 关闭：`--no-continuity-tags`
+```bash
+python main.py "一个钢琴家去剧院表演并且获得观众的掌声"
+python simple_workflow_main.py "一个钢琴家去剧院表演并且获得观众的掌声"
+```
 
-兼容保留：
-- `descriptions.txt` 仍会输出，内容等于 `frame_descriptions`。
+### 单镜头返工
 
-## 4. 视频时长策略
-- 自动模式（默认）：不传 `--video-duration`，系统根据每个镜头内容自动分配时长。
-- 固定模式：传 `--video-duration N`，每个镜头都用同一时长 `N`。
-- 参数约束：`N` 必须是 `[4,12]` 范围内的整数。
-- 输出文件：`shot_durations.txt`（每个镜头实际使用时长）。
+```bash
+python revise_shot_main.py --run-dir "outputs\simple_workflow\20260309_103711" --shot 4 --edit "他应该面向观众席，而且观众席要有人"
+```
+
+## 3. 主工作流参数
+
+核心参数：
+
+- `theme`：主题，必填
+- `prompt_enhancement`：可选追加增强词
+- `--script-source {isolated,simple,main}`：分镜来源，默认 `isolated`
+- `--special-requests` / `-r`：额外要求
+- `--upscale-mode {local,api,skip}`：高清化模式
+- `--with-video` / `--no-video`：是否生成视频
+- `--video-duration`：固定单镜头时长，范围 `4-12`
+- `--total-duration`：总时长预算
+- `--optimize-video-prompts` / `--no-optimize-video-prompts`：是否基于首帧优化视频提示词
+- `--continuity-tags` / `--no-continuity-tags`：是否启用连续性标签
+
+## 4. 可选参考图输入
+
+### 角色参考图
+
+```bash
+python main.py "主题" --character-reference-image "C:\path\hero.jpg"
+```
+
+说明：
+
+- `--character-reference-image` 是可选参数
+- 输入的是角色参考图文件路径
+- 作用在 `character_reference` 步骤，用于锁定人物身份、脸型、发型、体型、服装线索
+- 不传时，角色参考图按原逻辑自动生成
+
+### 风格板 / 情绪板
+
+```bash
+python main.py "主题" --style-board-image "C:\path\moodboard.jpg"
+```
+
+说明：
+
+- `--style-board-image` 是可选参数
+- 输入的是风格板或情绪板图片路径
+- 系统会先用视觉模型提取风格文字，再把这段文字加入分镜生图提示词
+- 风格板图片本身不会直接作为分镜生图的图片输入
+
+### 两者同时传入
+
+```bash
+python main.py "主题" --character-reference-image "C:\path\hero.jpg" --style-board-image "C:\path\moodboard.jpg"
+```
+
+作用域说明：
+
+- 角色参考图：只影响角色参考图生成，以及后续分镜中的人物身份一致性
+- 风格板提取结果：只影响分镜/图格生图
+- 风格板提取结果**不参与角色参考图生成**
+
+这是为了避免风格板中的构图、空间层次、景别倾向把 `character_reference` 带偏。
 
 ## 5. 工作流步骤
+
+主工作流按下面顺序执行：
+
 1. 生成主角参考图（单图多姿态）
-2. 生成双脚本（`FRAME_SCRIPT` + `VIDEO_SCRIPT`）
-3. 用 `frame_descriptions` 生成 3x3 九宫格
-4. 九宫格裁剪为 9 张帧图
-5. 帧图高清化（`local`/`api`/`skip`）
-6. 基于每张首帧优化 `video_prompts`（可关闭）
-7. 分配镜头时长（自动或固定）
-8. 用高清帧 + 视频提示词 + 镜头时长逐镜头生成视频并合并
+2. 生成 `frame_descriptions` 和 `video_prompts`
+3. 生成 3x3 九宫格分镜图
+4. 裁剪九宫格，得到 9 张分镜首帧
+5. 对帧图做高清化，或按配置跳过
+6. 可选：基于首帧优化视频提示词
+7. 可选：逐镜头生成视频并合并
 
-## 6. 输出目录（每次运行一个时间戳目录）
-`outputs/simple_workflow/<timestamp>/`
+## 6. 输出目录
 
-关键文件：
-- `main_storyboard.txt`: 原始剧本输出
-- `frame_descriptions.txt`: 九宫格脚本
-- `video_prompts_initial.txt`: 视频初始脚本
-- `video_prompts.txt`: 基于帧优化后的视频脚本
-- `shot_durations.txt`: 镜头时长清单
-- `grid.png`: 九宫格图（无编号，参与后续裁剪/视频）
-- `grid_labeled.png`: 九宫格预览图（带编号，仅用于人工核对）
-- `cropped/*.png`: 裁剪后的 9 帧
-- `frames/*.png`: 高清帧
-- `videos/individual/*.mp4`: 分镜头视频
-- `videos/final_video.mp4`: 合并成片
+每次运行会生成一个新的时间戳目录：
 
-## 7. 运行示例
-默认（会生成视频，镜头时长自动分配）：
-
-```bash
-python simple_workflow_main.py "一个钢琴家去剧院表演并且获得观众的掌声" --script-source isolated --upscale-mode local -r "强调手持镜头感"
+```text
+outputs/simple_workflow/<timestamp>/
 ```
 
-固定每镜头 8 秒（合法范围 4-12）：
+常见输出文件：
+
+- `character_reference.png`：主角参考图
+- `character_reference_input.*`：用户传入的角色参考图副本
+- `style_board_input.*`：用户传入的风格板副本
+- `style_board_prompt.txt`：从风格板提取出的风格文字
+- `frame_descriptions.txt`：九宫格分镜描述
+- `video_prompts_initial.txt`：初始视频提示词
+- `video_prompts.txt`：优化后视频提示词
+- `video_generation_prompts.txt`：实际送入视频模型的最终提示词
+- `audio_plan.json`：高级剧本桥接生成的镜头音频计划
+- `subtitle_script.txt`：对白 / 旁白 / 环境声脚本导出
+- `grid.png`：九宫格分镜图
+- `grid_labeled.png`：带编号预览图
+- `cropped/*.png`：裁剪后的 9 张图
+- `frames/*.png`：高清化后的帧图
+- `videos/individual/*.mp4`：分镜视频片段
+- `videos/final_video.mp4`：合并成片
+
+## 7. 单镜头返工工作流
+
+入口：
 
 ```bash
-python simple_workflow_main.py "一个钢琴家去剧院表演并且获得观众的掌声" --script-source isolated --upscale-mode local --video-duration 8
+python revise_shot_main.py --run-dir "outputs\simple_workflow\20260309_103711" --shot 4 --edit "他应该面向观众席，而且观众席要有人"
 ```
 
-仅生成图片（不生成视频）：
+常见模式：
 
 ```bash
-python simple_workflow_main.py "一个钢琴家去剧院表演并且获得观众的掌声" --script-source isolated --upscale-mode local --no-video
+python revise_shot_main.py --run-dir "outputs\simple_workflow\20260309_103711" --shot 4 --edit "他应该面向观众席，而且观众席要有人" --frame-only
+python revise_shot_main.py --run-dir "outputs\simple_workflow\20260309_103711" --shot 4 --video-only
+python revise_shot_main.py --run-dir "outputs\simple_workflow\20260309_103711" --shot 4 --edit "他应该面向观众席，而且观众席要有人"
 ```
 
-## 8. 写实风格约束落点
-- 剧本层：`main_storyboard_bridge.py` 的 system prompt 和 user prompt 都强制“写实电影实拍，非动漫/非卡通/非插画”。
-- 生图层：`character_reference_generator.py` 与 `grid_generator.py` 的提示词都明确禁止 anime/cartoon/manga/illustration 风格。
-- 视频层：`workflow.py` 会对每条视频提示词归一化，补齐“写实电影实拍质感，避免动漫或卡通化表现”约束。
-- CLI 层：`simple_workflow_main.py` 若检测到动漫倾向关键词，会提示并自动附加写实硬约束。
+行为说明：
 
-## 9. 九宫格生图 120 字符截断说明
-- 截断只发生在九宫格输入（`grid_generator.py`），用于控制单次生图总提示词长度，避免 9 格描述过长导致模型忽略后半段信息。
-- 这不会影响视频提示词主链路：视频使用的是 `video_prompts`（含优化前后版本），不是九宫格的 120 字截断文本。
-- 如果后续实测发现信息不够，可把上限调高（如 150/180）并做 A/B 对比。
+- 这是独立于主工作流的返工链路
+- 用于修改已有运行目录中的某一个镜头
+- 当前默认更偏向“基于当前镜头图 + 用户文本要求”来重生
+- 不需要重新调用整套剧本工作流
 
-## 10. 为什么视频里不会再出现编号
-- 用于后续流程的是不带编号的 `grid.png`，裁剪与视频首帧都来自它。
-- `grid_labeled.png` 仅作为人工核对镜头顺序的预览图，不参与视频生成链路。
+## 8. 常用命令示例
+
+默认生成：
+
+```bash
+python main.py "一个钢琴家去剧院表演并且获得观众的掌声"
+```
+
+只出图，不出视频：
+
+```bash
+python main.py "一个钢琴家去剧院表演并且获得观众的掌声" --no-video
+```
+
+固定每镜头 8 秒：
+
+```bash
+python main.py "一个钢琴家去剧院表演并且获得观众的掌声" --video-duration 8
+```
+
+传角色参考图：
+
+```bash
+python main.py "一个钢琴家去剧院表演并且获得观众的掌声" --character-reference-image "C:\path\hero.jpg"
+```
+
+传风格板：
+
+```bash
+python main.py "一个钢琴家去剧院表演并且获得观众的掌声" --style-board-image "C:\path\moodboard.jpg"
+```
+
+同时传入两种参考图：
+
+```bash
+python main.py "一个钢琴家去剧院表演并且获得观众的掌声" --character-reference-image "C:\path\hero.jpg" --style-board-image "C:\path\moodboard.jpg"
+```
+
+## 9. 注意事项
+
+- 如果角色参考图和主题严重不匹配，`character_reference` 的校验可能失败
+- 如果风格板里包含强构图、强空间分层信号，容易影响分镜构图，但现在不会再影响角色参考图
+- Windows 控制台若不是 UTF-8，底层打印特殊字符时可能出现编码问题；这和工作流逻辑本身无关
+- `moviepy` 未安装时，视频合并能力不可用，但纯图片链路不受影响
+
+## 10. 高级剧本桥接
+
+当你需要更强的剧情结构、可回溯的 `scene_id`、以及后续更稳定的单镜头返工时，可以使用外部 Step10 / Step12 / Step13 / Step14 高级剧本桥接模式。
+
+### 10.1 一键串行跑完整流程
+
+```bash
+python dual_workflow_main.py "主题" --advanced-script-engine-root "C:\path\step12_script_engine"
+```
+
+### 10.2 只生成桥接 bundle
+
+```bash
+python advanced_script_main.py "主题" --advanced-script-engine-root "C:\path\step12_script_engine"
+```
+
+该命令会生成：
+
+- `external_script/bridge_bundle.json`
+- `external_script/step14_trace.json`
+- `external_script/bridge_report.md`
+
+### 10.3 用现成高级 trace 跳过上游重跑
+
+```bash
+python simple_workflow_main.py "复用已有高级 trace" --script-source advanced --step12-trace "C:\path\03_trace.json"
+```
+
+### 10.4 直接消费已有 bridge bundle
+
+```bash
+python simple_workflow_main.py --script-source external_bundle --script-bundle "C:\path\bridge_bundle.json"
+```
+
+### 10.5 新参数说明
+
+- `--script-source advanced`：调用外部 Step10 / Step12 / Step13 / Step14 高级剧本引擎，再桥接成当前 9 镜头文本轨与音频计划。
+- `--script-source external_bundle`：直接消费已有 `bridge_bundle.json`。
+- `--advanced-script-engine-root`：外部高级剧本仓库根目录。
+- `--step12-trace`：已有高级 trace 路径；支持 Step12 / Step13 / Step14 输入，传入后优先复用。
+- `--script-bundle`：已有桥接 bundle 路径。
+- `--advanced-script-fallback {isolated,simple,none}`：桥接失败时的回退策略。
+
+### 10.5.1 配置一次后免传路径
+
+你可以把朋友仓库路径写入 `config/config.yaml`：
+
+```yaml
+simple_workflow:
+  advanced_script:
+    engine_root: "C:\\Users\\Administrator\\video_generate\\test_code\\step12_script_engine"
+```
+
+配置后，命令可以简化成：
+
+```bash
+python dual_workflow_main.py "主题"
+python simple_workflow_main.py "主题" --script-source advanced
+```
+
+另外，外部高级剧本引擎使用独立密钥，不再复用主工作流的 `OPENAI_API_KEY`。请在
+`test_code/step12_script_engine/.env` 中配置：
+
+```bash
+STEP12_OPENAI_API_KEY=你的_step12_openai_key
+```
+
+可先复制 `test_code/step12_script_engine/.env.example` 为 `.env`。
+
+### 10.6 设计边界
+
+- 外部高级剧本仓库负责结构化剧情，不直接负责生图和视频。
+- 当前仓库继续负责角色图、九宫格分镜、裁剪、高清化和视频生成。
+- 下游只消费 `bridge_bundle.json`，不直接依赖朋友仓库内部 Python 模块。

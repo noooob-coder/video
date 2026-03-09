@@ -18,7 +18,11 @@ from .doubao_video_generator import DoubaoVideoGenerator
 class VideoGeneratorAPI:
     """视频生成器 - 支持多种视频生成模型"""
 
-    def __init__(self, config_path: Optional[str] = None):
+    def __init__(
+        self,
+        config_path: Optional[str] = None,
+        audio_generation_override: Optional[bool] = None,
+    ):
         load_dotenv()
 
         if config_path is None:
@@ -28,6 +32,8 @@ class VideoGeneratorAPI:
             self.config = yaml.safe_load(f)
 
         self.video_config = self.config['video_generation']
+        if audio_generation_override is not None:
+            self.video_config['generate_audio'] = bool(audio_generation_override)
         self.provider = self.video_config.get('provider', 'minimax')
 
         # 根据 provider 初始化不同的生成器

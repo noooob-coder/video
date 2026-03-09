@@ -34,6 +34,8 @@ class MainStoryboardBridge:
     """Generate an isolated storyboard script and normalize it to 9 shots."""
 
     TARGET_SHOT_COUNT = 9
+    MAX_JSON_RETRY_ATTEMPTS = 2
+    JSON_RETRY_MAX_TOKENS = 3200
 
     def __init__(self, use_crag: bool = True, use_continuity_tags: bool = True):
         # `use_crag` kept for API compatibility with previous version.
@@ -79,6 +81,9 @@ FRAME requirements:
    - Use this exact anchor order at the beginning of each F line:
      地点:...；朝向:...；动作:...；道具:...；情绪:...。
    - Keep these five anchors in the first 60 Chinese characters.
+   - Orientation expression must be explicit and decomposed into:
+     body facing target + gaze target + screen movement direction + key-object spatial relation.
+   - For continuous shots, inherit these four orientation anchors from the previous shot unless explicitly changed.
    - For key props, include one clear spatial relation anchor (position/orientation)
    - Keep each line around 45-90 Chinese characters
    - At most one visual anchor per line (for example warm golden stage light)
@@ -122,9 +127,9 @@ Global requirements:
             special_requests=special_requests,
             use_continuity_tags=effective_use_continuity_tags,
         )
-        raw_output = self._llm.generate_text(
-            prompt=user_message,
+        raw_output = self._generate_storyboard_raw(
             system_message=system_message,
+            user_message=user_message,
         )
 
         frame_descriptions, video_prompts = self._parse_json_tracks(raw_output)
@@ -228,6 +233,7 @@ Global requirements:
             "硬约束：F1-F9 只允许单向时间推进；相邻镜头必须有新增叙事信息；禁止片头字卡或纯文字画面。\n"
             "硬约束：每条F只描述一个静态瞬间，只允许一个主角主体，不要在同一条里写“再次/然后/回到”等连续阶段动作。\n"
             "硬约束：每条F在标签后必须先写五锚点，顺序固定为“地点；朝向；动作；道具；情绪”，再补充一句简短画面描述。\n"
+            "硬约束：朝向描述必须显式拆分并可读出“身体朝向、视线目标、屏幕方向、关键对象相对位置”四个空间锚点。\n"
             "硬约束：【承接:连续】时不得突然新增关键道具；若要新增关键道具，必须使用【承接:切场】并在道具锚点说明来源。\n"
             "硬约束：出现“向左/向右/转身/鞠躬”等方向词时，必须给出参照对象（如观众席、舞台、门口、镜头等）。\n"
         )
@@ -237,9 +243,62 @@ Global requirements:
                 "【场景:Sx】【承接:连续】或【场景:Sx】【承接:切场】。"
                 "若为【承接:连续】，场景ID必须与上一条相同；仅【承接:切场】允许切换场景ID。"
                 "【承接:连续】时保持人物屏幕朝向与关键道具朝向，不要左右反转。"
+                "【承接:连续】默认继承“身体朝向、视线目标、屏幕方向、关键对象相对位置”四项，若有变化必须明确写出变化项。"
             )
         message += "不要输出 markdown、代码块或额外解释文本。"
         return message
+
+    def _generate_storyboard_raw(
+        self,
+        system_message: str,
+        user_message: str,
+    ) -> str:
+        """Generate storyboard raw text and retry once when JSON is incomplete."""
+        last_output = ""
+        for attempt in range(self.MAX_JSON_RETRY_ATTEMPTS):
+            retry_suffix = ""
+            max_tokens = None
+            if attempt > 0:
+                retry_suffix = (
+                    "\n\n上一次输出存在截断或 JSON 不完整。请重新输出，且只输出一个完整 JSON 对象："
+                    "必须包含 synopsis、frame_script、video_script；frame_script 与 video_script 都必须是 9 条完整字符串。"
+                    "不要输出任何前缀、后缀、注释、markdown 或解释。"
+                )
+                max_tokens = self.JSON_RETRY_MAX_TOKENS
+                logger.warning("检测到剧本输出不完整，开始第 %s 次重试", attempt)
+
+            raw_output = self._llm.generate_text(
+                prompt=f"{user_message}{retry_suffix}",
+                system_message=system_message,
+                max_tokens=max_tokens,
+            )
+            last_output = raw_output or ""
+            if self._is_complete_storyboard_json(last_output):
+                return last_output
+
+        return last_output
+
+    def _is_complete_storyboard_json(self, raw_output: str) -> bool:
+        """Check whether raw output contains a complete storyboard JSON payload."""
+        obj = self._extract_json_object(raw_output)
+        if not isinstance(obj, dict):
+            return False
+
+        frame_raw = (
+            obj.get("frame_script")
+            or obj.get("frames")
+            or obj.get("frame_descriptions")
+            or []
+        )
+        video_raw = (
+            obj.get("video_script")
+            or obj.get("videos")
+            or obj.get("video_prompts")
+            or []
+        )
+        frames = self._coerce_script_lines(frame_raw, kind="frame")
+        videos = self._coerce_script_lines(video_raw, kind="video")
+        return len(frames) >= self.TARGET_SHOT_COUNT and len(videos) >= self.TARGET_SHOT_COUNT
 
     def _parse_frame_descriptions(self, response: str) -> List[str]:
         """Parse FRAME_SCRIPT robustly and avoid contamination from synopsis/video lines."""
@@ -486,7 +545,7 @@ Global requirements:
             flags=re.IGNORECASE,
         )
         text = re.sub(r"^\d{1,2}\s*[:：\-\.、）\)]\s*", "", text)
-        return text.strip()
+        return MainStoryboardBridge._strip_wrapping_noise(text)
 
     @staticmethod
     def _clean_video_candidate(raw: str) -> str:
@@ -506,7 +565,16 @@ Global requirements:
             flags=re.IGNORECASE,
         )
         text = re.sub(r"^\d{1,2}\s*[:：\-\.、）\)]\s*", "", text)
-        return text.strip()
+        return MainStoryboardBridge._strip_wrapping_noise(text)
+
+    @staticmethod
+    def _strip_wrapping_noise(text: str) -> str:
+        """Remove wrapper punctuation produced by fallback line parsing."""
+        cleaned = (text or "").strip()
+        cleaned = re.sub(r"^[`'\"\u201c\u201d]+", "", cleaned)
+        cleaned = re.sub(r"[`'\"\u201c\u201d]+\s*,?\s*$", "", cleaned)
+        cleaned = re.sub(r"\s*,\s*$", "", cleaned)
+        return cleaned.strip()
 
     @staticmethod
     def _looks_like_video_line(text: str) -> bool:

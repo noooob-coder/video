@@ -126,6 +126,11 @@ Use this exact order from left to right, top to bottom:
 image1, image2, image3,
 image4, image5, image6,
 image7, image8, image9.
+Treat the canvas as 9 equal edge-to-edge regions with invisible cut lines at the exact one-third and two-third positions horizontally and vertically.
+The 3x3 arrangement must be clear from composition and placement only.
+Each region must read as one independent shot when cropped by an exact 3x3 split.
+Important: the regions must touch directly with no visible gap, border, or separator.
+Do NOT draw visible panel borders, white lines, black lines, frames, gutters, separators, or grid strokes between panels.
 
 请生成一张三行三列的故事图，共 9 个格子。
 布局:
@@ -137,11 +142,15 @@ image7, image8, image9.
 {cells_text}
 
 画面要求:
-- 只输出三行三列拼贴图本身（分格清晰，顺序严格按 image1→image9）。
+- 只输出三行三列拼贴图本身（九格布局与顺序严格按 image1→image9）。
+- 九格之间必须无间隔、无白边、无黑边、无描边、无边框、无分隔线、无网格线、无留白 gutter，九格直接边贴边相接。
+- 但九格分割必须非常清楚：把整张画面视为 9 个等大的独立镜头区域，每个区域都要在精确三等分裁切后单独成立。
+- 每个格子内部自成镜头，不允许人物肢体、道具、建筑边缘、强阴影、字幕感图形或大物体跨越到相邻格子。
+- 相邻格子的边界处要通过构图突变、景别变化、主体位置变化、背景结构变化来自然断开，而不是通过可见线条断开。
 - 风格固定为写实电影实拍；禁止动漫、卡通、插画、二次元表现。
 - 时间单向向前推进；每格只呈现一个静态瞬间，且相邻格必须有明确新状态。
 - 若为【承接:连续】，继承上一格的场景ID、人物屏幕朝向、关键道具相对位置和主光方向，避免左右反转。
-- 若描述里出现【连锚:目=...|距=...|向=...|手=...】，请优先执行这些连续性约束。
+- 若描述里出现【连锚:身=...|视=...|屏=...|物=...】或【空锚:身=...|视=...|屏=...|物=...】，请优先执行这些连续性约束。
 - 若为【承接:切场】，允许切换场景并重置构图；但主角身份、服装与核心道具要保持一致。
 - 不渲染任何文字/编号/标签，不出现同一主角分身。
 
@@ -179,9 +188,10 @@ image7, image8, image9.
             if reference_image_path:
                 logger.info("使用主角参考图进行图格生成: %s", reference_image_path)
                 prompt = (
-                    "The reference image is a multi-pose character sheet of one protagonist. "
+                    "The reference image shows one protagonist in multiple poses/angles. "
                     "Use it to lock identity across all 9 panels. "
                     "Use reference only for character identity; do not copy its background/layout. "
+                    "Ignore the multi-pose composition in the reference; do not generate a lineup sheet, turnaround sheet, or repeated-character collage. "
                     "Keep face, hairstyle, body shape, and outfit style consistent. "
                     "Keep photorealistic live-action cinematic look; avoid anime/cartoon/illustration styles. "
                     + prompt

@@ -856,16 +856,18 @@ class ImageGenerator:
                 url = f"{self.edit_base_url}/images/edits"
                 edit_key = self._next_edit_api_key()
 
-                # 读取图片
-                with open(reference_image_path, 'rb') as f:
-                    image_data = f.read()
-
-                # 获取图片 MIME 类型
-                mime_type = mimetypes.guess_type(reference_image_path)[0] or 'image/jpeg'
+                # 读取并预处理图片（避免超大图导致网关超时）
+                image_data, mime_type = self._prepare_reference_image(
+                    reference_image_path,
+                    max_size_mb=5.0,
+                    max_dimension=2048,
+                )
+                ext = mimetypes.guess_extension(mime_type) or ".jpg"
+                file_name = f"reference{ext}"
 
                 # 使用 multipart/form-data 格式
                 files = {
-                    'image': (os.path.basename(reference_image_path), image_data, mime_type),
+                    'image': (file_name, image_data, mime_type),
                 }
                 data = {
                     'model': self.edit_model,
@@ -907,10 +909,33 @@ class ImageGenerator:
                 return images[:n]
             except Exception as e:
                 error_str = str(e)
-                # v7.15: 添加422错误重试
-                if ("500" in error_str or "422" in error_str) and attempt < max_retries - 1:
-                    wait_time = retry_delay if "500" in error_str else 10.0
-                    print(f"    ⚠️ 服务器错误 {('500' if '500' in error_str else '422')}，重试 {attempt+1}/{max_retries-1}...")
+                is_retryable = any(
+                    token in error_str
+                    for token in (
+                        "429",
+                        "500",
+                        "502",
+                        "503",
+                        "504",
+                        "422",
+                        "timeout",
+                        "Timeout",
+                        "timed out",
+                        "ReadTimeout",
+                        "负载已饱和",
+                    )
+                )
+                if is_retryable and attempt < max_retries - 1:
+                    if "429" in error_str or "负载已饱和" in error_str:
+                        wait_time = max(retry_delay, 10.0)
+                        reason = "429/负载饱和"
+                    elif "422" in error_str:
+                        wait_time = max(retry_delay, 10.0)
+                        reason = "422"
+                    else:
+                        wait_time = retry_delay
+                        reason = "服务端异常/超时"
+                    print(f"    ⚠️ 图生图失败（{reason}），重试 {attempt+1}/{max_retries-1}...")
                     time.sleep(wait_time)
                     retry_delay *= 2
                     continue
@@ -1300,12 +1325,20 @@ class ImageGenerator:
                 edit_key = self._next_edit_api_key()
 
                 # 准备 form-data（支持多张图片）
-                files = {}
+                files = []
                 for i, ref_path in enumerate(reference_image_paths[:3]):
-                    with open(ref_path, 'rb') as f:
-                        image_data = f.read()
-                    mime_type = mimetypes.guess_type(ref_path)[0] or 'image/jpeg'
-                    files[f'image'] = (os.path.basename(ref_path), image_data, mime_type)
+                    image_data, mime_type = self._prepare_reference_image(
+                        ref_path,
+                        max_size_mb=5.0,
+                        max_dimension=2048,
+                    )
+                    ext = mimetypes.guess_extension(mime_type) or ".jpg"
+                    files.append(
+                        (
+                            "image",
+                            (f"reference_{i+1}{ext}", image_data, mime_type),
+                        )
+                    )
 
                 data = {
                     'model': self.edit_model,
@@ -1347,10 +1380,33 @@ class ImageGenerator:
                 return images[:n]
             except Exception as e:
                 error_str = str(e)
-                # v7.15: 添加422错误重试
-                if ("500" in error_str or "422" in error_str) and attempt < max_retries - 1:
-                    wait_time = retry_delay if "500" in error_str else 10.0
-                    print(f"    ⚠️ 服务器错误 {('500' if '500' in error_str else '422')}，重试 {attempt+1}/{max_retries-1}...")
+                is_retryable = any(
+                    token in error_str
+                    for token in (
+                        "429",
+                        "500",
+                        "502",
+                        "503",
+                        "504",
+                        "422",
+                        "timeout",
+                        "Timeout",
+                        "timed out",
+                        "ReadTimeout",
+                        "负载已饱和",
+                    )
+                )
+                if is_retryable and attempt < max_retries - 1:
+                    if "429" in error_str or "负载已饱和" in error_str:
+                        wait_time = max(retry_delay, 10.0)
+                        reason = "429/负载饱和"
+                    elif "422" in error_str:
+                        wait_time = max(retry_delay, 10.0)
+                        reason = "422"
+                    else:
+                        wait_time = retry_delay
+                        reason = "服务端异常/超时"
+                    print(f"    ⚠️ 多图生图失败（{reason}），重试 {attempt+1}/{max_retries-1}...")
                     time.sleep(wait_time)
                     retry_delay *= 2
                     continue
