@@ -6,7 +6,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 
-AUDIO_PLAN_MARKER = "【音频规划】"
+AUDIO_PLAN_MARKER = "[Audio Plan] "
 
 
 def _clean_text(value: Any) -> str:
@@ -26,7 +26,7 @@ def _strip_existing_audio_plan(prompt: str) -> str:
     text = _clean_text(prompt)
     if not text:
         return ""
-    pattern = re.compile(r"\s*【音频规划】.*$", re.DOTALL)
+    pattern = re.compile(r"\s*(?:\[Audio Plan\]\s*|【音频规划】).*?$", re.DOTALL)
     return re.sub(pattern, "", text).strip()
 
 
@@ -63,45 +63,48 @@ def build_audio_directive(audio_item: Optional[Dict[str, Any]], enable_audio: bo
     lip_sync_required = bool(audio_item.get("lip_sync_required", False))
 
     if audio_mode == "dialogue":
-        parts = ["本镜头需要人物说话"]
+        parts = ["This shot includes spoken dialogue."]
         if speaker:
-            parts.append(f"说话人：{speaker}")
+            parts.append(f"Speaker: {speaker}.")
         if spoken_text:
-            parts.append(f"台词：{_truncate_text(spoken_text, 120)}")
+            parts.append(f"Dialogue: {_truncate_text(spoken_text, 120)}.")
         elif subtitle_text:
-            parts.append(f"台词：{_truncate_text(subtitle_text, 120)}")
-        parts.append("口型需要同步" if lip_sync_required else "口型不必强制同步")
+            parts.append(f"Dialogue: {_truncate_text(subtitle_text, 120)}.")
+        if lip_sync_required:
+            parts.append("Lip sync is required.")
+        else:
+            parts.append("Exact lip sync is not required.")
         if ambient_focus:
-            parts.append(f"环境声重点：{ambient_focus}")
+            parts.append(f"Ambient sound focus: {ambient_focus}.")
         if audio_intent:
-            parts.append(f"表达目的：{audio_intent}")
-        return "；".join(parts) + "。"
+            parts.append(f"Audio intent: {audio_intent}.")
+        return " ".join(parts).strip()
 
     if audio_mode == "voiceover":
-        parts = ["本镜头使用旁白，不让画中人物开口"]
+        parts = ["Use voiceover narration; on-screen characters should not speak."]
         if spoken_text:
-            parts.append(f"旁白内容：{_truncate_text(spoken_text, 120)}")
+            parts.append(f"Voiceover: {_truncate_text(spoken_text, 120)}.")
         elif subtitle_text:
-            parts.append(f"旁白内容：{_truncate_text(subtitle_text, 120)}")
+            parts.append(f"Voiceover: {_truncate_text(subtitle_text, 120)}.")
         if ambient_focus:
-            parts.append(f"环境声重点：{ambient_focus}")
+            parts.append(f"Ambient sound focus: {ambient_focus}.")
         if audio_intent:
-            parts.append(f"表达目的：{audio_intent}")
-        return "；".join(parts) + "。"
+            parts.append(f"Audio intent: {audio_intent}.")
+        return " ".join(parts).strip()
 
     if audio_mode == "silent":
-        parts = ["本镜头不需要对白和旁白，保持静默感"]
+        parts = ["Do not use dialogue or voiceover; keep the shot quiet."]
         if ambient_focus:
-            parts.append(f"仅保留极弱环境氛围：{ambient_focus}")
-        return "；".join(parts) + "。"
+            parts.append(f"Only minimal ambient tone: {ambient_focus}.")
+        return " ".join(parts).strip()
 
     if audio_mode == "ambient_only":
-        parts = ["本镜头不需要对白和旁白，只保留环境声"]
+        parts = ["Do not use dialogue or voiceover; keep only ambient sound."]
         if ambient_focus:
-            parts.append(f"环境声重点：{ambient_focus}")
+            parts.append(f"Ambient sound focus: {ambient_focus}.")
         if audio_intent:
-            parts.append(f"音频目标：{audio_intent}")
-        return "；".join(parts) + "。"
+            parts.append(f"Audio intent: {audio_intent}.")
+        return " ".join(parts).strip()
 
     return ""
 

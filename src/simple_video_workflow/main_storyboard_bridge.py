@@ -54,7 +54,7 @@ Output protocol (strict):
 - Return ONE valid JSON object only. No markdown, no code block, no extra text.
 - JSON schema:
   {
-    "synopsis": "2-4 Chinese sentences",
+    "synopsis": "2-4 English sentences",
     "frame_script": ["F1 content", ..., "F9 content"],
     "video_script": ["V1 content", ..., "V9 content"]
   }
@@ -66,38 +66,38 @@ FRAME requirements:
 """
         if use_continuity_tags:
             base += """   - Each F line should start with 2 short tags:
-     【场景:Sx】【承接:连续】... or 【场景:Sx】【承接:切场】...
+     【Scene:Sx】【Flow:Continuous】... or 【Scene:Sx】【Flow:Cut】...
    - Tag meanings:
-     - 场景:Sx: scene group id (same id means same scene context)
-     - 承接:连续: inherit from previous shot (orientation, key prop relation, key light direction)
-     - 承接:切场: scene cut; reset composition/orientation for the new scene
+     - Scene:Sx: scene group id (same id means same scene context)
+     - Flow:Continuous: inherit from previous shot (orientation, key prop relation, key light direction)
+     - Flow:Cut: scene cut; reset composition/orientation for the new scene
    - Strict continuity semantics:
-     - If 承接:连续, scene id MUST be the same as previous line
-     - Only 承接:切场 can change scene id
-     - For 承接:连续, keep screen direction of subject and key-prop orientation; avoid left-right reversal
+     - If Flow:Continuous, scene id MUST be the same as the previous line
+     - Only Flow:Cut can change scene id
+     - For Flow:Continuous, keep screen direction of the subject and key-prop orientation; avoid left-right reversal
    - Keep tags short and stable, do not invent extra tag types
 """
         base += """   - After tags, each line describes static visual result only.
    - Use this exact anchor order at the beginning of each F line:
-     地点:...；朝向:...；动作:...；道具:...；情绪:...。
-   - Keep these five anchors in the first 60 Chinese characters.
+     Location: ...; Facing: ...; Action: ...; Prop: ...; Emotion: ...
+   - Keep these five anchors near the beginning of each line.
    - Orientation expression must be explicit and decomposed into:
-     body facing target + gaze target + screen movement direction + key-object spatial relation.
+      body facing target + gaze target + screen movement direction + key-object spatial relation.
    - For continuous shots, inherit these four orientation anchors from the previous shot unless explicitly changed.
    - For key props, include one clear spatial relation anchor (position/orientation)
-   - Keep each line around 45-90 Chinese characters
+   - Keep each line concise, around 18-40 English words
    - At most one visual anchor per line (for example warm golden stage light)
    - Do not add micro details (skin texture, sweat beads, fingertip friction, breathing rhythm)
    - Do not include camera movement, lens parameters, or rhythm terms
 VIDEO requirements:
-- Each V line describes action + camera movement + rhythm
+ - Each V line describes action + camera treatment + rhythm in one concise English line
 
 Global requirements:
-- Output in Chinese only
+- Output in English only
 - Keep character, outfit, scene, and key props consistent
 - Keep photorealistic live-action cinematic style; forbid anime/cartoon/illustration/2D style wording
 - In continuous shots, key props should be inherited from previous shot; do not introduce new key props suddenly unless there is a scene cut
-- If orientation words appear (for example 向左/向右/转身/鞠躬), include a clear reference target (for example 面向观众席/面向舞台/朝向门口)
+ - If orientation words appear (for example left/right/turn/bow), include a clear reference target (for example toward the audience / toward the stage / toward the doorway)
 - F1-F9 must be strictly chronological with forward-only progression; no flashback or temporal rollback
 - Adjacent F lines must add new visual story state; avoid near-duplicate shots with only tiny changes
 - Forbid title-card/text-only frames or large on-screen words as the main content of any F line
@@ -162,7 +162,7 @@ Global requirements:
         normalized_frames, selected_indices = self._align_to_target_count(
             frame_descriptions,
             target_count=self.TARGET_SHOT_COUNT,
-            default_value="等待生成...",
+            default_value="Pending generation...",
         )
         normalized_video_prompts, _ = self._align_to_target_count(
             video_prompts,
@@ -170,7 +170,7 @@ Global requirements:
             default_value=(
                 self._build_fallback_video_prompts(normalized_frames)[0]
                 if normalized_frames
-                else "该镜头拍摄主体在场景中的当前状态。"
+                else "This shot shows the subject in the current scene state."
             ),
         )
 
@@ -217,35 +217,35 @@ Global requirements:
         if style:
             style_lower = style.lower()
             if any(keyword in style_lower for keyword in disallowed_style_keywords):
-                style = f"{style}；最终风格以写实电影实拍为准（非动漫、非卡通、非插画）"
-            extra_parts.append(f"风格偏好：{style}")
-            extra_parts.append("硬约束：保持写实电影实拍风格，非动漫、非卡通、非插画。")
+                style = f"{style}; final result must still be photorealistic live-action cinema, not anime, cartoon, or illustration"
+            extra_parts.append(f"Style preference: {style}")
+            extra_parts.append("Hard constraint: keep the style photorealistic live-action cinema, not anime, cartoon, or illustration.")
         else:
-            extra_parts.append("风格偏好：写实电影实拍（非动漫、非卡通、非插画）")
+            extra_parts.append("Style preference: photorealistic live-action cinema, not anime, cartoon, or illustration.")
         if special_requests:
-            extra_parts.append(f"特殊要求：{special_requests}")
+            extra_parts.append(f"Special requests: {special_requests}")
 
-        extra_text = "\n".join(extra_parts) if extra_parts else "无额外要求"
+        extra_text = "\n".join(extra_parts) if extra_parts else "No additional requirements."
         message = (
-            f"主题：{theme}\n"
+            f"Theme: {theme}\n"
             f"{extra_text}\n\n"
-            "请按要求输出一个 JSON 对象，字段必须是 synopsis、frame_script、video_script。\n"
-            "硬约束：F1-F9 只允许单向时间推进；相邻镜头必须有新增叙事信息；禁止片头字卡或纯文字画面。\n"
-            "硬约束：每条F只描述一个静态瞬间，只允许一个主角主体，不要在同一条里写“再次/然后/回到”等连续阶段动作。\n"
-            "硬约束：每条F在标签后必须先写五锚点，顺序固定为“地点；朝向；动作；道具；情绪”，再补充一句简短画面描述。\n"
-            "硬约束：朝向描述必须显式拆分并可读出“身体朝向、视线目标、屏幕方向、关键对象相对位置”四个空间锚点。\n"
-            "硬约束：【承接:连续】时不得突然新增关键道具；若要新增关键道具，必须使用【承接:切场】并在道具锚点说明来源。\n"
-            "硬约束：出现“向左/向右/转身/鞠躬”等方向词时，必须给出参照对象（如观众席、舞台、门口、镜头等）。\n"
+            "Return one JSON object only, with the fields synopsis, frame_script, and video_script.\n"
+            "Hard constraint: F1-F9 must move forward in time only; adjacent shots must add new narrative information; no title card or text-only frame.\n"
+            "Hard constraint: each F line describes one static moment only and one protagonist instance only; do not describe multi-stage action such as 'again', 'then', or 'back to' within one line.\n"
+            "Hard constraint: after the optional tags, each F line must start with five anchors in this exact order: Location; Facing; Action; Prop; Emotion, then one short visual continuation.\n"
+            "Hard constraint: the Facing anchor must make body facing, gaze target, screen direction, and key-object relative position readable.\n"
+            "Hard constraint: do not suddenly introduce a new key prop in Flow:Continuous; if a new key prop appears, use Flow:Cut and explain its source in the Prop anchor.\n"
+            "Hard constraint: if you use direction words such as left, right, turn, or bow, include a clear reference target such as the audience, stage, doorway, or camera.\n"
         )
         if use_continuity_tags:
             message += (
-                "frame_script 每条必须以标签开头："
-                "【场景:Sx】【承接:连续】或【场景:Sx】【承接:切场】。"
-                "若为【承接:连续】，场景ID必须与上一条相同；仅【承接:切场】允许切换场景ID。"
-                "【承接:连续】时保持人物屏幕朝向与关键道具朝向，不要左右反转。"
-                "【承接:连续】默认继承“身体朝向、视线目标、屏幕方向、关键对象相对位置”四项，若有变化必须明确写出变化项。"
+                "Every frame_script line must begin with tags: "
+                "【Scene:Sx】【Flow:Continuous】 or 【Scene:Sx】【Flow:Cut】. "
+                "If Flow:Continuous is used, the scene id must stay the same as the previous line; only Flow:Cut may change the scene id. "
+                "For Flow:Continuous, keep screen direction and key prop orientation stable, avoiding left-right reversal. "
+                "For Flow:Continuous, inherit body facing, gaze target, screen direction, and key-object relative position unless a change is explicitly stated."
             )
-        message += "不要输出 markdown、代码块或额外解释文本。"
+        message += "Do not output markdown, code fences, or any extra explanation."
         return message
 
     def _generate_storyboard_raw(
@@ -260,9 +260,10 @@ Global requirements:
             max_tokens = None
             if attempt > 0:
                 retry_suffix = (
-                    "\n\n上一次输出存在截断或 JSON 不完整。请重新输出，且只输出一个完整 JSON 对象："
-                    "必须包含 synopsis、frame_script、video_script；frame_script 与 video_script 都必须是 9 条完整字符串。"
-                    "不要输出任何前缀、后缀、注释、markdown 或解释。"
+                    "\n\nThe previous output was truncated or the JSON object was incomplete. "
+                    "Please regenerate and output exactly one complete JSON object only. "
+                    "It must contain synopsis, frame_script, and video_script; both frame_script and video_script must contain 9 complete strings. "
+                    "Do not output any prefix, suffix, comment, markdown, or explanation."
                 )
                 max_tokens = self.JSON_RETRY_MAX_TOKENS
                 logger.warning("检测到剧本输出不完整，开始第 %s 次重试", attempt)
@@ -535,7 +536,7 @@ Global requirements:
         low = text.lower()
         if "frame_script" in low or "video_script" in low:
             return ""
-        if text.startswith(("剧情梗概", "故事梗概", "Story synopsis", "SYNOPSIS")):
+        if low.startswith(("剧情梗概", "故事梗概", "story synopsis", "synopsis")):
             return ""
         text = re.sub(r"^[-•*]\s*", "", text)
         text = re.sub(
@@ -555,7 +556,7 @@ Global requirements:
         low = text.lower()
         if "frame_script" in low or "video_script" in low:
             return ""
-        if text.startswith(("剧情梗概", "故事梗概", "Story synopsis", "SYNOPSIS")):
+        if low.startswith(("剧情梗概", "故事梗概", "story synopsis", "synopsis")):
             return ""
         text = re.sub(r"^[-•*]\s*", "", text)
         text = re.sub(
@@ -587,6 +588,11 @@ Global requirements:
             or "实拍写实：" in line
             or "运镜" in line
             or "镜头" in line
+            or low.startswith("this shot shows")
+            or "camera" in low
+            or "rhythm" in low
+            or "pacing" in low
+            or "photorealistic live-action" in low
         )
 
     @staticmethod
@@ -598,6 +604,13 @@ Global requirements:
         return bool(
             "【场景:" in line
             or "【承接:" in line
+            or "【Scene:" in line
+            or "【Flow:" in line
+            or low.startswith("location:")
+            or low.startswith("facing:")
+            or low.startswith("action:")
+            or low.startswith("prop:")
+            or low.startswith("emotion:")
             or re.match(r"^(?:f|frame|image)\s*0?\d{1,2}\b", low)
         )
 
@@ -611,7 +624,10 @@ Global requirements:
             r"^(?:image\s*)?(\d{1,2})\s*[:：\-\.、）\)]\s*(.+)$",
             re.IGNORECASE,
         )
-        section_header_pattern = re.compile(r"^(剧情梗概|9条分镜)", re.IGNORECASE)
+        section_header_pattern = re.compile(
+            r"^(?:剧情梗概|故事梗概|story synopsis|synopsis|9条分镜|9 shot storyboard|frame_script|video_script)$",
+            re.IGNORECASE,
+        )
 
         for raw in response.splitlines():
             line = raw.strip()
@@ -644,7 +660,7 @@ Global requirements:
             shot_details = details[idx]
             if shot_details:
                 # Keep one-line prompt to avoid multi-line serialization noise.
-                parsed.append(f"{title}。{'；'.join(shot_details)}")
+                parsed.append(f"{title}. {'; '.join(shot_details)}")
             else:
                 parsed.append(title)
 
@@ -663,15 +679,17 @@ Global requirements:
             text = self._strip_continuity_tags(desc or "")
             if not text:
                 prompts.append(
-                    "该镜头拍摄主体在场景中的当前状态，主体动作自然连贯，镜头轻微移动并跟随主体，"
-                    "节奏清晰且稳定，保持人物、服装与关键道具连续，不引入画面外的新关键元素，"
-                    "整体保持写实电影实拍质感，避免动漫或卡通化表现。"
+                    "This shot shows the subject in the current scene state. "
+                    "Keep movement restrained and motivated by the shot content. "
+                    "Keep character identity, wardrobe, and key props continuous, and do not introduce important new elements outside the established frame. "
+                    "Maintain a photorealistic live-action cinematic look and avoid anime, cartoon, or illustration aesthetics."
                 )
                 continue
             prompts.append(
-                f"该镜头拍摄{text}，主体动作自然连贯，镜头轻微移动并跟随主体，"
-                "节奏清晰且稳定，保持人物、服装与关键道具连续，不引入画面外的新关键元素，"
-                "整体保持写实电影实拍质感，避免动漫或卡通化表现。"
+                f"This shot shows {text}. "
+                "Keep movement restrained and motivated by the shot content. "
+                "Keep character identity, wardrobe, and key props continuous, and do not introduce important new elements outside the established frame. "
+                "Maintain a photorealistic live-action cinematic look and avoid anime, cartoon, or illustration aesthetics."
             )
         return prompts
 
@@ -723,8 +741,8 @@ Global requirements:
     @staticmethod
     def _strip_continuity_tags(text: str) -> str:
         cleaned = (text or "").strip()
-        cleaned = re.sub(r"^【场景:[^】]+】\s*", "", cleaned)
-        cleaned = re.sub(r"^【承接:(?:连续|切场)】\s*", "", cleaned)
+        cleaned = re.sub(r"^【(?:场景|Scene):[^】]+】\s*", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"^【(?:承接|Flow):(?:连续|切场|Continuous|Cut)】\s*", "", cleaned, flags=re.IGNORECASE)
         return cleaned.strip()
 
     @staticmethod
@@ -732,7 +750,10 @@ Global requirements:
         """Normalize continuity tags locally to enforce stable scene semantics."""
         normalized: List[str] = []
         prev_scene_id: Optional[str] = None
-        tag_pattern = re.compile(r"^\s*【场景:([^】]+)】\s*【承接:(连续|切场)】\s*(.*)$")
+        tag_pattern = re.compile(
+            r"^\s*【(?:场景|Scene):([^】]+)】\s*【(?:承接|Flow):(连续|切场|Continuous|Cut)】\s*(.*)$",
+            re.IGNORECASE,
+        )
 
         for raw in lines or []:
             text = (raw or "").strip()
@@ -745,17 +766,18 @@ Global requirements:
                 continue
 
             scene_id = (match.group(1) or "").strip() or (prev_scene_id or "S1")
-            continuity = (match.group(2) or "").strip()
+            continuity_raw = (match.group(2) or "").strip()
+            continuity = "Continuous" if continuity_raw.lower() in {"连续", "continuous"} else "Cut"
             body = (match.group(3) or "").strip()
 
-            if continuity == "连续":
+            if continuity == "Continuous":
                 if prev_scene_id:
                     scene_id = prev_scene_id
                 else:
                     # First tagged frame cannot inherit from a previous shot.
-                    continuity = "切场"
+                    continuity = "Cut"
 
-            rebuilt = f"【场景:{scene_id}】【承接:{continuity}】"
+            rebuilt = f"【Scene:{scene_id}】【Flow:{continuity}】"
             if body:
                 rebuilt = f"{rebuilt}{body}"
             normalized.append(rebuilt)

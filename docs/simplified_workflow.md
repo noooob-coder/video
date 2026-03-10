@@ -200,13 +200,13 @@ python main.py "一个钢琴家去剧院表演并且获得观众的掌声" --cha
 ### 10.1 一键串行跑完整流程
 
 ```bash
-python dual_workflow_main.py "主题" --advanced-script-engine-root "C:\path\step12_script_engine"
+python dual_workflow_main.py "主题" --advanced-script-engine-root "upstream\video_generate"
 ```
 
 ### 10.2 只生成桥接 bundle
 
 ```bash
-python advanced_script_main.py "主题" --advanced-script-engine-root "C:\path\step12_script_engine"
+python advanced_script_main.py "主题" --advanced-script-engine-root "upstream\video_generate"
 ```
 
 该命令会生成：
@@ -218,7 +218,7 @@ python advanced_script_main.py "主题" --advanced-script-engine-root "C:\path\s
 ### 10.3 用现成高级 trace 跳过上游重跑
 
 ```bash
-python simple_workflow_main.py "复用已有高级 trace" --script-source advanced --step12-trace "C:\path\03_trace.json"
+python simple_workflow_main.py "复用已有高级 trace" --script-source advanced --advanced-trace "C:\path\03_trace.json"
 ```
 
 ### 10.4 直接消费已有 bridge bundle
@@ -232,7 +232,7 @@ python simple_workflow_main.py --script-source external_bundle --script-bundle "
 - `--script-source advanced`：调用外部 Step10 / Step12 / Step13 / Step14 高级剧本引擎，再桥接成当前 9 镜头文本轨与音频计划。
 - `--script-source external_bundle`：直接消费已有 `bridge_bundle.json`。
 - `--advanced-script-engine-root`：外部高级剧本仓库根目录。
-- `--step12-trace`：已有高级 trace 路径；支持 Step12 / Step13 / Step14 输入，传入后优先复用。
+- `--advanced-trace`：已有高级 trace 路径；支持 Step12 / Step13 / Step14 输入，传入后优先复用；兼容旧参数 `--step12-trace`。
 - `--script-bundle`：已有桥接 bundle 路径。
 - `--advanced-script-fallback {isolated,simple,none}`：桥接失败时的回退策略。
 
@@ -243,7 +243,7 @@ python simple_workflow_main.py --script-source external_bundle --script-bundle "
 ```yaml
 simple_workflow:
   advanced_script:
-    engine_root: "C:\\Users\\Administrator\\video_generate\\test_code\\step12_script_engine"
+    engine_root: "C:\\Users\\Administrator\\video_generate\\upstream\\video_generate"
 ```
 
 配置后，命令可以简化成：
@@ -253,14 +253,15 @@ python dual_workflow_main.py "主题"
 python simple_workflow_main.py "主题" --script-source advanced
 ```
 
-另外，外部高级剧本引擎使用独立密钥，不再复用主工作流的 `OPENAI_API_KEY`。请在
-`test_code/step12_script_engine/.env` 中配置：
+另外，外部高级剧本引擎现在可以直接复用主工作流的 OpenAI key。请在
+`upstream/video_generate/.env` 中配置：
 
 ```bash
-STEP12_OPENAI_API_KEY=你的_step12_openai_key
+OPENAI_API_KEY=你的_openai_key
+STEP12_OPENAI_API_KEY=你的_openai_key
 ```
 
-可先复制 `test_code/step12_script_engine/.env.example` 为 `.env`。
+当前已兼容两种变量名；推荐至少配置 `OPENAI_API_KEY`。上游 `.env` 已按主工作流 key 写好。
 
 ### 10.6 设计边界
 

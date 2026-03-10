@@ -1,8 +1,8 @@
-# AI瑙嗛鐢熸垚绯荤粺閰嶇疆鏂囦欢
-# 鏀寔澶欰PI婧?+ 妯″潡绾ч厤缃?
+﻿# AI鐟欏棝顣堕悽鐔稿灇缁崵绮洪柊宥囩枂閺傚洣娆?
+# 閺€顖涘瘮婢舵PI濠?+ 濡€虫健缁狙囧帳缂?
 
 # ===========================================
-# API婧愬畾涔?
+# API濠ф劕鐣炬稊?
 # ===========================================
 api_sources:
   openai:
@@ -30,21 +30,21 @@ api_sources:
     api_key_env: "ARK_API_KEY"
 
 # ===========================================
-# Fallback閰嶇疆 (v7.7 鏂板)
+# Fallback闁板秶鐤?(v7.7 閺傛澘顤?
 # ===========================================
 fallback:
-  # LLM fallback閾?
+  # LLM fallback闁?
   llm:
     primary:
       source: "openai"
-      model: "gpt-5.2"
+      model: "gpt-5.4"
     fallbacks:
       - source: "openai"
         model: "gpt-4o"
       - source: "deepseek"
         model: "deepseek-chat"
 
-  # 鍥惧儚鐢熸垚 fallback閾?
+  # 閸ユ儳鍎氶悽鐔稿灇 fallback闁?
   image:
     primary:
       provider: "dashscope"
@@ -53,7 +53,7 @@ fallback:
       - provider: "openai"
         model: "dall-e-3"
 
-  # 瑙嗛鐢熸垚 fallback閾?
+  # 鐟欏棝顣堕悽鐔稿灇 fallback闁?
   video:
     primary:
       provider: "volcengine"
@@ -62,7 +62,7 @@ fallback:
       - provider: "google"
         model: "veo-3.1-pro"
 
-  # 閲嶈瘯绛栫暐
+  # 闁插秷鐦粵鏍殣
   retry:
     max_retries: 3
     retry_delay: 2.0
@@ -78,21 +78,21 @@ fallback:
       - "authentication_error"
 
 # ===========================================
-# 妯″潡LLM閰嶇疆 (鏂囩敓鏂?
-# 浣跨敤 gpt-5.2 杩涜鎵€鏈夋枃鏈敓鎴愬拰鍒嗘瀽
+# 濡€虫健LLM闁板秶鐤?(閺傚洨鏁撻弬?
+# 娴ｈ法鏁?gpt-5.4 鏉╂稖顢戦幍鈧張澶嬫瀮閺堫剛鏁撻幋鎰嫲閸掑棙鐎?
 # ===========================================
 modules:
-  # 鍐呭鍒嗘鍣?
+  # 閸愬懎顔愰崚鍡橆唽閸?
   content_segmenter:
     source: "openai"
     model: "gpt-5.2"
     temperature: 0.5
     max_tokens: 2000
 
-  # Stage 1: 姒傚康璁捐
+  # Stage 1: 濮掑倸搴风拋鎹愵吀
   conceptual_designer:
     source: "openai"
-    model: "gpt-5.2"
+    model: "gpt-5.4"
     temperature: 0.8
     max_tokens: 2000
 
@@ -102,11 +102,11 @@ modules:
     temperature: 0.3
     max_tokens: 1000
 
-  # Stage 2: 鍓ф湰鐢熸垚 (v7.3.4 浼樺寲锛氬啓瀹?鐢靛奖绾?
+  # Stage 2: 閸撗勬拱閻㈢喐鍨?(v7.3.4 娴兼ê瀵查敍姘晸鐎?閻㈤潧濂栫痪?
   script_generator:
     source: "openai"
-    model: "gpt-5.2-pro"
-    temperature: 0.6  # 浠?.7闄嶈嚦0.6 - 鎻愬崌鍐欏疄鎰熷拰閫昏緫杩炶疮鎬?
+    model: "gpt-5.4"
+    temperature: 0.6  # 娴?.7闂勫秷鍤?.6 - 閹绘劕宕岄崘娆忕杽閹扮喎鎷伴柅鏄忕帆鏉╃偠鐤幀?
     max_tokens: 2000
 
   script_reviewer:
@@ -115,13 +115,13 @@ modules:
     temperature: 0.3
     max_tokens: 500
 
-  # 鎯呯华鏉跨敓鎴?- 瀹屾暣妯″紡锛堝寘鍚浘鐗囩敓鎴愶紝鐢ㄤ綔涔濆鏍煎弬鑰冿級(v7.3.4 浼樺寲)
+  # 閹懐鍗庨弶璺ㄦ晸閹?- 鐎瑰本鏆ｅΟ鈥崇础閿涘牆瀵橀崥顐㈡禈閻楀洨鏁撻幋鎰剁礉閻劋缍旀稊婵嗩唫閺嶇厧寮懓鍐跨礆(v7.3.4 娴兼ê瀵?
   mood_board_generator:
     source: "openai"
-    model: "gpt-5.2"
-    temperature: 0.6  # 浠?.7闄嶈嚦0.6 - 鎻愬崌瑙嗚涓€鑷存€?
+    model: "gpt-5.4"
+    temperature: 0.6  # 娴?.7闂勫秷鍤?.6 - 閹绘劕宕岀憴鍡氼潕娑撯偓閼峰瓨鈧?
     max_tokens: 1500
-    # 娉ㄦ剰锛氱幇鍦ㄥ寘鍚浘鐗囩敓鎴愶紝涓轰節瀹牸鎻愪緵鍙傝€冨浘鐗?
+    # 濞夈劍鍓伴敍姘卞箛閸︺劌瀵橀崥顐㈡禈閻楀洨鏁撻幋鎰剁礉娑撹桨绡€鐎诡偅鐗搁幓鎰返閸欏倽鈧啫娴橀悧?
 
   emotion_analyzer:
     source: "openai"
@@ -131,15 +131,15 @@ modules:
 
   style_guide_generator:
     source: "openai"
-    model: "gpt-5.2"
-    temperature: 0.6  # 浠?.7闄嶈嚦0.6 - 淇濇寔椋庢牸缁熶竴
+    model: "gpt-5.4"
+    temperature: 0.6  # 娴?.7闂勫秷鍤?.6 - 娣囨繃瀵旀搴㈢壐缂佺喍绔?
     max_tokens: 1500
 
-  # 鍒嗛暅鐢熸垚 (v7.3.4 閲嶈浼樺寲锛氱數褰辩骇闀滃ご閫昏緫)
+  # 閸掑棝鏆呴悽鐔稿灇 (v7.3.4 闁插秷顩︽导妯哄閿涙氨鏁歌ぐ杈╅獓闂€婊冦仈闁槒绶?
   storyboard_generator:
     source: "openai"
-    model: "gpt-5.2"
-    temperature: 0.5  # 浠?.7闄嶈嚦0.5 - 涓ユ牸閬靛惊鐢靛奖璇硶
+    model: "gpt-5.4"
+    temperature: 0.5  # 娴?.7闂勫秷鍤?.5 - 娑撱儲鐗搁柆闈涙儕閻㈤潧濂栫拠顓熺《
     max_tokens: 2000
 
   storyboard_reviewer:
@@ -148,11 +148,11 @@ modules:
     temperature: 0.3
     max_tokens: 1000
 
-  # 鍏抽敭甯х敓鎴?- 鎻愮ず璇嶇敓鎴愰儴鍒?(v7.3.4 浼樺寲)
+  # 閸忔娊鏁敮褏鏁撻幋?- 閹绘劗銇氱拠宥囨晸閹存劙鍎撮崚?(v7.3.4 娴兼ê瀵?
   keyframe_generator:
     source: "openai"
-    model: "gpt-5.2"
-    temperature: 0.6  # 浠?.7闄嶈嚦0.6 - 绮剧‘瑙嗚鎻忚堪
+    model: "gpt-5.4"
+    temperature: 0.6  # 娴?.7闂勫秷鍤?.6 - 缁墽鈥樼憴鍡氼潕閹诲繗鍫?
     max_tokens: 1500
 
   keyframe_reviewer:
@@ -161,7 +161,7 @@ modules:
     temperature: 0.3
     max_tokens: 500
 
-  # 杩愰暅閫夋嫨
+  # 鏉╂劙鏆呴柅澶嬪
   camera_selector:
     source: "openai"
     model: "gpt-5.2"
@@ -174,18 +174,18 @@ modules:
     temperature: 0.3
     max_tokens: 500
 
-  # 瑙嗛瀹℃牳 (瑙嗛鐢熸枃) - 浣跨敤 gpt-5.2
+  # 鐟欏棝顣剁€光剝鐗?(鐟欏棝顣堕悽鐔告瀮) - 娴ｈ法鏁?gpt-5.4
   video_reviewer:
     source: "openai"
     model: "gpt-5.2"
     temperature: 0.3
     max_tokens: 500
 
-  # RAG鐩稿叧妯″潡 (v7.3.4 浼樺寲)
+  # RAG閻╃鍙уΟ鈥虫健 (v7.3.4 娴兼ê瀵?
   query_rewriter:
     source: "openai"
     model: "gpt-5.2"
-    temperature: 0.5  # 浠?.7闄嶈嚦0.5 - 鏌ヨ閲嶅啓闇€瑕佺簿纭€?
+    temperature: 0.5  # 娴?.7闂勫秷鍤?.5 - 閺屻儴顕楅柌宥呭晸闂団偓鐟曚胶绨跨涵顔解偓?
     max_tokens: 1000
 
   rag_keyframe_reviewer:
@@ -212,28 +212,28 @@ modules:
     temperature: 0.3
     max_tokens: 1000
 
-  # 鏅鸿兘鍐呭瀹℃牳鍣?
+  # 閺呴缚鍏橀崘鍛啇鐎光剝鐗抽崳?
   content_reviewer:
     source: "openai"
     model: "gpt-5.2"
     temperature: 0.2
     max_tokens: 800
 
-  # CRAG绯荤粺鐩稿叧妯″潡
+  # CRAG缁崵绮洪惄绋垮彠濡€虫健
   retrieval_evaluator:
     source: "openai"
     model: "gpt-5.2"
     temperature: 0.3
     max_tokens: 800
 
-  # 甯ч獙璇佸櫒 (v7.8.2 鏂板, v7.10.2: 9椤规鏌ラ渶瑕佹洿澶?tokens)
+  # 鐢囩崣鐠囦礁娅?(v7.8.2 閺傛澘顤? v7.10.2: 9妞よ顥呴弻銉╂付鐟曚焦娲挎径?tokens)
   frame_verifier:
     source: "openai"
     model: "gpt-5.2"
     temperature: 0.2
     max_tokens: 400
 
-  # 鍔ㄤ綔閲嶅啓鍣?(v7.10 鏂板) 鈥?灏嗗姩浣滄弿杩拌浆鎹负瑙嗚鐘舵€佹弿杩?
+  # 閸斻劋缍旈柌宥呭晸閸?(v7.10 閺傛澘顤? 閳?鐏忓棗濮╂担婊勫伎鏉╂媽娴嗛幑顫礋鐟欏棜顫庨悩鑸碘偓浣瑰伎鏉?
   action_rewriter:
     source: "openai"
     model: "gpt-5.2"
@@ -241,143 +241,143 @@ modules:
     max_tokens: 80
 
 # ===========================================
-# 鍥惧儚鐢熸垚閰嶇疆 (鏂囩敓鍥? - Nano-Banana API
-# 鐢ㄤ簬: 涓夎鍥俱€佹儏缁澘鍥惧儚銆佸垎闀滃浘銆佸叧閿抚
+# 閸ユ儳鍎氶悽鐔稿灇闁板秶鐤?(閺傚洨鏁撻崶? - Nano-Banana API
+# 閻劋绨? 娑撳顫嬮崶淇扁偓浣瑰剰缂侇亝婢橀崶鎯у剼閵嗕礁鍨庨梹婊冩禈閵嗕礁鍙ч柨顔兼姎
 # ===========================================
 image_generation:
-  provider: "openai"  # 浣跨敤 OpenAI 鍏煎 API
+  provider: "openai"  # 娴ｈ法鏁?OpenAI 閸忕厧顔?API
   base_url: "https://ai.t8star.cn/v1"
   api_key_env: "NANOBANANA_API_KEY"
-  api_key_env_list:          # 澶?key 杞璐熻浇鍧囪　
+  api_key_env_list:          # 婢?key 鏉烆喛顕楃拹鐔绘祰閸у洩銆€
     - "NANOBANANA_API_KEY"
     - "NANOBANANA_API_KEY_2"
   model: "nano-banana-2-4k"
-  image_size: [1792, 1008]  # 绮剧‘ 16:9 瀹介珮姣旓紙1792/1008=16/9锛?
+  image_size: [1792, 1008]  # 缁墽鈥?16:9 鐎逛粙鐝В鏃撶礄1792/1008=16/9閿?
   aspect_ratio: "16:9"
   timeout: 600
 
-  # 鐗规畩鐢ㄩ€旂殑灏哄閰嶇疆
+  # 閻楄鐣╅悽銊┾偓鏃傛畱鐏忓搫顕柊宥囩枂
   character_view_size: "1K"
   mood_board_size: "1K"
 
-  # Prompt浼樺寲閰嶇疆
+  # Prompt娴兼ê瀵查柊宥囩枂
   prompt_mode: "balanced"
 
 # ===========================================
-# 鍥剧敓鍥鹃厤缃?- Nano-Banana API (Chat Completions)
-# 鐢ㄤ簬: 鍩轰簬鍙傝€冨浘鐢熸垚鏂板浘鍍?
+# 閸ュ墽鏁撻崶楣冨帳缂?- Nano-Banana API (Chat Completions)
+# 閻劋绨? 閸╄桨绨崣鍌濃偓鍐ㄦ禈閻㈢喐鍨氶弬鏉挎禈閸?
 # ===========================================
 image_edit:
-  provider: "nanobanana_chat"  # 浣跨敤 chat completions 鏍煎紡
+  provider: "nanobanana_chat"  # 娴ｈ法鏁?chat completions 閺嶇厧绱?
   base_url: "https://ai.t8star.cn/v1"
   api_key_env: "NANOBANANA_API_KEY"
-  api_key_env_list:          # 澶?key 杞璐熻浇鍧囪　
+  api_key_env_list:          # 婢?key 鏉烆喛顕楃拹鐔绘祰閸у洩銆€
     - "NANOBANANA_API_KEY"
     - "NANOBANANA_API_KEY_2"
   model: "nano-banana-2-4k"
-  image_size: [1792, 1024]  # 16:9 瀹介珮姣旓紙涓?image_generation 涓€鑷达級
+  image_size: [1792, 1024]  # 16:9 鐎逛粙鐝В鏃撶礄娑?image_generation 娑撯偓閼疯揪绱?
   aspect_ratio: "16:9"
   timeout: 600
 
 # ===========================================
-# 瑙嗛鐢熸垚閰嶇疆 (鍥剧敓瑙嗛) - 鐏北寮曟搸璞嗗寘 SeeDance 1.5 Pro
-# 鐢ㄤ簬: 鍩轰簬棣栧抚鍥剧墖鐢熸垚瑙嗛
+# 鐟欏棝顣堕悽鐔稿灇闁板秶鐤?(閸ュ墽鏁撶憴鍡涱暥) - 閻忣偄鍖楀鏇熸惛鐠炲棗瀵?SeeDance 1.5 Pro
+# 閻劋绨? 閸╄桨绨＃鏍ф姎閸ュ墽澧栭悽鐔稿灇鐟欏棝顣?
 # ===========================================
 video_generation:
-  provider: "doubao"  # 浣跨敤鐏北寮曟搸璞嗗寘
+  provider: "doubao"  # 娴ｈ法鏁ら悘顐㈠寳瀵洘鎼哥挒鍡楀瘶
   base_url: "https://ark.cn-beijing.volces.com/api/v3"
-  api_key_env: "ARK_API_KEY"  # 浣跨敤鐏北寮曟搸 API Key
+  api_key_env: "ARK_API_KEY"  # 娴ｈ法鏁ら悘顐㈠寳瀵洘鎼?API Key
   model: "doubao-seedance-1-5-pro-251215"
-  ratio: "adaptive"  # 瑙嗛瀹介珮姣? "adaptive", "16:9", "9:16", "1:1"
-  duration: 5  # 镜头时长（秒），支持 [4,12] 范围内任一整数
-  generate_audio: false  # 鏄惁鐢熸垚闊抽锛堟殏鏃跺叧闂級
-  watermark: false  # 鏄惁娣诲姞姘村嵃
+  ratio: "adaptive"  # 鐟欏棝顣剁€逛粙鐝В? "adaptive", "16:9", "9:16", "1:1"
+  duration: 5  # 闀滃ご鏃堕暱锛堢锛夛紝鏀寔 [4,12] 鑼冨洿鍐呬换涓€鏁存暟
+  generate_audio: false  # 閺勵垰鎯侀悽鐔稿灇闂婃娊顣堕敍鍫熸畯閺冭泛鍙ч梻顓ㄧ礆
+  watermark: false  # 閺勵垰鎯佸ǎ璇插濮樻潙宓?
   output_format: "mp4"
-  timeout: 3600  # 60鍒嗛挓瓒呮椂
+  timeout: 3600  # 60閸掑棝鎸撶搾鍛
 
-  # 閲嶈瘯鏈哄埗閰嶇疆
+  # 闁插秷鐦張鍝勫煑闁板秶鐤?
   retry:
-    max_retries: 3  # 鏈€澶ч噸璇曟鏁?
-    retry_delay: 10  # 閲嶈瘯闂撮殧锛堢锛?
-    backoff_multiplier: 1.5  # 閫€閬垮€嶆暟锛堟瘡娆￠噸璇曞欢闀跨瓑寰呮椂闂达級
+    max_retries: 3  # 閺堚偓婢堆囧櫢鐠囨洘顐奸弫?
+    retry_delay: 10  # 闁插秷鐦梻鎾閿涘牏顫楅敍?
+    backoff_multiplier: 1.5  # 闁偓闁灝鈧秵鏆熼敍鍫熺槨濞嗭繝鍣哥拠鏇炴闂€璺ㄧ搼瀵板懏妞傞梻杈剧礆
 
-  # 杞閰嶇疆
+  # 鏉烆喛顕楅柊宥囩枂
   polling:
-    interval: 20  # 杞闂撮殧锛堢锛?
-    max_wait: 3600  # 鏈€澶х瓑寰呮椂闂达紙绉掞級锛?0鍒嗛挓
+    interval: 20  # 鏉烆喛顕楅梻鎾閿涘牏顫楅敍?
+    max_wait: 3600  # 閺堚偓婢堆呯搼瀵板懏妞傞梻杈剧礄缁夋帪绱氶敍?0閸掑棝鎸?
 
 # ===========================================
-# 鍓ф湰鍜屽垎娈甸厤缃?
+# 閸撗勬拱閸滃苯鍨庡▓鐢稿帳缂?
 # ===========================================
 script_generation:
-  target_duration: 45           # 鐩爣瑙嗛鎬绘椂闀匡紙绉掞級
-  segment_count: 3              # 鍒嗘鏁伴噺
-  segment_duration: 15          # 姣忔鏃堕暱锛堢锛?
+  target_duration: 45           # 閻╊喗鐖ｇ憴鍡涱暥閹粯妞傞梹鍖＄礄缁夋帪绱?
+  segment_count: 3              # 閸掑棙顔岄弫浼村櫤
+  segment_duration: 15          # 濮ｅ繑顔岄弮鍫曟毐閿涘牏顫楅敍?
 
 # ===========================================
-# 澶氬€欓€夊抚閫夋嫨閰嶇疆 (v7.7.2)
+# 婢舵艾鈧瑩鈧鎶氶柅澶嬪闁板秶鐤?(v7.7.2)
 # ===========================================
 multi_candidate:
-  enabled: false                # 鏄惁鍚敤澶氬€欓€夋満鍒讹紙榛樿鍏抽棴浠ヨ妭鐪佹垚鏈級
-  num_candidates: 1             # 鍊欓€夊抚鏁伴噺锛?=鍗曞抚鐩存帴鐢熸垚锛?=鐢熸垚3涓€欓€夊悗閫夋嫨锛?
-  # 璇存槑锛?
-  # - enabled: false + num_candidates: 1 = 鍗曞抚鐩存帴鐢熸垚锛堟帹鑽愶紝鑺傜渷67%鍥惧儚鐢熸垚鎴愭湰锛?
-  # - enabled: true + num_candidates: 3 = 澶氬€欓€夐€夋嫨锛堟垚鏈?200%锛岃川閲忔彁鍗?0-15%锛?
-  # 寤鸿锛氶櫎闈炲璐ㄩ噺瑕佹眰鏋侀珮锛屽惁鍒欎娇鐢ㄥ崟甯фā寮忓嵆鍙?
+  enabled: false                # 閺勵垰鎯侀崥顖滄暏婢舵艾鈧瑩鈧婧€閸掕绱欐妯款吇閸忔娊妫存禒銉ㄥΝ閻焦鍨氶張顒婄礆
+  num_candidates: 1             # 閸婃瑩鈧鎶氶弫浼村櫤閿?=閸楁洖鎶氶惄瀛樺复閻㈢喐鍨氶敍?=閻㈢喐鍨?娑擃亜鈧瑩鈧鎮楅柅澶嬪閿?
+  # 鐠囧瓨妲戦敍?
+  # - enabled: false + num_candidates: 1 = 閸楁洖鎶氶惄瀛樺复閻㈢喐鍨氶敍鍫熷腹閼芥劧绱濋懞鍌滄阜67%閸ユ儳鍎氶悽鐔稿灇閹存劖婀伴敍?
+  # - enabled: true + num_candidates: 3 = 婢舵艾鈧瑩鈧鈧瀚ㄩ敍鍫熷灇閺?200%閿涘矁宸濋柌蹇斿絹閸?0-15%閿?
+  # 瀵ら缚顔呴敍姘舵珟闂堢偛顕拹銊╁櫤鐟曚焦鐪伴弸渚€鐝敍灞芥儊閸掓瑤濞囬悽銊ュ礋鐢勀佸蹇撳祮閸?
 
 # ===========================================
-# 甯ч獙璇侀厤缃?(v7.8.2 鏂板)
+# 鐢囩崣鐠囦線鍘ょ純?(v7.8.2 閺傛澘顤?
 # ===========================================
 frame_verification:
-  enabled: false                # 鏄惁鍚敤甯ч獙璇侊紙鎺ㄨ崘寮€鍚級
-  retry_delay: 2.0              # 閲嶈瘯闂撮殧锛堢锛?
-  hard_limit: 5                 # 姣忓抚鏈€澶ч噸璇曟鏁帮紙5娆¤冻澶燂紝瓒呰繃璇存槑妯″瀷鑳藉姏涓嶈冻锛?
-  consecutive_fail_threshold: 3 # 杩炵画鐩稿悓澶辫触N娆″悗鏀惧純璇ユ鏌ラ」锛岄檷浣庨毦搴︾户缁噸璇?
-  # 璇存槑锛?
-  # - 浣跨敤 GPT-5.2 vision 楠岃瘉鐢熸垚鐨勫抚鏄惁绗﹀悎鍓ф湰瑕佹眰
-  # - 8 椤规鏌ワ細鏅埆/涓讳綋/蹇呰鍏冪礌/鎺掗櫎/鏋勫浘/鎵嬪娍/鎬у埆/鍔ㄤ綔 (v7.10)
+  enabled: false                # 閺勵垰鎯侀崥顖滄暏鐢囩崣鐠囦緤绱欓幒銊ㄥ礃瀵偓閸氼垽绱?
+  retry_delay: 2.0              # 闁插秷鐦梻鎾閿涘牏顫楅敍?
+  hard_limit: 5                 # 濮ｅ繐鎶氶張鈧径褔鍣哥拠鏇燁偧閺佸府绱?濞喡ゅ喕婢剁噦绱濈搾鍛扮箖鐠囧瓨妲戝Ο鈥崇€烽懗钘夊娑撳秷鍐婚敍?
+  consecutive_fail_threshold: 3 # 鏉╃偟鐢婚惄绋挎倱婢惰精瑙濞嗏€虫倵閺€鎯х磾鐠囥儲顥呴弻銉┿€嶉敍宀勬娴ｅ酣姣︽惔锔炬埛缂侇參鍣哥拠?
+  # 鐠囧瓨妲戦敍?
+  # - 娴ｈ法鏁?GPT-5.4 vision 妤犲矁鐦夐悽鐔稿灇閻ㄥ嫬鎶氶弰顖氭儊缁楋箑鎮庨崜褎婀扮憰浣圭湴
+  # - 8 妞よ顥呴弻銉窗閺咁垰鍩?娑撹缍?韫囧懓顩﹂崗鍐/閹烘帡娅?閺嬪嫬娴?閹靛濞?閹冨焼/閸斻劋缍?(v7.10)
 
 # ===========================================
-# 鍔ㄤ綔閲嶅啓閰嶇疆 (v7.10 鏂板)
+# 閸斻劋缍旈柌宥呭晸闁板秶鐤?(v7.10 閺傛澘顤?
 # ===========================================
 action_rewriting:
-  enabled: true                 # 鏄惁鍚敤鍔ㄤ綔鈫掕瑙夌姸鎬侀噸鍐欙紙鎺ㄨ崘寮€鍚級
-  # 璇存槑锛?
-  # - 浣跨敤 LLM 灏嗗彊浜嬫€у姩浣滄弿杩拌浆鎹负鍥惧儚妯″瀷鍙悊瑙ｇ殑瑙嗚鐘舵€佹弿杩?
-  # - 渚嬪 "playing piano" 鈫?"fingers pressing black and white keys, torso leaning forward"
-  # - 娉涘寲鏂规锛氭棤闇€涓烘瘡涓富棰樼‖缂栫爜瑙勫垯锛孡LM 鑷姩閫傞厤浠讳綍鍔ㄤ綔
-  # - 澶辫触鏃堕潤榛樺洖閫€鍒板叧閿瘝鍖归厤锛坃get_hands_description锛?
-  # - 鎴愭湰锛氭瘡甯?~$0.001锛圙PT-5.2, ~80 tokens output锛?
+  enabled: true                 # 閺勵垰鎯侀崥顖滄暏閸斻劋缍旈埆鎺曨潒鐟欏濮搁幀渚€鍣搁崘娆欑礄閹恒劏宕樺鈧崥顖ょ礆
+  # 鐠囧瓨妲戦敍?
+  # - 娴ｈ法鏁?LLM 鐏忓棗褰婃禍瀣偓褍濮╂担婊勫伎鏉╂媽娴嗛幑顫礋閸ユ儳鍎氬Ο鈥崇€烽崣顖滄倞鐟欙絿娈戠憴鍡氼潕閻樿埖鈧焦寮挎潻?
+  # - 娓氬顩?"playing piano" 閳?"fingers pressing black and white keys, torso leaning forward"
+  # - 濞夋稑瀵查弬瑙勵攳閿涙碍妫ら棁鈧稉鐑樼槨娑擃亙瀵屾０妯尖€栫紓鏍垳鐟欏嫬鍨敍瀛M 閼奉亜濮╅柅鍌炲帳娴犺缍嶉崝銊ょ稊
+  # - 婢惰精瑙﹂弮鍫曟饯姒涙ê娲栭柅鈧崚鏉垮彠闁款喛鐦濋崠褰掑帳閿涘潈get_hands_description閿?
+  # - 閹存劖婀伴敍姘槨鐢?~$0.001閿涘湙PT-5.2, ~80 tokens output閿?
 
 # ===========================================
-# 灏惧抚鐢熸垚閰嶇疆 (v7.9 鏂板)
+# 鐏忔儳鎶氶悽鐔稿灇闁板秶鐤?(v7.9 閺傛澘顤?
 # ===========================================
-skip_end_frame: true              # true=鍙敓鎴愰甯э紙鑺傜渷50%鍥惧儚鎴愭湰锛夛紝false=鐢熸垚棣栧抚+灏惧抚
-  # - 楠岃瘉涓嶉€氳繃灏遍噸璇曪紝杈惧埌 hard_limit 鏃惰繑鍥炴渶浣冲抚
-  # - hard_limit=5: 濡傛灉5娆￠兘涓嶈繃锛岀户缁噸璇曚篃涓嶄細鏈夋湰璐ㄦ敼鍠?
+skip_end_frame: true              # true=閸欘亞鏁撻幋鎰邦浕鐢嶇礄閼哄倻娓?0%閸ユ儳鍎氶幋鎰拱閿涘绱漟alse=閻㈢喐鍨氭＃鏍ф姎+鐏忔儳鎶?
+  # - 妤犲矁鐦夋稉宥夆偓姘崇箖鐏忛亶鍣哥拠鏇礉鏉堟儳鍩?hard_limit 閺冩儼绻戦崶鐐存付娴ｅ啿鎶?
+  # - hard_limit=5: 婵″倹鐏?濞嗭繝鍏樻稉宥堢箖閿涘瞼鎴风紒顓㈠櫢鐠囨洑绡冩稉宥勭窗閺堝婀扮拹銊︽暭閸?
 
 # ===========================================
-# 鍒嗛暅鏁伴噺閰嶇疆 (v7.1 鍔ㄦ€佸垎闀?
+# 閸掑棝鏆呴弫浼村櫤闁板秶鐤?(v7.1 閸斻劍鈧礁鍨庨梹?
 # ===========================================
 shot_generation:
-  min_shots: 5                  # 鏈€灏忓垎闀滄暟閲?
-  max_shots: 12                 # 鏈€澶у垎闀滄暟閲?
-  default_shots: null           # 榛樿鍒嗛暅鏁伴噺锛宯ull琛ㄧず鐢盠LM鏍规嵁鍐呭鍐冲畾
-  # v7.6 鍔ㄦ€佹椂闀块厤缃紙Doubao SeeDance 1.5 Pro锛?
-  min_duration: 4               # 鏈€灏忔椂闀匡紙绉掞級
-  max_duration: 12              # 鏈€澶ф椂闀匡紙绉掞級
-  default_duration: null        # 榛樿鏃堕暱锛宯ull琛ㄧず鐢盠LM鏍规嵁鍐呭鍐冲畾
-  # 鍒嗛暅鏁伴噺寤鸿锛?
-  # - 绠€鍗曞姩浣?鍦烘櫙: 5-7 涓垎闀?
-  # - 涓瓑澶嶆潅搴? 7-9 涓垎闀?
-  # - 澶嶆潅鍙欎簨: 9-12 涓垎闀?
-  # 鏃堕暱閫夋嫨寤鸿锛?
-  # - 蹇妭濂忓姩浣? 4-6 绉?
-  # - 涓瓑鑺傚: 6-8 绉?
-  # - 鎱㈣妭濂?姘涘洿: 8-12 绉?
+  min_shots: 5                  # 閺堚偓鐏忓繐鍨庨梹婊勬殶闁?
+  max_shots: 12                 # 閺堚偓婢堆冨瀻闂€婊勬殶闁?
+  default_shots: null           # 姒涙顓婚崚鍡涙殔閺佷即鍣洪敍瀹痷ll鐞涖劎銇氶悽鐩燣M閺嶈宓侀崘鍛啇閸愬啿鐣?
+  # v7.6 閸斻劍鈧焦妞傞梹鍧楀帳缂冾噯绱橠oubao SeeDance 1.5 Pro閿?
+  min_duration: 4               # 閺堚偓鐏忓繑妞傞梹鍖＄礄缁夋帪绱?
+  max_duration: 12              # 閺堚偓婢堆勬闂€鍖＄礄缁夋帪绱?
+  default_duration: null        # 姒涙顓婚弮鍫曟毐閿涘ull鐞涖劎銇氶悽鐩燣M閺嶈宓侀崘鍛啇閸愬啿鐣?
+  # 閸掑棝鏆呴弫浼村櫤瀵ら缚顔呴敍?
+  # - 缁犫偓閸楁洖濮╂担?閸︾儤娅? 5-7 娑擃亜鍨庨梹?
+  # - 娑擃厾鐡戞径宥嗘絽鎼? 7-9 娑擃亜鍨庨梹?
+  # - 婢跺秵娼呴崣娆庣皑: 9-12 娑擃亜鍨庨梹?
+  # 閺冨爼鏆遍柅澶嬪瀵ら缚顔呴敍?
+  # - 韫囶偉濡總蹇撳З娴? 4-6 缁?
+  # - 娑擃厾鐡戦懞鍌氼殧: 6-8 缁?
+  # - 閹便垼濡總?濮樻稑娲? 8-12 缁?
 
 # ===========================================
-# 杈撳嚭璺緞閰嶇疆
+# 鏉堟挸鍤捄顖氱窞闁板秶鐤?
 # ===========================================
 output:
   keyframes_dir: "outputs/keyframes"
@@ -386,7 +386,7 @@ output:
   grids_dir: "outputs/grids"
   videos_dir: "outputs/videos"
   final_videos_dir: "outputs/final_videos"
-  # v6.0 鏂板鐩綍
+  # v6.0 閺傛澘顤冮惄顔肩秿
   scene_dir: "outputs/scenes"
   four_view_dir: "outputs/four_views"
   subject_frame_dir: "outputs/subject_frames"
@@ -394,37 +394,42 @@ output:
   composite_frame_dir: "outputs/composite_frames"
 
 # ===========================================
-# 璺緞閰嶇疆
+# 鐠侯垰绶為柊宥囩枂
 # ===========================================
 paths:
   output_dir: "outputs"
 
 # ===========================================
-# Simple Workflow 高级剧本桥接
+# Simple Workflow 楂樼骇鍓ф湰妗ユ帴
 # ===========================================
 simple_workflow:
   advanced_script:
-    engine_root: "C:\\Users\\Administrator\\video_generate\\test_code\\step12_script_engine"
+    engine_root: "C:\\Users\\Administrator\\video_generate\\upstream\\video_generate"
+    trace_strategy: "match_latest_or_run"      # match_latest_or_run / run_always
+    latest_trace_candidate_limit: 30
+    subprocess_timeout_seconds: 1800
+    stream_logs: true
+    production_mode: true                      # default launch upstream with VG_PRODUCTION=1
 
 # ===========================================
-# 杩愰暅鏂瑰紡搴撻厤缃?
+# 鏉╂劙鏆呴弬鐟扮础鎼存捇鍘ょ純?
 # ===========================================
 camera_movements:
   library_path: "docs/camera_movements.md"
 
 # ===========================================
-# 瀹℃牳閰嶇疆
+# 鐎光剝鐗抽柊宥囩枂
 # ===========================================
 review:
-  auto_approve: false          # 浣跨敤RAG瀹℃牳鍣紝搴旇鑳芥甯稿伐浣?
+  auto_approve: false          # 娴ｈ法鏁AG鐎光剝鐗抽崳顭掔礉鎼存棁顕氶懗鑺ヮ劀鐢浼愭担?
   max_retry: 3
 
 # ===========================================
-# RAG閰嶇疆
+# RAG闁板秶鐤?
 # ===========================================
 rag:
-  enabled: true                # 鉁?鍚敤RAG鏀寔CRAG
-  embedding_model: "openai"   # 閲嶆柊浣跨敤openai锛岀幇鍦ㄩ厤缃簡姝ｇ‘鐨刡ase_url
+  enabled: true                # 閴?閸氼垳鏁AG閺€顖涘瘮CRAG
+  embedding_model: "openai"   # 闁插秵鏌婃担璺ㄦ暏openai閿涘瞼骞囬崷銊╁帳缂冾喕绨″锝団€橀惃鍒se_url
   vector_store: "chroma"      # chroma / faiss
   chunk_size: 1000
   chunk_overlap: 200
@@ -432,43 +437,43 @@ rag:
   similarity_threshold: 0.7
 
 # ===========================================
-# CRAG锛堢籂姝ｅ紡RAG锛夐厤缃?
+# CRAG閿涘牏绫傚锝呯础RAG閿涘鍘ょ純?
 # ===========================================
 crag:
-  enabled: true                # 鉁?鍚敤CRAG鐢ㄤ簬鍓ф湰鐢熸垚
+  enabled: true                # 閴?閸氼垳鏁RAG閻劋绨崜褎婀伴悽鐔稿灇
 
-  # 鏌ヨ閲嶅啓
+  # 閺屻儴顕楅柌宥呭晸
   query_rewrite:
     enabled: true
     max_rewrites: 2
 
-  # 妫€绱㈤厤缃?
+  # 濡偓缁便垽鍘ょ純?
   retrieval:
     top_k: 10
     score_threshold: 0.5
 
-  # 璐ㄩ噺璇勪及
+  # 鐠愩劑鍣虹拠鍕強
   evaluation:
-    good_threshold: 0.8        # 浼樿川妫€绱㈤槇鍊?
-    bad_threshold: 0.5         # 浣庤川妫€绱㈤槇鍊?
+    good_threshold: 0.8        # 娴兼宸濆Λ鈧槐銏ゆ閸?
+    bad_threshold: 0.5         # 娴ｅ氦宸濆Λ鈧槐銏ゆ閸?
 
-  # Web鎼滅储fallback
+  # Web閹兼粎鍌╢allback
   web_search:
-    enabled: false             # 榛樿绂佺敤锛堥渶瑕乨uckduckgo-search锛?
+    enabled: false             # 姒涙顓荤粋浣烘暏閿涘牓娓剁憰涔╱ckduckgo-search閿?
     engine: "duckduckgo"
     max_results: 5
 
-  # 鐭ヨ瘑铻嶅悎
+  # 閻儴鐦戦摶宥呮値
   fusion:
     max_documents: 5
     deduplication: true
 
-# 宓屽叆妯″瀷閰嶇疆
+# 瀹撳苯鍙嗗Ο鈥崇€烽柊宥囩枂
 embeddings:
   openai:
     model: "text-embedding-3-small"
     api_key_env: "OPENAI_API_KEY"
-    base_url: "https://ai.t8star.cn/v1"  # 浣跨敤鍜実pt-5.2鐩稿悓鐨刡ase_url
+    base_url: "https://ai.t8star.cn/v1"  # 娴ｈ法鏁ら崪瀹焢t-5.2閻╃鎮撻惃鍒se_url
 
   huggingface:
     model: "sentence-transformers/all-MiniLM-L6-v2"
@@ -477,23 +482,24 @@ embeddings:
     model_path: "models/embeddings"
 
 # ===========================================
-# v7.3.4 娓╁害浼樺寲璇存槑锛堝啓瀹?鐢靛奖绾у伐浣滄祦锛?
+# v7.3.4 濞撯晛瀹虫导妯哄鐠囧瓨妲戦敍鍫濆晸鐎?閻㈤潧濂栫痪褍浼愭担婊勭ウ閿?
 # ===========================================
 #
-# 浼樺寲鍐呭锛?
-# 1. script_generator: 0.7 鈫?0.6 (鎻愬崌鍐欏疄鎰熷拰閫昏緫杩炶疮鎬?
-# 2. storyboard_generator: 0.7 鈫?0.5 (涓ユ牸閬靛惊鐢靛奖璇硶)
-# 3. keyframe_generator: 0.7 鈫?0.6 (绮剧‘瑙嗚鎻忚堪)
-# 4. mood_board_generator: 0.7 鈫?0.6 (鎻愬崌瑙嗚涓€鑷存€?
-# 5. style_guide_generator: 0.7 鈫?0.6 (淇濇寔椋庢牸缁熶竴)
-# 6. query_rewriter: 0.7 鈫?0.5 (鎻愬崌鏌ヨ绮剧‘鎬?
+# 娴兼ê瀵查崘鍛啇閿?
+# 1. script_generator: 0.7 閳?0.6 (閹绘劕宕岄崘娆忕杽閹扮喎鎷伴柅鏄忕帆鏉╃偠鐤幀?
+# 2. storyboard_generator: 0.7 閳?0.5 (娑撱儲鐗搁柆闈涙儕閻㈤潧濂栫拠顓熺《)
+# 3. keyframe_generator: 0.7 閳?0.6 (缁墽鈥樼憴鍡氼潕閹诲繗鍫?
+# 4. mood_board_generator: 0.7 閳?0.6 (閹绘劕宕岀憴鍡氼潕娑撯偓閼峰瓨鈧?
+# 5. style_guide_generator: 0.7 閳?0.6 (娣囨繃瀵旀搴㈢壐缂佺喍绔?
+# 6. query_rewriter: 0.7 閳?0.5 (閹绘劕宕岄弻銉嚄缁墽鈥橀幀?
 #
-# 棰勬湡鏁堟灉锛?
-# - 鎻愬崌10-15%鐨勯鏍间竴鑷存€?
-# - 鍑忓皯5-10%鐨勯噸鏂扮敓鎴愮巼
-# - 鏇磋创杩戝啓瀹?鐢靛奖绾ф爣鍑?
-# - 淇濇寔瓒冲鐨勫垱鎰忕┖闂?
+# 妫板嫭婀￠弫鍫熺亯閿?
+# - 閹绘劕宕?0-15%閻ㄥ嫰顥撻弽闂寸閼峰瓨鈧?
+# - 閸戝繐鐨?-10%閻ㄥ嫰鍣搁弬鎵晸閹存劗宸?
+# - 閺囩鍒涙潻鎴濆晸鐎?閻㈤潧濂栫痪褎鐖ｉ崙?
+# - 娣囨繃瀵旂搾鍐差檮閻ㄥ嫬鍨遍幇蹇曗敄闂?
 #
-# 璇︾粏璇存槑瑙侊細docs/temperature_optimization_guide.md
+# 鐠囷妇绮忕拠瀛樻鐟欎緤绱癲ocs/temperature_optimization_guide.md
+
 
 

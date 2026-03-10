@@ -66,6 +66,7 @@ checkpoints/
 tmp/
 temp/
 *.tmp
+upstream/
 
 # OS
 .DS_Store

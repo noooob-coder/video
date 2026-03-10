@@ -28,6 +28,19 @@ def _safe_int(value: Any, default: int = 0) -> int:
         return default
 
 
+def _safe_bool(value: Any, default: bool = False) -> bool:
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return default
+    text = str(value).strip().lower()
+    if text in {"1", "true", "yes", "y", "on"}:
+        return True
+    if text in {"0", "false", "no", "n", "off"}:
+        return False
+    return default
+
+
 def _safe_dict(value: Any) -> Dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
@@ -246,9 +259,19 @@ class AdvancedStoryboardBridgeResult:
     bridge_report_path: Optional[str]
     source_tmp_id: Optional[str]
     source_engine_root: Optional[str]
+    trace_origin: Optional[str] = None
     validation: Dict[str, Any] = field(default_factory=dict)
     warnings: List[str] = field(default_factory=list)
     audio_plan: List[Dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass
+class ResolvedAdvancedTrace:
+    trace_path: Path
+    source_tmp_id: Optional[str]
+    source_engine_root: Optional[str]
+    trace_origin: str
+    trace_stage: str = "step14"
 
 
 class AdvancedStoryboardBridge:
@@ -289,6 +312,182 @@ class AdvancedStoryboardBridge:
         self.output_dir = Path(output_dir)
         self.external_dir = self.output_dir / "external_script"
         self.external_dir.mkdir(parents=True, exist_ok=True)
+        self._config_manager = ConfigManager()
+        self._runtime_settings = self._load_runtime_settings()
+        self._english_localizer: Optional[Any] = None
+
+    def _load_runtime_settings(self) -> Dict[str, Any]:
+        raw_settings = _safe_dict(
+            self._config_manager.get("simple_workflow.advanced_script", {})
+        )
+        trace_strategy = _clean_text(
+            raw_settings.get("trace_strategy") or "match_latest_or_run"
+        ).lower()
+        if trace_strategy not in {"match_latest_or_run", "run_always"}:
+            logger.warning(
+                "未知 simple_workflow.advanced_script.trace_strategy=%s，回退为 match_latest_or_run",
+                trace_strategy,
+            )
+            trace_strategy = "match_latest_or_run"
+
+        latest_trace_candidate_limit = max(
+            1,
+            _safe_int(raw_settings.get("latest_trace_candidate_limit"), 30),
+        )
+        subprocess_timeout_seconds = _safe_int(
+            raw_settings.get("subprocess_timeout_seconds"),
+            1800,
+        )
+        production_mode = _safe_bool(
+            raw_settings.get("production_mode"),
+            default=True,
+        )
+
+        return {
+            "trace_strategy": trace_strategy,
+            "latest_trace_candidate_limit": latest_trace_candidate_limit,
+            "subprocess_timeout_seconds": max(0, subprocess_timeout_seconds),
+            "stream_logs": _safe_bool(raw_settings.get("stream_logs"), default=True),
+            "production_mode": production_mode,
+        }
+
+    def _build_requested_input_signature(
+        self,
+        *,
+        theme: str,
+        style: str,
+        special_requests: str,
+    ) -> Dict[str, str]:
+        return {
+            "theme": _clean_text(theme),
+            "style": _clean_text(style),
+            "special_requests": _clean_text(special_requests),
+            "composed_input": _clean_text(
+                self._compose_external_user_input(
+                    theme=theme,
+                    style=style,
+                    special_requests=special_requests,
+                )
+            ),
+        }
+
+    @staticmethod
+    def _parse_external_user_input(raw_text: Any) -> Dict[str, str]:
+        parsed: Dict[str, str] = {}
+        for line in str(raw_text or "").splitlines():
+            stripped = line.strip()
+            if stripped.startswith("Theme:"):
+                parsed["theme"] = _clean_text(stripped.split(":", 1)[1])
+            elif stripped.startswith("Style preference:"):
+                parsed["style"] = _clean_text(stripped.split(":", 1)[1])
+            elif stripped.startswith("Additional requirements:"):
+                parsed["special_requests"] = _clean_text(stripped.split(":", 1)[1])
+        return parsed
+
+    def _trace_matches_requested_input(
+        self,
+        *,
+        trace_data: Dict[str, Any],
+        requested_input: Dict[str, str],
+    ) -> bool:
+        raw_user_input = trace_data.get("user_input")
+        cleaned_user_input = _clean_text(raw_user_input)
+        if not cleaned_user_input:
+            return False
+
+        if cleaned_user_input == requested_input["composed_input"]:
+            return True
+
+        parsed = self._parse_external_user_input(raw_user_input)
+        if parsed:
+            if parsed.get("theme") != requested_input["theme"]:
+                return False
+            if requested_input["style"] and parsed.get("style", "") != requested_input["style"]:
+                return False
+            if (
+                requested_input["special_requests"]
+                and parsed.get("special_requests", "") != requested_input["special_requests"]
+            ):
+                return False
+            return True
+
+        if requested_input["style"] or requested_input["special_requests"]:
+            return False
+        return cleaned_user_input == requested_input["theme"]
+
+    def _iter_candidate_trace_paths(
+        self,
+        *,
+        engine_root: Path,
+        step_name: str,
+        trace_filename: str,
+    ) -> List[Path]:
+        tmp_root = engine_root / "tmp"
+        if not tmp_root.is_dir():
+            return []
+
+        candidates: List[Path] = []
+        for path in tmp_root.glob(f"*/{step_name}/{trace_filename}"):
+            try:
+                if path.is_file():
+                    candidates.append(path.resolve())
+            except OSError:
+                continue
+
+        candidates.sort(
+            key=lambda item: item.stat().st_mtime if item.exists() else 0.0,
+            reverse=True,
+        )
+        limit = self._runtime_settings["latest_trace_candidate_limit"]
+        return candidates[:limit]
+
+    def _find_latest_matching_trace(
+        self,
+        *,
+        engine_root: Path,
+        theme: str,
+        style: str,
+        special_requests: str,
+    ) -> Optional[ResolvedAdvancedTrace]:
+        if self._runtime_settings["trace_strategy"] == "run_always":
+            return None
+
+        requested_input = self._build_requested_input_signature(
+            theme=theme,
+            style=style,
+            special_requests=special_requests,
+        )
+        search_plan = [
+            ("step14", "07_trace.json", "latest_step14"),
+            ("step13", "03_trace.json", "latest_step13"),
+            ("step12", "03_trace.json", "latest_step12"),
+        ]
+
+        for step_name, trace_filename, trace_origin in search_plan:
+            for candidate in self._iter_candidate_trace_paths(
+                engine_root=engine_root,
+                step_name=step_name,
+                trace_filename=trace_filename,
+            ):
+                try:
+                    trace_data = self._load_json(candidate)
+                except Exception:
+                    continue
+
+                if not self._trace_matches_requested_input(
+                    trace_data=trace_data,
+                    requested_input=requested_input,
+                ):
+                    continue
+
+                return ResolvedAdvancedTrace(
+                    trace_path=candidate,
+                    source_tmp_id=_extract_tmp_id_from_path(str(candidate)),
+                    source_engine_root=str(engine_root),
+                    trace_origin=trace_origin,
+                    trace_stage=step_name,
+                )
+        return None
 
     def generate(
         self,
@@ -307,19 +506,26 @@ class AdvancedStoryboardBridge:
         source_engine_root: Optional[str] = None
         trace_copy_path: Optional[str] = None
         bundle_path: Optional[str] = None
+        trace_origin: Optional[str] = None
 
         if script_bundle_path:
             bundle_data = self._load_existing_bundle(Path(script_bundle_path))
             source = _safe_dict(bundle_data.get("source"))
+            validation = _safe_dict(bundle_data.get("validation"))
             source_tmp_id = _clean_text(source.get("tmp_id")) or _extract_tmp_id_from_path(
                 source.get("original_trace_path")
             )
             source_engine_root = _clean_text(source.get("engine_root")) or None
+            trace_origin = (
+                _clean_text(source.get("trace_origin"))
+                or _clean_text(validation.get("trace_origin"))
+                or "external_bundle"
+            )
             trace_copy_path = self._copy_source_trace_if_present(bundle_data)
             bundle_path = str(self._stage_existing_bundle(Path(script_bundle_path)))
-            warnings.extend(_safe_list(_safe_dict(bundle_data.get("validation")).get("warnings")))
+            warnings.extend(_safe_list(validation.get("warnings")))
         else:
-            trace_path, source_tmp_id, source_engine_root = self._resolve_trace(
+            resolved_trace = self._resolve_trace(
                 theme=theme,
                 style=style,
                 special_requests=special_requests,
@@ -327,24 +533,43 @@ class AdvancedStoryboardBridge:
                 advanced_script_engine_root=advanced_script_engine_root,
                 advanced_script_max_retries=advanced_script_max_retries,
             )
-            trace_copy_path = str(self._stage_trace_copy(trace_path))
-            trace_data = self._load_json(trace_path)
+            trace_origin = resolved_trace.trace_origin
+            source_tmp_id = resolved_trace.source_tmp_id
+            source_engine_root = resolved_trace.source_engine_root
+            trace_copy_path = str(self._stage_trace_copy(resolved_trace.trace_path))
+            trace_data = self._load_json(resolved_trace.trace_path)
             bundle_data, warnings = self._build_bundle_from_trace(
                 trace_data=trace_data,
                 theme=theme,
                 style=style,
                 special_requests=special_requests,
                 use_continuity_tags=use_continuity_tags,
-                original_trace_path=str(trace_path),
+                original_trace_path=str(resolved_trace.trace_path),
                 source_engine_root=source_engine_root,
                 source_tmp_id=source_tmp_id,
+                trace_origin=trace_origin,
             )
             bundle_path = str(self._write_bundle(bundle_data))
 
         bundle = self._load_existing_bundle(Path(bundle_path))
+        bundle_changed = self._localize_bundle_generation_fields(bundle, warnings)
+        validation = _safe_dict(bundle.get("validation"))
+        merged_warnings = _unique_preserve_order(
+            [str(item) for item in _safe_list(validation.get("warnings"))]
+            + [str(item) for item in warnings if _clean_text(item)]
+        )
+        if merged_warnings != _safe_list(validation.get("warnings")):
+            validation["warnings"] = merged_warnings
+            bundle["validation"] = validation
+            bundle_changed = True
+        if bundle_changed and bundle_path:
+            Path(bundle_path).write_text(
+                json.dumps(bundle, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
         shots = _safe_list(bundle.get("shots"))
-        frame_descriptions = [_clean_text(item.get("frame_description")) or "等待生成..." for item in shots]
-        video_prompts = [_clean_text(item.get("video_prompt")) or "主体在场景中的当前状态。" for item in shots]
+        frame_descriptions = [_clean_text(item.get("frame_description")) or "Pending generation..." for item in shots]
+        video_prompts = [_clean_text(item.get("video_prompt")) or "The subject remains in the current scene state." for item in shots]
         selected_indices = [
             _safe_int(index)
             for index in _safe_list(_safe_dict(bundle.get("mapping")).get("selected_scene_indices"))
@@ -364,6 +589,10 @@ class AdvancedStoryboardBridge:
             bridge_report_path=bridge_report_path,
             source_tmp_id=source_tmp_id or _clean_text(_safe_dict(bundle.get("source")).get("tmp_id")) or None,
             source_engine_root=source_engine_root or _clean_text(_safe_dict(bundle.get("source")).get("engine_root")) or None,
+            trace_origin=trace_origin
+            or _clean_text(_safe_dict(bundle.get("source")).get("trace_origin"))
+            or _clean_text(_safe_dict(bundle.get("validation")).get("trace_origin"))
+            or None,
             validation=_safe_dict(bundle.get("validation")),
             warnings=warnings,
             audio_plan=audio_plan,
@@ -378,17 +607,73 @@ class AdvancedStoryboardBridge:
         step12_trace_path: Optional[str],
         advanced_script_engine_root: Optional[str],
         advanced_script_max_retries: int,
-    ) -> Tuple[Path, Optional[str], Optional[str]]:
+    ) -> ResolvedAdvancedTrace:
         if not step12_trace_path:
             engine_root = self._resolve_engine_root(advanced_script_engine_root)
-            trace_path, source_tmp_id = self._run_external_step14(
+            latest_trace = self._find_latest_matching_trace(
+                engine_root=engine_root,
+                theme=theme,
+                style=style,
+                special_requests=special_requests,
+            )
+            if latest_trace is not None:
+                if latest_trace.trace_stage == "step14":
+                    logger.info("复用同主题已有 Step14 trace: %s", latest_trace.trace_path)
+                    return latest_trace
+
+                if latest_trace.trace_stage == "step13":
+                    logger.info(
+                        "复用同主题已有 Step13 trace，并补跑 Step14: %s",
+                        latest_trace.trace_path,
+                    )
+                    trace_path, source_tmp_id = self._run_external_step14_managed(
+                        engine_root=engine_root,
+                        theme=theme,
+                        style=style,
+                        special_requests=special_requests,
+                        max_retries=advanced_script_max_retries,
+                        step13_trace_path=str(latest_trace.trace_path),
+                    )
+                    return ResolvedAdvancedTrace(
+                        trace_path=trace_path,
+                        source_tmp_id=source_tmp_id,
+                        source_engine_root=str(engine_root),
+                        trace_origin="latest_step13_to_step14",
+                    )
+
+                logger.info(
+                    "复用同主题已有 Step12 trace，并补跑 Step13/Step14: %s",
+                    latest_trace.trace_path,
+                )
+                trace_path, source_tmp_id = self._run_external_step14_managed(
+                    engine_root=engine_root,
+                    theme=theme,
+                    style=style,
+                    special_requests=special_requests,
+                    max_retries=advanced_script_max_retries,
+                    step12_trace_path=str(latest_trace.trace_path),
+                )
+                return ResolvedAdvancedTrace(
+                    trace_path=trace_path,
+                    source_tmp_id=source_tmp_id,
+                    source_engine_root=str(engine_root),
+                    trace_origin="latest_step12_to_step14",
+                )
+
+            logger.info("未找到可复用的同主题高级 trace，开始现跑上游 Step14")
+            trace_path, source_tmp_id = self._run_external_step14_managed(
                 engine_root=engine_root,
                 theme=theme,
                 style=style,
                 special_requests=special_requests,
                 max_retries=advanced_script_max_retries,
             )
-            return trace_path, source_tmp_id, str(engine_root)
+            return ResolvedAdvancedTrace(
+                trace_path=trace_path,
+                source_tmp_id=source_tmp_id,
+                source_engine_root=str(engine_root),
+                trace_origin="generated_from_theme",
+            )
 
         input_trace = Path(step12_trace_path).expanduser().resolve()
         if not input_trace.is_file():
@@ -397,16 +682,35 @@ class AdvancedStoryboardBridge:
         trace_data = self._load_json(input_trace)
         source_tmp_id = _extract_tmp_id_from_path(str(input_trace))
         if _looks_like_step14_trace(trace_data):
-            return input_trace, source_tmp_id, None
+            resolved_engine_root: Optional[str] = None
+            if advanced_script_engine_root:
+                try:
+                    resolved_engine_root = str(
+                        self._resolve_engine_root(advanced_script_engine_root)
+                    )
+                except Exception:
+                    resolved_engine_root = _clean_text(advanced_script_engine_root) or None
+            logger.info("使用显式传入的 Step14 trace: %s", input_trace)
+            return ResolvedAdvancedTrace(
+                trace_path=input_trace,
+                source_tmp_id=source_tmp_id,
+                source_engine_root=resolved_engine_root,
+                trace_origin="explicit_step14",
+            )
 
         engine_root = self._resolve_engine_root(advanced_script_engine_root)
         step12_arg = str(input_trace)
         step13_arg: Optional[str] = None
+        trace_origin = "explicit_step12_to_step14"
         if _looks_like_step13_trace(trace_data):
             step13_arg = step12_arg
             step12_arg = None
+            trace_origin = "explicit_step13_to_step14"
+            logger.info("使用显式传入的 Step13 trace，并补跑 Step14: %s", input_trace)
+        else:
+            logger.info("使用显式传入的 Step12 trace，并补跑 Step13/Step14: %s", input_trace)
 
-        trace_path, source_tmp_id = self._run_external_step14(
+        trace_path, source_tmp_id = self._run_external_step14_managed(
             engine_root=engine_root,
             theme=theme,
             style=style,
@@ -415,7 +719,12 @@ class AdvancedStoryboardBridge:
             step12_trace_path=step12_arg,
             step13_trace_path=step13_arg,
         )
-        return trace_path, source_tmp_id, str(engine_root)
+        return ResolvedAdvancedTrace(
+            trace_path=trace_path,
+            source_tmp_id=source_tmp_id,
+            source_engine_root=str(engine_root),
+            trace_origin=trace_origin,
+        )
 
     def _resolve_engine_root(self, explicit_root: Optional[str]) -> Path:
         candidates: List[Path] = []
@@ -431,6 +740,7 @@ class AdvancedStoryboardBridge:
             candidates.append(Path(env_root).expanduser())
 
         repo_root = Path(__file__).resolve().parents[2]
+        candidates.append(repo_root / "upstream" / "video_generate")
         candidates.append(repo_root / "test_code" / "step12_script_engine")
 
         for candidate in candidates:
@@ -463,6 +773,122 @@ class AdvancedStoryboardBridge:
             project_root = Path(__file__).resolve().parents[2]
             path = (project_root / path).resolve()
         return path
+
+    def _run_external_step14_managed(
+        self,
+        *,
+        engine_root: Path,
+        theme: str,
+        style: str,
+        special_requests: str,
+        max_retries: int,
+        step12_trace_path: Optional[str] = None,
+        step13_trace_path: Optional[str] = None,
+    ) -> Tuple[Path, str]:
+        self._ensure_advanced_engine_credentials(engine_root)
+        tmp_id = _generate_tmp_id()
+        command = [sys.executable, "-u", "scripts/run_step14.py"]
+
+        if step13_trace_path:
+            command.extend(["--step13-trace", step13_trace_path])
+        elif step12_trace_path:
+            command.extend(["--step12-trace", step12_trace_path])
+        else:
+            command.append(
+                self._compose_external_user_input(
+                    theme=theme,
+                    style=style,
+                    special_requests=special_requests,
+                )
+            )
+
+        retry_value = str(max(0, int(max_retries)))
+        command.extend(
+            [
+                "--tmp-id",
+                tmp_id,
+                "--max-retries",
+                retry_value,
+                "--step13-max-retries",
+                retry_value,
+                "--step12-max-retries",
+                retry_value,
+            ]
+        )
+
+        timeout_seconds = self._runtime_settings["subprocess_timeout_seconds"]
+        production_mode = bool(self._runtime_settings["production_mode"])
+        configured_vg_production = (os.getenv("VG_PRODUCTION", "") or "").strip()
+        effective_vg_production = (
+            configured_vg_production
+            if configured_vg_production
+            else ("1" if production_mode else "0")
+        )
+        stream_logs = bool(self._runtime_settings["stream_logs"])
+        logger.info(
+            "外部 Step14 上游模式: %s (VG_PRODUCTION=%s)",
+            "production" if _safe_bool(effective_vg_production, default=production_mode) else "quality",
+            effective_vg_production,
+        )
+        timeout_desc = f"{timeout_seconds} 秒" if timeout_seconds > 0 else "未限制"
+        logger.info(
+            "调用外部高级剧本引擎 Step14: %s（日志=%s，超时=%s）",
+            engine_root,
+            "实时透传" if stream_logs else "仅失败时回显",
+            timeout_desc,
+        )
+
+        run_kwargs: Dict[str, Any] = {
+            "cwd": str(engine_root),
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+            "env": {
+                **os.environ,
+                "PYTHONUNBUFFERED": "1",
+                "VG_PRODUCTION": effective_vg_production,
+            },
+        }
+        if timeout_seconds > 0:
+            run_kwargs["timeout"] = timeout_seconds
+        if not stream_logs:
+            run_kwargs["capture_output"] = True
+
+        try:
+            completed = subprocess.run(command, **run_kwargs)
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(
+                f"外部 Step14 运行超时（{timeout_desc}）。请优先复用已有 trace，或检查上游服务/网络状态。"
+            ) from exc
+
+        if completed.returncode != 0:
+            stdout = (completed.stdout or "").strip() if not stream_logs else ""
+            stderr = (completed.stderr or "").strip() if not stream_logs else ""
+            extra_note = ""
+            stderr_low = stderr.lower()
+            if "authenticationerror" in stderr_low or "401" in stderr_low or "api key" in stderr_low:
+                extra_note = (
+                    "\n提示：请在外部高级剧本引擎的 `.env` 中配置可用的 OpenAI key。"
+                    f"\n推荐在 `{engine_root / '.env'}` 中配置 `OPENAI_API_KEY=`"
+                    "\n如需兼容旧桥接逻辑，也可同时配置 `STEP12_OPENAI_API_KEY=`。"
+                )
+            if stream_logs:
+                raise RuntimeError(
+                    "外部 Step14 剧本生成失败。请检查上方实时输出的上游日志。"
+                    f"\nengine_root={engine_root}\nreturncode={completed.returncode}{extra_note}"
+                )
+            raise RuntimeError(
+                "外部 Step14 剧本生成失败。\n"
+                f"engine_root={engine_root}\n"
+                f"stdout:\n{stdout or '<empty>'}\n"
+                f"stderr:\n{stderr or '<empty>'}"
+                f"{extra_note}"
+            )
+
+        trace_path = engine_root / "tmp" / tmp_id / "step14" / "07_trace.json"
+        if not trace_path.is_file():
+            raise FileNotFoundError(f"外部 Step14 运行完成，但未找到 trace: {trace_path}")
+        return trace_path.resolve(), tmp_id
 
     def _run_external_step14(
         self,
@@ -522,9 +948,9 @@ class AdvancedStoryboardBridge:
             stderr_low = stderr.lower()
             if "authenticationerror" in stderr_low or "401" in stderr_low or "api key" in stderr_low:
                 extra_note = (
-                    "\n提示：当前外部高级剧本引擎使用独立密钥变量。"
-                    f"\n请在 `{engine_root / '.env'}` 中配置 `STEP12_OPENAI_API_KEY=`"
-                    "\n并确保该 key 对当前外部引擎配置的网关可用。"
+                    "\n提示：请在外部高级剧本引擎的 `.env` 中配置可用的 OpenAI key。"
+                    f"\n推荐在 `{engine_root / '.env'}` 中配置 `OPENAI_API_KEY=`"
+                    "\n如需兼容旧桥接逻辑，也可同时配置 `STEP12_OPENAI_API_KEY=`。"
                 )
             raise RuntimeError(
                 "外部 Step14 剧本生成失败。\n"
@@ -556,7 +982,9 @@ class AdvancedStoryboardBridge:
 
         key_text = (
             env_from_file.get("STEP12_OPENAI_API_KEY")
+            or env_from_file.get("OPENAI_API_KEY")
             or os.getenv("STEP12_OPENAI_API_KEY", "")
+            or os.getenv("OPENAI_API_KEY", "")
         ).strip()
         looks_placeholder = (
             not key_text
@@ -566,10 +994,11 @@ class AdvancedStoryboardBridge:
         )
         if looks_placeholder:
             raise RuntimeError(
-                "未检测到外部高级剧本引擎专用 OpenAI key。"
+                "未检测到外部高级剧本引擎可用的 OpenAI key。"
                 f"\n请在 `{env_file}` 中配置："
-                "\nSTEP12_OPENAI_API_KEY=你的_step12_key"
-                "\n当前外部高级剧本引擎不会复用主工作流的 OPENAI_API_KEY。"
+                "\nOPENAI_API_KEY=你的_openai_key"
+                "\n如需兼容旧配置，也可同时加入："
+                "\nSTEP12_OPENAI_API_KEY=你的_openai_key"
             )
 
     @staticmethod
@@ -579,12 +1008,12 @@ class AdvancedStoryboardBridge:
         style: str,
         special_requests: str,
     ) -> str:
-        parts = [f"主题：{theme.strip()}"]
+        parts = [f"Theme: {theme.strip()}"]
         if style.strip():
-            parts.append(f"风格偏好：{style.strip()}")
+            parts.append(f"Style preference: {style.strip()}")
         if special_requests.strip():
-            parts.append(f"补充要求：{special_requests.strip()}")
-        parts.append("请输出适合后续影视分镜桥接的结构化多阶段场景结果。")
+            parts.append(f"Additional requirements: {special_requests.strip()}")
+        parts.append("Please output a structured multi-stage scene result suitable for downstream cinematic storyboard bridging.")
         return "\n".join(parts)
 
     def _build_bundle_from_trace(
@@ -598,8 +1027,13 @@ class AdvancedStoryboardBridge:
         original_trace_path: str,
         source_engine_root: Optional[str],
         source_tmp_id: Optional[str],
+        trace_origin: Optional[str],
     ) -> Tuple[Dict[str, Any], List[str]]:
         warnings: List[str] = []
+        character_reference_hint = self.build_character_reference_hint_from_trace_data(
+            trace_data=trace_data,
+            warnings=warnings,
+        )
         scene_cards = [
             Step12SceneCard.from_dict(item)
             for item in _safe_list(trace_data.get("step12_scene_skeleton_cards"))
@@ -659,6 +1093,7 @@ class AdvancedStoryboardBridge:
             dialogue_plan_map=dialogue_plan_map,
             dialogue_card_map=dialogue_card_map,
             use_continuity_tags=use_continuity_tags,
+            style=style,
         )
 
         validation = {
@@ -666,6 +1101,7 @@ class AdvancedStoryboardBridge:
             "step12_self_check_passed": bool(step12_self_check.get("passed", False)) if step12_self_check else None,
             "step13_self_check_passed": bool(step13_self_check.get("passed", False)) if step13_self_check else None,
             "step14_self_check_passed": bool(step14_self_check.get("passed", False)) if step14_self_check else None,
+            "trace_origin": trace_origin,
             "source_scene_count": len(scene_cards),
             "selected_scene_count": len(selected_cards),
             "selected_scene_ids": [card.scene_id for card in selected_cards],
@@ -682,6 +1118,7 @@ class AdvancedStoryboardBridge:
             "stage": "step14" if dialogue_card_map else ("step13" if environment_map else "step12"),
             "engine_root": source_engine_root,
             "tmp_id": source_tmp_id,
+            "trace_origin": trace_origin,
             "original_trace_path": original_trace_path,
             "source_repo_commit": self._read_git_commit(source_engine_root),
             "user_input": _clean_text(trace_data.get("user_input")) or theme,
@@ -694,6 +1131,7 @@ class AdvancedStoryboardBridge:
             "theme": theme,
             "style": style,
             "special_requests": special_requests,
+            "character_reference_hint": character_reference_hint,
             "source": source,
             "mapping": mapping,
             "scene_cards": [asdict(card) for card in scene_cards],
@@ -707,6 +1145,388 @@ class AdvancedStoryboardBridge:
             "validation": validation,
         }
         return bundle, warnings
+
+    @staticmethod
+    def _contains_cjk(text: str) -> bool:
+        return bool(re.search(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]", text or ""))
+
+    @staticmethod
+    def _strip_leading_tags(text: str) -> Tuple[str, str]:
+        match = re.match(r"^((?:【[^】]+】\s*)*)(.*)$", text or "")
+        if not match:
+            return "", (text or "").strip()
+        return (match.group(1) or "").strip(), (match.group(2) or "").strip()
+
+    @staticmethod
+    def _extract_json_array(text: str) -> List[Dict[str, Any]]:
+        raw = (text or "").strip()
+        if not raw:
+            return []
+        raw = re.sub(r"^```(?:json)?\s*", "", raw, flags=re.IGNORECASE)
+        raw = re.sub(r"\s*```$", "", raw)
+        try:
+            parsed = json.loads(raw)
+            return parsed if isinstance(parsed, list) else []
+        except Exception:
+            pass
+
+        start = raw.find("[")
+        end = raw.rfind("]")
+        if start < 0 or end < start:
+            return []
+        snippet = raw[start : end + 1]
+        try:
+            parsed = json.loads(snippet)
+            return parsed if isinstance(parsed, list) else []
+        except Exception:
+            return []
+
+    def _translate_snippet_map(
+        self,
+        snippet_map: Dict[str, str],
+        warnings: List[str],
+    ) -> Dict[str, str]:
+        pending = {
+            key: value
+            for key, value in snippet_map.items()
+            if _clean_text(value) and self._contains_cjk(_clean_text(value))
+        }
+        if not pending:
+            return {}
+
+        try:
+            if self._english_localizer is None:
+                from src.core.llm_provider import LangChainLLMProvider
+
+                self._english_localizer = LangChainLLMProvider("script_generator")
+        except Exception as exc:
+            warnings.append(f"高级桥接英文化初始化失败，已保留原文：{exc}")
+            return {}
+
+        payload = [{"id": key, "text": value} for key, value in pending.items()]
+        system_message = (
+            "You translate storyboard-generation snippets into concise natural English for downstream image and video generation. "
+            "Return exactly one JSON array only, with items shaped as {\"id\":\"...\",\"english\":\"...\"}. "
+            "Keep the meaning accurate, concrete, and concise. "
+            "If a snippet already contains field labels such as Scene:, Action:, Prop:, or Emotion:, preserve those labels. "
+            "Do not add explanations, markdown, or extra keys."
+        )
+        prompt = (
+            "Translate every snippet into concise natural English.\n"
+            "Rules:\n"
+            "1) Keep visual facts accurate and literal.\n"
+            "2) Keep prompt-friendly phrasing for image/video generation.\n"
+            "3) Do not invent new details.\n"
+            "4) Preserve existing field labels such as Scene:, Action:, Prop:, Emotion: when they are present.\n"
+            "5) Preserve brevity.\n\n"
+            f"Input JSON:\n{json.dumps(payload, ensure_ascii=False, indent=2)}"
+        )
+        try:
+            raw = self._english_localizer.generate_text(
+                prompt=prompt,
+                system_message=system_message,
+                temperature=0.2,
+                max_tokens=2400,
+            )
+            rows = self._extract_json_array(raw)
+            translated: Dict[str, str] = {}
+            for item in rows:
+                if not isinstance(item, dict):
+                    continue
+                key = _clean_text(item.get("id"))
+                english = _clean_text(item.get("english"))
+                if key and english:
+                    translated[key] = english
+            return translated
+        except Exception as exc:
+            warnings.append(f"高级桥接英文化失败，已保留原文：{exc}")
+            return {}
+
+    def _localize_bundle_generation_fields(
+        self,
+        bundle: Dict[str, Any],
+        warnings: List[str],
+    ) -> bool:
+        shots = [item for item in _safe_list(bundle.get("shots")) if isinstance(item, dict)]
+        audio_plan = [item for item in _safe_list(bundle.get("audio_plan")) if isinstance(item, dict)]
+        if not shots and not audio_plan:
+            return False
+
+        snippet_map: Dict[str, str] = {}
+        frame_prefix_map: Dict[str, str] = {}
+        changed = False
+
+        for index, shot in enumerate(shots):
+            prefix, body = self._strip_leading_tags(_clean_text(shot.get("frame_description")))
+            if body:
+                key = f"shot_frame_body_{index}"
+                snippet_map[key] = body
+                frame_prefix_map[key] = prefix
+            for field in ("video_prompt", "environment_prompt"):
+                value = _clean_text(shot.get(field))
+                if value:
+                    snippet_map[f"shot_{field}_{index}"] = value
+
+        for index, item in enumerate(audio_plan):
+            ambient_focus = _clean_text(item.get("ambient_focus"))
+            audio_intent = _clean_text(item.get("audio_intent"))
+            if ambient_focus:
+                snippet_map[f"audio_ambient_focus_{index}"] = ambient_focus
+            if audio_intent:
+                snippet_map[f"audio_intent_{index}"] = audio_intent
+
+            speaker = _clean_text(item.get("speaker"))
+            if speaker == "旁白":
+                item["speaker"] = "Voiceover"
+                if index < len(shots):
+                    shots[index]["speaker"] = "Voiceover"
+                changed = True
+
+        translations = self._translate_snippet_map(snippet_map, warnings)
+        if not translations:
+            if changed:
+                bundle["shots"] = shots
+                bundle["audio_plan"] = audio_plan
+            return changed
+
+        for index, shot in enumerate(shots):
+            frame_key = f"shot_frame_body_{index}"
+            if frame_key in translations:
+                prefix = frame_prefix_map.get(frame_key, "").strip()
+                body = translations[frame_key]
+                shot["frame_description"] = f"{prefix}{body}" if prefix else body
+                changed = True
+            for field in ("video_prompt", "environment_prompt"):
+                key = f"shot_{field}_{index}"
+                if key in translations:
+                    shot[field] = translations[key]
+                    changed = True
+
+        for index, item in enumerate(audio_plan):
+            ambient_key = f"audio_ambient_focus_{index}"
+            intent_key = f"audio_intent_{index}"
+            if ambient_key in translations:
+                item["ambient_focus"] = translations[ambient_key]
+                if index < len(shots):
+                    shots[index]["ambient_focus"] = translations[ambient_key]
+                changed = True
+            if intent_key in translations:
+                item["audio_intent"] = translations[intent_key]
+                if index < len(shots):
+                    shots[index]["audio_intent"] = translations[intent_key]
+                changed = True
+
+        if changed:
+            bundle["shots"] = shots
+            bundle["audio_plan"] = audio_plan
+        validation = _safe_dict(bundle.get("validation"))
+        if validation:
+            validation["warnings"] = _unique_preserve_order(
+                [str(item) for item in _safe_list(validation.get("warnings"))]
+                + [str(item) for item in warnings if _clean_text(item)]
+            )
+            bundle["validation"] = validation
+        return changed
+
+    def extract_character_reference_hint_from_trace_path(
+        self,
+        trace_path: str | Path,
+        warnings: Optional[List[str]] = None,
+    ) -> str:
+        path = Path(trace_path).expanduser().resolve()
+        trace_data = self._load_json(path)
+        return self.build_character_reference_hint_from_trace_data(
+            trace_data=trace_data,
+            warnings=warnings,
+        )
+
+    def extract_character_reference_hint_from_bundle_path(
+        self,
+        bundle_path: str | Path,
+        warnings: Optional[List[str]] = None,
+    ) -> str:
+        path = Path(bundle_path).expanduser().resolve()
+        bundle = self._load_json(path)
+        direct_hint = _clean_text(bundle.get("character_reference_hint"))
+        if direct_hint:
+            return direct_hint
+
+        source_trace = _clean_text(_safe_dict(bundle.get("source")).get("original_trace_path"))
+        if not source_trace:
+            return ""
+
+        source_trace_path = Path(source_trace).expanduser()
+        if not source_trace_path.is_file():
+            return ""
+
+        return self.extract_character_reference_hint_from_trace_path(
+            source_trace_path.resolve(),
+            warnings=warnings,
+        )
+
+    def build_character_reference_hint_from_trace_data(
+        self,
+        *,
+        trace_data: Dict[str, Any],
+        warnings: Optional[List[str]] = None,
+    ) -> str:
+        active_warnings = warnings if warnings is not None else []
+        character_specs = [
+            item
+            for item in _safe_list(trace_data.get("character_specs"))
+            if isinstance(item, dict)
+        ]
+        if not character_specs:
+            return ""
+
+        protagonist = self._select_protagonist_character_spec(character_specs)
+        if not protagonist:
+            return ""
+
+        snippet_map = self._build_character_reference_snippet_map(protagonist)
+        if not snippet_map:
+            return ""
+
+        translations = self._translate_snippet_map(snippet_map, active_warnings)
+        ordered_keys = ["identity", "build", "face", "condition", "hair", "wardrobe"]
+        parts = [
+            _clean_text(translations.get(key) or snippet_map.get(key))
+            for key in ordered_keys
+            if _clean_text(translations.get(key) or snippet_map.get(key))
+        ]
+        return _truncate_text(" ; ".join(parts), 900)
+
+    @staticmethod
+    def _select_protagonist_character_spec(
+        character_specs: Sequence[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        best_item: Dict[str, Any] = {}
+        best_score = -1
+
+        for item in character_specs:
+            score = 0
+            entity_type = _clean_text(item.get("entity_type")).lower()
+            character_id = _clean_text(item.get("character_id")).upper()
+            anchors = [_clean_text(value).lower() for value in _safe_list(item.get("anchor_from_steps"))]
+
+            if entity_type == "human":
+                score += 20
+            if character_id in {"C01", "A", "MAIN", "PROTAGONIST"}:
+                score += 15
+            if any(
+                anchor in {"a", "role:a", "main", "protagonist"}
+                or anchor.startswith("role:a")
+                for anchor in anchors
+            ):
+                score += 12
+            if _clean_text(item.get("identity_summary")):
+                score += 4
+            if _safe_list(item.get("modules")):
+                score += 3
+
+            if score > best_score:
+                best_score = score
+                best_item = item
+
+        return best_item
+
+    @classmethod
+    def _build_character_reference_snippet_map(
+        cls,
+        character_spec: Dict[str, Any],
+    ) -> Dict[str, str]:
+        snippet_map: Dict[str, str] = {}
+
+        identity_text = cls._strip_character_goal_language(
+            _take_first_non_empty(
+                character_spec.get("entity_name"),
+                character_spec.get("identity_summary"),
+            )
+        )
+        if identity_text:
+            snippet_map["identity"] = f"Identity: {identity_text}"
+
+        build_lines = cls._extract_character_module_details(
+            character_spec,
+            "02_anthropometry",
+            limit=1,
+        )
+        if build_lines:
+            snippet_map["build"] = f"Build: {build_lines[0]}"
+
+        face_lines = cls._extract_character_module_details(
+            character_spec,
+            "03_face_topology",
+            limit=2,
+        )
+        if face_lines:
+            snippet_map["face"] = f"Face: {' '.join(face_lines)}"
+
+        condition_lines = cls._extract_character_module_details(
+            character_spec,
+            "04_skin_makeup_spec",
+            limit=2,
+        )
+        if condition_lines:
+            snippet_map["condition"] = f"Condition: {' '.join(condition_lines)}"
+
+        hair_lines = cls._extract_character_module_details(
+            character_spec,
+            "05_hair_spec",
+            limit=2,
+        )
+        if hair_lines:
+            snippet_map["hair"] = f"Hair: {' '.join(hair_lines)}"
+
+        wardrobe_lines = cls._extract_character_module_details(
+            character_spec,
+            "06_wardrobe_system",
+            limit=2,
+        )
+        if wardrobe_lines:
+            snippet_map["wardrobe"] = f"Wardrobe: {' '.join(wardrobe_lines)}"
+
+        return snippet_map
+
+    @staticmethod
+    def _extract_character_module_details(
+        character_spec: Dict[str, Any],
+        module_code: str,
+        limit: int = 1,
+    ) -> List[str]:
+        if limit <= 0:
+            return []
+
+        for module in _safe_list(character_spec.get("modules")):
+            if not isinstance(module, dict):
+                continue
+            if _clean_text(module.get("module_code")) != module_code:
+                continue
+
+            candidates: List[str] = []
+            for field in ("executable_details", "observable_visual"):
+                for item in _safe_list(module.get(field)):
+                    cleaned = _clean_text(item)
+                    if cleaned:
+                        candidates.append(cleaned)
+
+            return _unique_preserve_order(candidates)[:limit]
+
+        return []
+
+    @staticmethod
+    def _strip_character_goal_language(text: str) -> str:
+        cleaned = _clean_text(text)
+        if not cleaned:
+            return ""
+
+        parts = re.split(
+            r"\b(?:wants|but fears|fears|goal|needs?)\b|想要|但害怕|害怕|担心|恐惧|目标",
+            cleaned,
+            maxsplit=1,
+            flags=re.IGNORECASE,
+        )
+        return _clean_text(parts[0] if parts else cleaned)
 
     def _plan_scene_usage(
         self,
@@ -811,6 +1631,7 @@ class AdvancedStoryboardBridge:
         dialogue_plan_map: Dict[str, Dict[str, Any]],
         dialogue_card_map: Dict[str, Dict[str, Any]],
         use_continuity_tags: bool,
+        style: str,
     ) -> Tuple[List[BridgeShot], List[BridgeAudioPlanItem]]:
         shots: List[BridgeShot] = []
         audio_plan: List[BridgeAudioPlanItem] = []
@@ -824,7 +1645,7 @@ class AdvancedStoryboardBridge:
             dialogue_card = dialogue_card_map.get(card.scene_id, {})
 
             for beat_index, beat_type in enumerate(beat_types):
-                continuity = "切场" if beat_index == 0 else "连续"
+                continuity = "Cut" if beat_index == 0 else "Continuous"
                 audio_item = self._build_audio_plan_item(
                     shot_id=str(next_shot_number),
                     card=card,
@@ -842,6 +1663,8 @@ class AdvancedStoryboardBridge:
                         beat_type=beat_type,
                         frame_description=self._build_frame_description(
                             card=card,
+                            meta=meta,
+                            environment=environment,
                             beat_type=beat_type,
                             continuity=continuity,
                             use_continuity_tags=use_continuity_tags,
@@ -851,11 +1674,12 @@ class AdvancedStoryboardBridge:
                             meta=meta,
                             environment=environment,
                             beat_type=beat_type,
+                            style=style,
                         ),
                         participants=card.participants,
                         source_refs=card.source_refs,
                         step10_meta=asdict(meta) if meta else {},
-                        environment_prompt=self._build_environment_prompt(environment),
+                        environment_prompt=self._build_environment_prompt(environment, card),
                         environment_identity=self._environment_identity(environment, card),
                         observable_inventory_summary=self._build_observable_inventory_summary(environment),
                         audio_mode=audio_item.audio_mode,
@@ -932,16 +1756,71 @@ class AdvancedStoryboardBridge:
     def _environment_identity(self, environment: Dict[str, Any], card: Step12SceneCard) -> str:
         return _take_first_non_empty(environment.get("scene_identity"), card.entry_point, card.scene_title)
 
-    def _build_environment_prompt(self, environment: Dict[str, Any]) -> str:
+    @staticmethod
+    def _first_clause(text: Any, max_len: int = 48) -> str:
+        cleaned = _clean_text(text)
+        if not cleaned:
+            return ""
+        part = re.split(r"[；;。.!?\n]", cleaned, maxsplit=1)[0].strip()
+        return _truncate_text(part, max_len)
+
+    def _build_scene_hint(self, environment: Dict[str, Any], card: Step12SceneCard) -> str:
+        scene_identity = _clean_text(environment.get("scene_identity"))
+        if scene_identity:
+            parts = [part.strip() for part in scene_identity.split("|") if part.strip()]
+            candidates: List[str] = []
+            if len(parts) >= 2:
+                candidates.append(parts[1])
+            candidates.extend(parts)
+            for candidate in candidates:
+                clause = self._first_clause(candidate, max_len=42)
+                if clause:
+                    return clause
+        for candidate in (card.entry_point, card.scene_title):
+            clause = self._first_clause(candidate, max_len=42)
+            if clause:
+                return clause
+        return ""
+
+    @staticmethod
+    def _build_visual_mood_hint(environment: Dict[str, Any]) -> str:
+        color = _safe_dict(environment.get("color_system"))
+        color_parts: List[str] = []
+        base = _clean_text(color.get("base"))
+        accent = _clean_text(color.get("accent"))
+        if base:
+            color_parts.append(f"{_truncate_text(base, 24)} palette")
+        if accent:
+            color_parts.append(f"{_truncate_text(accent, 20)} accents")
+
+        weather = _clean_text(environment.get("micro_weather_signature"))
+        weather = AdvancedStoryboardBridge._first_clause(weather, max_len=32) if weather else ""
+        return _join_non_empty(
+            [", ".join(color_parts) if color_parts else "", weather],
+            sep=", ",
+        )
+
+    @staticmethod
+    def _build_background_structure_hint(environment: Dict[str, Any]) -> str:
+        planes = []
+        foreground = AdvancedStoryboardBridge._first_clause(environment.get("foreground_plan"), max_len=28)
+        midground = AdvancedStoryboardBridge._first_clause(environment.get("midground_plan"), max_len=28)
+        background = AdvancedStoryboardBridge._first_clause(environment.get("background_plan"), max_len=28)
+        if foreground:
+            planes.append(f"foreground {foreground}")
+        if midground:
+            planes.append(f"midground {midground}")
+        if background:
+            planes.append(f"background {background}")
+        return ", ".join(planes[:3])
+
+    def _build_environment_prompt(self, environment: Dict[str, Any], card: Step12SceneCard) -> str:
         return _join_non_empty(
             [
-                _truncate_text(environment.get("scene_identity"), 24),
-                _truncate_text(environment.get("morphology_profile"), 24),
-                _truncate_text(environment.get("micro_weather_signature"), 18),
-                _truncate_text(environment.get("foreground_plan"), 28),
-                _truncate_text(environment.get("midground_plan"), 28),
-                _truncate_text(environment.get("background_plan"), 28),
-            ]
+                self._build_scene_hint(environment, card),
+                self._build_visual_mood_hint(environment),
+            ],
+            sep="; ",
         )
 
     def _build_observable_inventory_summary(self, environment: Dict[str, Any]) -> str:
@@ -961,18 +1840,56 @@ class AdvancedStoryboardBridge:
         self,
         *,
         card: Step12SceneCard,
+        meta: Optional[Step10SceneMeta],
+        environment: Dict[str, Any],
         beat_type: str,
         continuity: str,
         use_continuity_tags: bool,
     ) -> str:
+        scene_hint = self._build_scene_hint(environment, card)
         parts = [
-            f"动作:{_truncate_text(self._frame_action_text(card, beat_type), 32) or '主体处于当前状态'}",
-            f"道具:{_truncate_text(self._prop_hint_text(card), 16) or '关键物件连续'}",
+            f"Scene: {scene_hint}" if scene_hint else "",
+            f"Action: {_truncate_text(self._frame_action_text(card, beat_type), 32) or 'the subject remains in the current state'}",
+            f"Prop: {_truncate_text(self._prop_hint_text(card), 16) or 'key prop continuity'}",
+            f"Emotion: {self._frame_emotion_hint(card, meta)}",
         ]
-        body = "；".join(part for part in parts if part)
+        body = "; ".join(part for part in parts if part)
         if not use_continuity_tags:
             return body
-        return f"【场景:{card.scene_id}】【承接:{continuity}】{body}"
+        return f"【Scene:{card.scene_id}】【Flow:{continuity}】{body}"
+
+    @staticmethod
+    def _frame_emotion_hint(card: Step12SceneCard, meta: Optional[Step10SceneMeta]) -> str:
+        source = " ".join(
+            [
+                _clean_text(card.emotion_marker),
+                _clean_text(meta.emotion_temperature if meta else ""),
+            ]
+        ).lower()
+        keyword_map = (
+            (("恐惧", "fear", "afraid"), "tense"),
+            (("不安", "uneasy", "anxious"), "uneasy"),
+            (("迟疑", "hesitation", "犹豫"), "hesitant"),
+            (("愤怒", "anger", "angry"), "angry"),
+            (("悲伤", "sad", "失落"), "sad"),
+            (("喜悦", "joy", "relieved", "释然"), "relieved"),
+            (("压抑", "restrained", "克制"), "restrained"),
+            (("震惊", "shock", "惊讶", "surprise"), "shocked"),
+        )
+        for keywords, value in keyword_map:
+            if any(keyword in source for keyword in keywords):
+                return value
+
+        temperature = meta.emotion_temperature if meta else 0
+        if temperature >= 5:
+            return "highly tense"
+        if temperature >= 4:
+            return "stressed"
+        if temperature >= 3:
+            return "tense"
+        if temperature >= 2:
+            return "restrained"
+        return "calm"
 
     def _build_video_prompt(
         self,
@@ -981,18 +1898,28 @@ class AdvancedStoryboardBridge:
         meta: Optional[Step10SceneMeta],
         environment: Dict[str, Any],
         beat_type: str,
+        style: str,
     ) -> str:
         intensity = meta.intensity_level if meta else 0
         emotion_temperature = meta.emotion_temperature if meta else 0
+        environment_prompt = self._build_environment_prompt(environment, card)
         return _join_non_empty(
             [
                 _truncate_text(self._video_action_text(card, beat_type), 80),
-                f"环境设定：{self._build_environment_prompt(environment)}" if self._build_environment_prompt(environment) else "",
+                f"Environment: {environment_prompt}" if environment_prompt else "",
+                self._build_style_guidance(style),
                 self._camera_motion_text(beat_type, intensity),
                 self._rhythm_text(beat_type, intensity, emotion_temperature),
-                "保持人物身份、服装、关键道具与场景关系连续。",
+                "Keep character identity, wardrobe, key props, and scene relationships continuous.",
             ]
         )
+
+    @staticmethod
+    def _build_style_guidance(style: str) -> str:
+        cleaned = _clean_text(style)
+        if not cleaned:
+            return ""
+        return f"Visual style: {_truncate_text(cleaned, 140)}"
 
     @staticmethod
     def _frame_action_text(card: Step12SceneCard, beat_type: str) -> str:
@@ -1007,36 +1934,74 @@ class AdvancedStoryboardBridge:
     @staticmethod
     def _video_action_text(card: Step12SceneCard, beat_type: str) -> str:
         if beat_type == "entry":
-            return _take_first_non_empty(card.action_probe, card.entry_point, card.target_and_resistance, "主体进入场景并建立行动目标")
+            return _take_first_non_empty(card.action_probe, card.entry_point, card.target_and_resistance, "the subject enters the scene and establishes a clear objective")
         if beat_type == "escalation":
-            return _take_first_non_empty(card.action_escalation, card.action_commit_or_retreat, card.key_choice, "主体推动冲突继续升级")
+            return _take_first_non_empty(card.action_escalation, card.action_commit_or_retreat, card.key_choice, "the subject pushes the conflict into a more intense phase")
         if beat_type == "outcome":
-            return _take_first_non_empty(card.result, card.hook, card.key_choice, "主体承接结果并把后果推向下一步")
-        return _take_first_non_empty(card.action_probe, card.target_and_resistance, card.entry_point, "主体处理当前目标与阻力")
+            return _take_first_non_empty(card.result, card.hook, card.key_choice, "the subject absorbs the result and carries the consequence forward")
+        return _take_first_non_empty(card.action_probe, card.target_and_resistance, card.entry_point, "the subject handles the current objective and resistance")
 
     @staticmethod
     def _prop_hint_text(card: Step12SceneCard) -> str:
-        return _take_first_non_empty(card.key_choice, card.kip_marker, "关键物件连续")
+        combined = " ".join(
+            [
+                card.entry_point,
+                card.action_probe,
+                card.action_escalation,
+                card.action_commit_or_retreat,
+                card.result,
+                card.key_choice,
+                card.kip_marker,
+            ]
+        ).lower()
+        keyword_map = (
+            (("手机", "screen", "phone", "录屏", "截图"), "phone screen"),
+            (("钢琴", "piano", "琴键"), "piano"),
+            (("麦克风", "microphone", "mic"), "microphone"),
+            (("门票", "ticket"), "ticket"),
+            (("文件", "document", "合同", "paper"), "document"),
+            (("电动车", "bike", "bicycle", "scooter"), "e-bike"),
+            (("雨伞", "umbrella"), "umbrella"),
+            (("钥匙", "key"), "key"),
+            (("酒杯", "glass", "杯"), "drinking glass"),
+            (("花束", "flowers", "bouquet", "花"), "bouquet"),
+            (("相机", "camera"), "camera"),
+            (("信封", "envelope"), "envelope"),
+        )
+        for keywords, value in keyword_map:
+            if any(keyword in combined for keyword in keywords):
+                return value
+        fallback = _take_first_non_empty(card.kip_marker, card.key_choice)
+        fallback = AdvancedStoryboardBridge._first_clause(fallback, max_len=24) if fallback else ""
+        return fallback or "key prop continuity"
 
     @staticmethod
     def _camera_motion_text(beat_type: str, intensity: int) -> str:
         if beat_type == "entry":
-            return "镜头先建立空间关系，再轻推到主体。"
+            return "Establish the spatial relationship first, then move toward the subject only if needed and in a restrained way."
         if beat_type == "escalation":
-            return "镜头跟随主体动作推进，保持适度压迫感。" if intensity >= 4 else "镜头顺着主体动作轻推并跟随。"
+            return (
+                "Let the camera follow the subject's action in a restrained, motivated way, with controlled pressure."
+                if intensity >= 4
+                else "Use only a restrained follow or slight push if it is motivated by the subject's action."
+            )
         if beat_type == "outcome":
-            return "镜头短暂停留结果，再把注意力推向后果。"
-        return "镜头紧跟主体动作并持续推进。" if intensity >= 4 else "镜头轻微推进，聚焦主体与关键物件。"
+            return "Hold on the result briefly, then gently shift attention toward the consequence."
+        return (
+            "Keep the motion motivated by the subject's action without exaggerated zooms or theatrical movement."
+            if intensity >= 4
+            else "Keep the camera mostly stable, with only a slight adjustment toward the subject and key prop if needed."
+        )
 
     @staticmethod
     def _rhythm_text(beat_type: str, intensity: int, emotion_temperature: int) -> str:
         if beat_type == "outcome":
-            return "节奏收束，但保留后续张力。"
+            return "Let the rhythm resolve slightly while preserving forward tension."
         if intensity >= 4 or emotion_temperature >= 4:
-            return "节奏逐步加压，动作变化清晰可见。"
+            return "Increase the pressure progressively and make action changes clearly readable."
         if beat_type == "entry":
-            return "节奏克制，先建立人物与场景关系。"
-        return "节奏稳步推进，保持单一动作主线。"
+            return "Keep the rhythm restrained and first establish the subject's relationship to the scene."
+        return "Advance the rhythm steadily and keep one clear action line."
 
     def _build_audio_plan_item(
         self,
@@ -1057,7 +2022,7 @@ class AdvancedStoryboardBridge:
                 spoken_text = " ".join(_clean_text(line.get("utterance")) for line in selected_lines if _clean_text(line.get("utterance")))
             else:
                 spoken_text = " ".join(
-                    f"{_clean_text(line.get('speaker'))}：{_clean_text(line.get('utterance'))}"
+                    f"{_clean_text(line.get('speaker'))}: {_clean_text(line.get('utterance'))}"
                     for line in selected_lines
                     if _clean_text(line.get("speaker")) and _clean_text(line.get("utterance"))
                 )
@@ -1087,7 +2052,7 @@ class AdvancedStoryboardBridge:
                 source_scene_id=card.scene_id,
                 beat_type=beat_type,
                 audio_mode="voiceover",
-                speaker="旁白",
+                speaker="Voiceover",
                 spoken_text=voiceover_text,
                 subtitle_text=voiceover_text,
                 lip_sync_required=False,
@@ -1113,7 +2078,7 @@ class AdvancedStoryboardBridge:
             spoken_text="",
             subtitle_text="",
             lip_sync_required=False,
-            audio_intent=_take_first_non_empty(silence_text, dialogue_plan.get("structure_task"), "保留环境声推进画面"),
+            audio_intent=_take_first_non_empty(silence_text, dialogue_plan.get("structure_task"), "Let ambient sound carry the shot forward"),
             ambient_focus=ambient_focus,
             line_ids=[],
             source_scene_goal=_clean_text(dialogue_card.get("scene_goal")),
@@ -1196,10 +2161,10 @@ class AdvancedStoryboardBridge:
             return _truncate_text(ambient, 36)
         combined = " ".join([card.scene_title, card.entry_point, card.action_probe, card.action_escalation, card.result]).lower()
         if "掌声" in combined or "applause" in combined:
-            return "观众掌声与厅堂混响"
+            return "audience applause with hall reverb"
         if "钢琴" in combined or "演奏" in combined or "music" in combined:
-            return "乐器声与空间混响"
-        return "环境底噪与空间氛围"
+            return "instrument resonance with room reverb"
+        return "ambient room tone"
 
     def _write_bundle(self, bundle: Dict[str, Any]) -> Path:
         bundle_path = self.external_dir / self.BUNDLE_FILENAME
@@ -1216,6 +2181,8 @@ class AdvancedStoryboardBridge:
             "# Advanced Storyboard Bridge Report",
             "",
             f"- theme: {bundle.get('theme') or ''}",
+            f"- style: {bundle.get('style') or ''}",
+            f"- special_requests: {bundle.get('special_requests') or ''}",
             f"- schema_version: {bundle.get('schema_version') or ''}",
             f"- bridge_version: {bundle.get('bridge_version') or ''}",
             f"- source_engine: {source.get('engine') or ''}",

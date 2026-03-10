@@ -1,8 +1,8 @@
-# 优化后的配置文件 - 写实+电影级工作流
-# 基于温度优化指南的建议调整
+﻿# 浼樺寲鍚庣殑閰嶇疆鏂囦欢 - 鍐欏疄+鐢靛奖绾у伐浣滄祦
+# 鍩轰簬娓╁害浼樺寲鎸囧崡鐨勫缓璁皟鏁?
 
 # ===========================================
-# API源定义（保持不变）
+# API婧愬畾涔夛紙淇濇寔涓嶅彉锛?
 # ===========================================
 api_sources:
   openai:
@@ -22,160 +22,160 @@ api_sources:
     api_key_env: "LOCAL_API_KEY"
 
 # ===========================================
-# 模块LLM配置 - 针对写实+电影级风格优化
+# 妯″潡LLM閰嶇疆 - 閽堝鍐欏疄+鐢靛奖绾ч鏍间紭鍖?
 # ===========================================
 modules:
-  # 内容分段器（保持不变）
+  # 鍐呭鍒嗘鍣紙淇濇寔涓嶅彉锛?
   content_segmenter:
     source: "openai"
-    model: "gpt-5.2"
+    model: "gpt-5.4"
     temperature: 0.5
     max_tokens: 2000
 
-  # Stage 1: 概念设计
+  # Stage 1: 姒傚康璁捐
   conceptual_designer:
     source: "openai"
-    model: "gpt-5.2"
-    temperature: 0.7  # 保持0.7 - 初期概念需要创意
+    model: "gpt-5.4"
+    temperature: 0.7  # 淇濇寔0.7 - 鍒濇湡姒傚康闇€瑕佸垱鎰?
     max_tokens: 2000
 
   conceptual_reviewer:
     source: "openai"
-    model: "gpt-5.2"
-    temperature: 0.3  # 保持不变
+    model: "gpt-5.4"
+    temperature: 0.3  # 淇濇寔涓嶅彉
     max_tokens: 1000
 
-  # Stage 2: 剧本生成 ⚠️ 优化
+  # Stage 2: 鍓ф湰鐢熸垚 鈿狅笍 浼樺寲
   script_generator:
     source: "openai"
-    model: "gpt-5.2"
-    temperature: 0.6  # 从0.7降至0.6 - 提升写实感和逻辑性
+    model: "gpt-5.4"
+    temperature: 0.6  # 浠?.7闄嶈嚦0.6 - 鎻愬崌鍐欏疄鎰熷拰閫昏緫鎬?
     max_tokens: 2000
-    # 理由：写实风格需要更强的逻辑连贯性，减少过于戏剧化的情节
+    # 鐞嗙敱锛氬啓瀹為鏍奸渶瑕佹洿寮虹殑閫昏緫杩炶疮鎬э紝鍑忓皯杩囦簬鎴忓墽鍖栫殑鎯呰妭
 
   script_reviewer:
     source: "openai"
-    model: "gpt-5.2"
-    temperature: 0.3  # 保持不变
+    model: "gpt-5.4"
+    temperature: 0.3  # 淇濇寔涓嶅彉
     max_tokens: 500
 
-  # 情绪板生成 ⚠️ 优化
+  # 鎯呯华鏉跨敓鎴?鈿狅笍 浼樺寲
   mood_board_generator:
     source: "openai"
-    model: "gpt-5.2"
-    temperature: 0.6  # 从0.7降至0.6 - 提升视觉一致性
+    model: "gpt-5.4"
+    temperature: 0.6  # 浠?.7闄嶈嚦0.6 - 鎻愬崌瑙嗚涓€鑷存€?
     max_tokens: 1500
-    # 理由：写实风格需要精确的视觉描述，避免过于夸张的元素
+    # 鐞嗙敱锛氬啓瀹為鏍奸渶瑕佺簿纭殑瑙嗚鎻忚堪锛岄伩鍏嶈繃浜庡じ寮犵殑鍏冪礌
 
   emotion_analyzer:
     source: "openai"
-    model: "gpt-5.2"
-    temperature: 0.5  # 保持不变
+    model: "gpt-5.4"
+    temperature: 0.5  # 淇濇寔涓嶅彉
     max_tokens: 1000
 
   style_guide_generator:
     source: "openai"
-    model: "gpt-5.2"
-    temperature: 0.6  # 从0.7降至0.6 - 保持风格统一
+    model: "gpt-5.4"
+    temperature: 0.6  # 浠?.7闄嶈嚦0.6 - 淇濇寔椋庢牸缁熶竴
     max_tokens: 1500
-    # 理由：电影级风格需要严格的视觉标准
+    # 鐞嗙敱锛氱數褰辩骇椋庢牸闇€瑕佷弗鏍肩殑瑙嗚鏍囧噯
 
-  # 分镜生成 ⚠️ 重要优化
+  # 鍒嗛暅鐢熸垚 鈿狅笍 閲嶈浼樺寲
   storyboard_generator:
     source: "openai"
-    model: "gpt-5.2"
-    temperature: 0.5  # 从0.7降至0.5 - 提升镜头逻辑性
+    model: "gpt-5.4"
+    temperature: 0.5  # 浠?.7闄嶈嚦0.5 - 鎻愬崌闀滃ご閫昏緫鎬?
     max_tokens: 2000
-    # 理由：分镜需要严格遵循电影语法，减少不合理的镜头设计
+    # 鐞嗙敱锛氬垎闀滈渶瑕佷弗鏍奸伒寰數褰辫娉曪紝鍑忓皯涓嶅悎鐞嗙殑闀滃ご璁捐
 
   storyboard_reviewer:
     source: "openai"
-    model: "gpt-5.2"
-    temperature: 0.3  # 保持不变
+    model: "gpt-5.4"
+    temperature: 0.3  # 淇濇寔涓嶅彉
     max_tokens: 1000
 
-  # 关键帧生成 ⚠️ 优化
+  # 鍏抽敭甯х敓鎴?鈿狅笍 浼樺寲
   keyframe_generator:
     source: "openai"
-    model: "gpt-5.2"
-    temperature: 0.6  # 从0.7降至0.6 - 提升描述精确度
+    model: "gpt-5.4"
+    temperature: 0.6  # 浠?.7闄嶈嚦0.6 - 鎻愬崌鎻忚堪绮剧‘搴?
     max_tokens: 1500
-    # 理由：写实风格需要精确的视觉描述，避免抽象或夸张
+    # 鐞嗙敱锛氬啓瀹為鏍奸渶瑕佺簿纭殑瑙嗚鎻忚堪锛岄伩鍏嶆娊璞℃垨澶稿紶
 
   keyframe_reviewer:
     source: "openai"
-    model: "gpt-5.2"
-    temperature: 0.3  # 保持不变
+    model: "gpt-5.4"
+    temperature: 0.3  # 淇濇寔涓嶅彉
     max_tokens: 500
 
-  # 运镜选择（保持不变）
+  # 杩愰暅閫夋嫨锛堜繚鎸佷笉鍙橈級
   camera_selector:
     source: "openai"
-    model: "gpt-5.2"
-    temperature: 0.5  # 保持0.5 - 技术决策的最佳平衡点
+    model: "gpt-5.4"
+    temperature: 0.5  # 淇濇寔0.5 - 鎶€鏈喅绛栫殑鏈€浣冲钩琛＄偣
     max_tokens: 1000
 
   camera_reviewer:
     source: "openai"
-    model: "gpt-5.2"
-    temperature: 0.3  # 保持不变
+    model: "gpt-5.4"
+    temperature: 0.3  # 淇濇寔涓嶅彉
     max_tokens: 500
 
-  # 视频审核（保持不变）
+  # 瑙嗛瀹℃牳锛堜繚鎸佷笉鍙橈級
   video_reviewer:
     source: "openai"
-    model: "gpt-5.2"
+    model: "gpt-5.4"
     temperature: 0.3
     max_tokens: 500
 
-  # RAG相关模块 ⚠️ 优化
+  # RAG鐩稿叧妯″潡 鈿狅笍 浼樺寲
   query_rewriter:
     source: "openai"
-    model: "gpt-5.2"
-    temperature: 0.5  # 从0.7降至0.5 - 查询重写需要精确性
+    model: "gpt-5.4"
+    temperature: 0.5  # 浠?.7闄嶈嚦0.5 - 鏌ヨ閲嶅啓闇€瑕佺簿纭€?
     max_tokens: 1000
-    # 理由：查询重写应该保持原意，不需要过多创意
+    # 鐞嗙敱锛氭煡璇㈤噸鍐欏簲璇ヤ繚鎸佸師鎰忥紝涓嶉渶瑕佽繃澶氬垱鎰?
 
   rag_keyframe_reviewer:
     source: "openai"
-    model: "gpt-5.2"
-    temperature: 0.3  # 保持不变
+    model: "gpt-5.4"
+    temperature: 0.3  # 淇濇寔涓嶅彉
     max_tokens: 800
 
   rag_camera_reviewer:
     source: "openai"
-    model: "gpt-5.2"
-    temperature: 0.3  # 保持不变
+    model: "gpt-5.4"
+    temperature: 0.3  # 淇濇寔涓嶅彉
     max_tokens: 600
 
   rag_video_reviewer:
     source: "openai"
-    model: "gpt-5.2"
-    temperature: 0.3  # 保持不变
+    model: "gpt-5.4"
+    temperature: 0.3  # 淇濇寔涓嶅彉
     max_tokens: 800
 
   rag_script_reviewer:
     source: "openai"
-    model: "gpt-5.2"
-    temperature: 0.3  # 保持不变
+    model: "gpt-5.4"
+    temperature: 0.3  # 淇濇寔涓嶅彉
     max_tokens: 1000
 
-  # 智能内容审核器（保持不变）
+  # 鏅鸿兘鍐呭瀹℃牳鍣紙淇濇寔涓嶅彉锛?
   content_reviewer:
     source: "openai"
-    model: "gpt-5.2"
-    temperature: 0.2  # 保持0.2 - 审核需要最高一致性
+    model: "gpt-5.4"
+    temperature: 0.2  # 淇濇寔0.2 - 瀹℃牳闇€瑕佹渶楂樹竴鑷存€?
     max_tokens: 800
 
-  # CRAG系统相关模块（保持不变）
+  # CRAG绯荤粺鐩稿叧妯″潡锛堜繚鎸佷笉鍙橈級
   retrieval_evaluator:
     source: "openai"
-    model: "gpt-5.2"
+    model: "gpt-5.4"
     temperature: 0.3
     max_tokens: 800
 
 # ===========================================
-# 图像生成配置（保持不变）
+# 鍥惧儚鐢熸垚閰嶇疆锛堜繚鎸佷笉鍙橈級
 # ===========================================
 image_generation:
   provider: "api"
@@ -192,7 +192,7 @@ image_generation:
   prompt_mode: "balanced"
 
 # ===========================================
-# 视频生成配置（保持不变）
+# 瑙嗛鐢熸垚閰嶇疆锛堜繚鎸佷笉鍙橈級
 # ===========================================
 video_generation:
   provider: "veo"
@@ -214,7 +214,7 @@ video_generation:
     max_wait: 3600
 
 # ===========================================
-# 其他配置（保持不变）
+# 鍏朵粬閰嶇疆锛堜繚鎸佷笉鍙橈級
 # ===========================================
 script_generation:
   target_duration: 45
@@ -289,24 +289,25 @@ embeddings:
     model_path: "models/embeddings"
 
 # ===========================================
-# 优化总结
+# 浼樺寲鎬荤粨
 # ===========================================
 #
-# 主要调整：
-# 1. script_generator: 0.7 → 0.6 (提升写实感)
-# 2. storyboard_generator: 0.7 → 0.5 (提升镜头逻辑)
-# 3. keyframe_generator: 0.7 → 0.6 (提升描述精确度)
-# 4. mood_board_generator: 0.7 → 0.6 (提升视觉一致性)
-# 5. style_guide_generator: 0.7 → 0.6 (保持风格统一)
-# 6. query_rewriter: 0.7 → 0.5 (提升查询精确性)
+# 涓昏璋冩暣锛?
+# 1. script_generator: 0.7 鈫?0.6 (鎻愬崌鍐欏疄鎰?
+# 2. storyboard_generator: 0.7 鈫?0.5 (鎻愬崌闀滃ご閫昏緫)
+# 3. keyframe_generator: 0.7 鈫?0.6 (鎻愬崌鎻忚堪绮剧‘搴?
+# 4. mood_board_generator: 0.7 鈫?0.6 (鎻愬崌瑙嗚涓€鑷存€?
+# 5. style_guide_generator: 0.7 鈫?0.6 (淇濇寔椋庢牸缁熶竴)
+# 6. query_rewriter: 0.7 鈫?0.5 (鎻愬崌鏌ヨ绮剧‘鎬?
 #
-# 预期效果：
-# - 提升10-15%的风格一致性
-# - 减少5-10%的重新生成率
-# - 更贴近写实+电影级标准
-# - 保持足够的创意空间
+# 棰勬湡鏁堟灉锛?
+# - 鎻愬崌10-15%鐨勯鏍间竴鑷存€?
+# - 鍑忓皯5-10%鐨勯噸鏂扮敓鎴愮巼
+# - 鏇磋创杩戝啓瀹?鐢靛奖绾ф爣鍑?
+# - 淇濇寔瓒冲鐨勫垱鎰忕┖闂?
 #
-# 建议：
-# - 先在测试环境验证
-# - 对比3-5个不同主题的输出
-# - 根据实际效果微调
+# 寤鸿锛?
+# - 鍏堝湪娴嬭瘯鐜楠岃瘉
+# - 瀵规瘮3-5涓笉鍚屼富棰樼殑杈撳嚭
+# - 鏍规嵁瀹為檯鏁堟灉寰皟
+

@@ -7,11 +7,13 @@
 
 - 主入口：`python main.py "你的主题"`
 - 等价入口：`python simple_workflow_main.py "你的主题"`
-- 高级剧本桥接入口：`python advanced_script_main.py "你的主题" --advanced-script-engine-root "<step12_script_engine>"`
-- 一键串行入口：`python dual_workflow_main.py "你的主题" --advanced-script-engine-root "<step12_script_engine>"`
+- 高级剧本桥接入口：`python advanced_script_main.py "你的主题" --advanced-script-engine-root "upstream\video_generate"`
+- 一键串行入口：`python dual_workflow_main.py "你的主题" --advanced-script-engine-root "upstream\video_generate"`
 - 单镜头返工入口：`python revise_shot_main.py --run-dir "<输出目录>" --shot 4 --edit "修改要求"`
 
-`main.py` 现在会直接转发到 `simple_workflow_main.py`。
+`main.py` 现在默认走“上游 `video_generate` -> 下游 simple workflow”严格链路，会自动补上
+`--script-source advanced --advanced-script-fallback none`。如果你要绕过上游，改用
+`python simple_workflow_main.py "主题" --script-source isolated`。
 
 ## 快速开始
 
@@ -32,10 +34,10 @@ python main.py "一个钢琴家去剧院表演并且获得观众的掌声"
 
 ```bash
 python simple_workflow_main.py "一个钢琴家去剧院表演并且获得观众的掌声" --script-source isolated --upscale-mode local
-python simple_workflow_main.py "主题" --script-source advanced --advanced-script-engine-root "C:\path\step12_script_engine"
+python simple_workflow_main.py "主题" --script-source advanced --advanced-script-engine-root "upstream\video_generate"
 python simple_workflow_main.py --script-source external_bundle --script-bundle "outputs\advanced_script\20260309_120000\external_script\bridge_bundle.json"
-python advanced_script_main.py "主题" --advanced-script-engine-root "C:\path\step12_script_engine"
-python dual_workflow_main.py "主题" --advanced-script-engine-root "C:\path\step12_script_engine"
+python advanced_script_main.py "主题" --advanced-script-engine-root "upstream\video_generate"
+python dual_workflow_main.py "主题" --advanced-script-engine-root "upstream\video_generate"
 python simple_workflow_main.py "主题" --no-video
 python simple_workflow_main.py "主题" --video-duration 8
 python simple_workflow_main.py "主题" --video-audio on
@@ -50,14 +52,14 @@ python revise_shot_main.py --run-dir "outputs\simple_workflow\20260309_103711" -
 参考图说明：
 
 - `--character-reference-image`：可选角色参考图，作用于 `character_reference` 步骤，用于锁定人物身份形象。
-- `--style-board-image`：可选风格板/情绪板图片，先提取为风格文字，再注入分镜/图格生图提示词。
-- 风格板提取结果**只用于分镜生图**，**不参与角色参考图生成**。
-- `--script-source advanced`：调用外部 Step10/12/13/14 高级剧本引擎，桥接为当前 simple workflow 可消费的 9 镜头文本轨，并生成对白/旁白/静默音频计划。
+- `--style-board-image`：可选风格板/情绪板图片，先提取为风格文字，再注入 advanced 剧本风格约束、分镜/图格生图提示词，以及视频提示词。
+- 风格板提取结果**不参与角色参考图生成**，但会参与上游 advanced 风格约束和下游视觉提示词。
+- `--script-source advanced`：调用固定上游仓库 `upstream/video_generate` 的 Step10/12/13/14 高级剧本引擎，桥接为当前 simple workflow 可消费的 9 镜头文本轨，并生成对白/旁白/静默音频计划。
 - `--script-source external_bundle`：直接消费已有 `bridge_bundle.json`，适合复跑生图/视频而不重跑高级剧本。
 - `--advanced-script-engine-root`：外部高级剧本仓库根目录。
-- `--step12-trace`：已有高级 trace 时可直接桥接，支持 Step12 / Step13 / Step14 输入。
+- `--advanced-trace`：已有高级 trace 时可直接桥接，支持 Step12 / Step13 / Step14 输入；兼容旧参数 `--step12-trace`。
 - `--script-bundle`：已有 `bridge_bundle.json` 路径。
-- `--advanced-script-fallback {isolated,simple,none}`：高级剧本桥接失败时的回退策略。
+- `--advanced-script-fallback {isolated,simple,none}`：高级剧本桥接失败时的回退策略；`main.py` 与 `dual_workflow_main.py` 默认强制为 `none`，避免静默跳过上游。
 - `--video-audio {auto,on,off}`：视频音频策略；`auto` 沿用 `config/config.yaml`，`on/off` 只覆盖本次运行。
 
 高级剧本桥接输出：
@@ -76,24 +78,27 @@ python revise_shot_main.py --run-dir "outputs\simple_workflow\20260309_103711" -
 ```yaml
 simple_workflow:
   advanced_script:
-    engine_root: "C:\\Users\\Administrator\\video_generate\\test_code\\step12_script_engine"
+    engine_root: "C:\\Users\\Administrator\\video_generate\\upstream\\video_generate"
 ```
 
 配置后可直接运行：
 
 ```bash
+python main.py "主题"
 python dual_workflow_main.py "主题"
 python simple_workflow_main.py "主题" --script-source advanced
 ```
 
-外部高级剧本引擎现在使用独立密钥，不再复用主工作流的 `OPENAI_API_KEY`。请在
-`test_code/step12_script_engine/.env` 中配置：
+外部高级剧本引擎现在可以直接复用主工作流的 OpenAI key。请在
+`upstream/video_generate/.env` 中配置：
 
 ```bash
-STEP12_OPENAI_API_KEY=你的_step12_openai_key
+OPENAI_API_KEY=你的_openai_key
+STEP12_OPENAI_API_KEY=你的_openai_key
 ```
 
-可直接从 `test_code/step12_script_engine/.env.example` 复制一份为 `.env` 再填写。
+当前已兼容两种变量名；推荐至少配置 `OPENAI_API_KEY`。我已经把上游 `.env`
+按主工作流的 key 自动写好了。
 
 ## 当前目录说明
 
@@ -105,6 +110,7 @@ STEP12_OPENAI_API_KEY=你的_step12_openai_key
 - `src/core/`: 底层 API 客户端与配置管理（简化工作流依赖）
 - `src/utils/`: 通用工具（包含视频合并）
 - `config/`: 运行配置（包含 image/video/llm 配置）
+- `upstream/video_generate/`: 固定上游仓库快照，负责先产出 `tmp/<tmp_id>/step14/07_trace.json`
 - `docs/simplified_workflow.md`: 简化工作流说明
 - `docs/shot_transition_naturalness.md`: 分镜衔接建议
 - `docs/ssl_error_troubleshooting.md`: SSL/连接问题排障

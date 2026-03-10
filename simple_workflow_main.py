@@ -96,10 +96,15 @@ def main() -> None:
         help="外部高级剧本仓库根目录（不传则依次尝试 config/config.yaml、环境变量、默认目录）",
     )
     parser.add_argument(
+        "--advanced-trace",
         "--step12-trace",
+        dest="advanced_trace",
         type=_existing_file,
         default=None,
-        help="已有高级 trace 路径（支持 Step12/Step13/Step14；script-source=advanced 时可直接复用）",
+        help=(
+            "已有高级 trace 路径（推荐使用 --advanced-trace；兼容旧参数 --step12-trace）。"
+            "支持 Step12/Step13/Step14；script-source=advanced 时可直接复用"
+        ),
     )
     parser.add_argument(
         "--script-bundle",
@@ -214,7 +219,7 @@ def main() -> None:
     if not theme:
         if script_source == "external_bundle" and args.script_bundle:
             theme = "复用已有 bridge bundle"
-        elif script_source == "advanced" and args.step12_trace:
+        elif script_source == "advanced" and args.advanced_trace:
             theme = "复用已有 Step12 trace"
     if not theme:
         theme = input("请输入视频主题: ").strip()
@@ -251,7 +256,9 @@ def main() -> None:
     print(f"剧本来源: {script_source}")
     if script_source == "advanced":
         print(f"高级剧本仓库: {args.advanced_script_engine_root or '自动探测'}")
-        print(f"高级 trace 输入: {args.step12_trace or '未提供'}")
+        print(f"高级 trace 输入: {args.advanced_trace or '未提供'}")
+        print("高级 trace 策略: 默认优先复用同主题最新 Step14/13/12 trace，找不到再现跑上游")
+        print("上游执行模式: 生产部署（默认开启，禁用真实重试；如需关闭请设 VG_PRODUCTION=0）")
         print(f"高级剧本失败回退: {args.advanced_script_fallback}")
     elif script_source == "external_bundle":
         print(f"剧本 bundle: {args.script_bundle}")
@@ -284,7 +291,7 @@ def main() -> None:
         use_character_reference=True,
         script_source=script_source,
         advanced_script_engine_root=args.advanced_script_engine_root,
-        step12_trace_path=args.step12_trace,
+        step12_trace_path=args.advanced_trace,
         script_bundle_path=args.script_bundle,
         advanced_script_fallback=args.advanced_script_fallback,
         advanced_script_max_retries=args.advanced_script_max_retries,
@@ -305,6 +312,7 @@ def main() -> None:
     print(f"主角参考图: {result.get('character_reference_path', 'N/A')}")
     print(f"剧本 bundle: {result.get('script_bundle_path', 'N/A')}")
     print(f"高级 trace: {result.get('advanced_trace_path') or result.get('step12_trace_path', 'N/A')}")
+    print(f"高级 trace 来源: {result.get('advanced_trace_origin') or 'N/A'}")
     print(f"视频音频策略: {args.video_audio}")
     print(f"实际视频提示词: {result.get('video_generation_prompts_path', 'N/A')}")
     print(f"音频计划: {result.get('audio_plan_path', 'N/A')}")
